@@ -5,8 +5,8 @@
         console instance-create instance-list account-reset manager-create manager-reset
 .DEFAULT_GOAL := help
 
-# Source unique de la version : backend/pyproject.toml (aligné par les releases sur frontend/package.json)
-VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' backend/pyproject.toml | head -1)
+# Source unique de la version : server/pyproject.toml (aligné par les releases sur frontend/package.json)
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' server/pyproject.toml | head -1)
 # Réglages propres à cette machine (gitignoré) : ports figés par `override` et instance des commandes, ex. :
 #   override PORT := 8000
 #   override WEB_PORT := 5173
@@ -32,7 +32,7 @@ DATA     ?= $(CURDIR)/data
 INSTANCE ?=
 INSTANCE_DIR = $(DATA)/instances/$(INSTANCE)
 LOG_FILE ?= $(DATA)/galadriel.log
-VENV     := $(CURDIR)/backend/.venv
+VENV     := $(CURDIR)/server/.venv
 PY       := $(VENV)/bin/python
 RUN_ENV  = export GALADRIEL_DATA=$(DATA) GALADRIEL_API=http://127.0.0.1:$(PORT);
 NEED_INSTANCE = @[ -n "$(INSTANCE)" ] || { echo "INSTANCE non renseignée : make instance-create ID=… OWNER=…, puis INSTANCE := <id> dans .env.local"; exit 1; }
@@ -45,20 +45,20 @@ version: ## Affiche la version courante
 
 # --- Installation et développement -------------------------------------------
 
-install: ## Installe les dépendances (venv Python backend/.venv, npm ci du front) et vérifie exiftool
+install: ## Installe les dépendances (venv Python server/.venv, npm ci du front) et vérifie exiftool
 	@command -v exiftool >/dev/null || { echo "exiftool manquant : sudo apt install libimage-exiftool-perl"; exit 1; }
 	@command -v python3 >/dev/null || { echo "python3 manquant (>= 3.11)"; exit 1; }
 	@python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python >= 3.11 requis"; exit 1; }
 	python3 -m venv $(VENV)
 	$(PY) -m pip install --quiet --upgrade pip
-	$(PY) -m pip install --quiet -e 'backend[dev]'
+	$(PY) -m pip install --quiet -e 'server[dev]'
 	cd frontend && npm ci
 
 dev: ## Lance l'API (rechargement auto) + l'interface Vite ; Ctrl-C arrête tout
 	@[ -x $(PY) ] || { echo "Dépendances absentes : make install"; exit 1; }
 	@echo "api : http://localhost:$(PORT)   ·   interface : http://localhost:$(WEB_PORT)   ·   instances : $(DATA)/instances/<id>/"
 	@$(RUN_ENV) trap 'trap - INT TERM; kill 0' INT TERM; \
-		(cd backend && $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG)) & \
+		(cd server && $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG)) & \
 		(cd frontend && npm run dev -- --host 0.0.0.0 --port $(WEB_PORT) --strictPort) & \
 		wait
 
@@ -68,20 +68,20 @@ console: ## Lance la console web de gestion des instances (API + Vite) ; Ctrl-C 
 	@if [ -r "$(SMTP_ENV)" ]; then set -a; . "$(SMTP_ENV)"; set +a; else echo "e-mails : non réglés ($(SMTP_ENV) absent)"; fi; \
 		export GALADRIEL_PUBLIC_URL=$(PUBLIC_URL); \
 		export GALADRIEL_DATA=$(DATA) GALADRIEL_API=http://127.0.0.1:$(CONSOLE_PORT); trap 'trap - INT TERM; kill 0' INT TERM; \
-		(cd backend && $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG)) & \
+		(cd server && $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG)) & \
 		(cd frontend && npm run dev:console -- --host 0.0.0.0 --port $(CONSOLE_WEB_PORT) --strictPort) & \
 		wait
 
 start: build ## Build du front puis API seule comme en production (interface servie sur le port de l'API)
 	@$(RUN_ENV) export GALADRIEL_STATIC=$(CURDIR)/frontend/dist; \
-		cd backend && $(PY) -m uvicorn app.main:create_app --factory --host 0.0.0.0 --port $(PORT) --log-level $(LOG) 2>&1 | tee -a $(LOG_FILE)
+		cd server && $(PY) -m uvicorn app.main:create_app --factory --host 0.0.0.0 --port $(PORT) --log-level $(LOG) 2>&1 | tee -a $(LOG_FILE)
 
 logs: ## Suit le journal de `make start` (data/galadriel.log) : make logs [N=100]
 	@tail -n $${N:-100} -f $(LOG_FILE)
 
-stop: ## Arrête ce qu'ont lancé make dev / make start / make console (processus de backend/ et frontend/ de ce dépôt)
+stop: ## Arrête ce qu'ont lancé make dev / make start / make console (processus de server/ et frontend/ de ce dépôt)
 	@pids=$$(for p in $$(pgrep -u "$$(id -u)" -f 'uvicorn|vite|npm'); do \
-		case "$$(readlink /proc/$$p/cwd 2>/dev/null)" in $(CURDIR)/backend|$(CURDIR)/frontend) echo $$p;; esac; \
+		case "$$(readlink /proc/$$p/cwd 2>/dev/null)" in $(CURDIR)/server|$(CURDIR)/frontend) echo $$p;; esac; \
 	done); \
 	if [ -z "$$pids" ]; then echo "Rien à arrêter"; exit 0; fi; \
 	kill $$pids 2>/dev/null; sleep 1; echo "Arrêté :" $$pids
@@ -95,44 +95,44 @@ demo: ## Dépose 3 scans fictifs dans la boîte d'arrivée d'une instance pour v
 
 manager-create: ## Crée un gestionnaire de la console web : make manager-create MANAGER=moi [NAME="Moi"]
 	@[ -n "$(MANAGER)" ] || { echo "MANAGER=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd backend && $(PY) -m app.console create-manager "$(MANAGER)" $(if $(NAME),--name "$(NAME)")
+	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console create-manager "$(MANAGER)" $(if $(NAME),--name "$(NAME)")
 
 manager-reset: ## Nouveau mot de passe temporaire pour un gestionnaire de la console : make manager-reset MANAGER=…
 	@[ -n "$(MANAGER)" ] || { echo "MANAGER=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd backend && $(PY) -m app.console reset-manager "$(MANAGER)"
+	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console reset-manager "$(MANAGER)"
 
 instance-create: ## Crée une instance et son propriétaire : make instance-create ID=essai OWNER=moi [NAME="Essai"] [EMAIL=…]
 	@[ -n "$(ID)" ] && [ -n "$(OWNER)" ] || { echo 'ID=… et OWNER=… requis'; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd backend && $(PY) -m app.console create-instance "$(ID)" --owner "$(OWNER)" \
+	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console create-instance "$(ID)" --owner "$(OWNER)" \
 		$(if $(NAME),--name "$(NAME)") $(if $(EMAIL),--email "$(EMAIL)")
 
 instance-list: ## Liste les instances du registre et leur nombre de comptes
-	@export GALADRIEL_DATA=$(DATA); cd backend && $(PY) -m app.console list
+	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console list
 
 account-reset: ## Nouveau mot de passe temporaire pour un compte (récupération) : make account-reset ACCOUNT=…
 	@[ -n "$(ACCOUNT)" ] || { echo "ACCOUNT=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd backend && $(PY) -m app.console reset-password "$(ACCOUNT)"
+	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console reset-password "$(ACCOUNT)"
 
 # --- Bibliothèque ------------------------------------------------------------
 
 scan: ## Indexe la bibliothèque d'une instance (incrémental, reprenable) et prépare les miniatures : make scan [INSTANCE=…] [THUMBS=0]
 	$(NEED_INSTANCE)
-	@$(RUN_ENV) cd backend && $(PY) -m app.library scan --instance "$(INSTANCE)" $(if $(filter 0,$(THUMBS)),--no-thumbs)
+	@$(RUN_ENV) cd server && $(PY) -m app.library scan --instance "$(INSTANCE)" $(if $(filter 0,$(THUMBS)),--no-thumbs)
 
 # Lieux GeoNames (hors ligne) : pays complets (lieux habités) + villes du monde (> 500 habitants), communs à toutes les
 # instances. Fichiers et base dans data/shared/geonames ; REFRESH=1 les retélécharge. Données GeoNames, CC BY 4.0.
 COUNTRIES ?= FR
 CITIES    ?= cities500
 geonames-import: ## Importe les lieux GeoNames dans la base commune (coordonnées GPS des lieux) : make geonames-import [COUNTRIES=FR,BE] [REFRESH=1]
-	@$(RUN_ENV) cd backend && $(PY) -m app.geo import --countries "$(COUNTRIES)" --cities "$(CITIES)" $(if $(filter 1,$(REFRESH)),--refresh)
+	@$(RUN_ENV) cd server && $(PY) -m app.geo import --countries "$(COUNTRIES)" --cities "$(CITIES)" $(if $(filter 1,$(REFRESH)),--refresh)
 
 PHOTOS ?= 50000
 bench: ## Temps de réponse de l'API sur une bibliothèque fictive (index seul) : make bench [PHOTOS=50000]
-	@cd backend && $(PY) ../tools/bench_library.py --photos $(PHOTOS)
+	@cd server && $(PY) ../tools/bench_library.py --photos $(PHOTOS)
 
 ATELIER_PHOTOS ?= 4000
 bench-atelier: ## Temps de réponse de l'API de l'atelier sur un atelier fictif (index en mémoire) : make bench-atelier [ATELIER_PHOTOS=4000]
-	@cd backend && $(PY) ../tools/bench_atelier.py --photos $(ATELIER_PHOTOS)
+	@cd server && $(PY) ../tools/bench_atelier.py --photos $(ATELIER_PHOTOS)
 
 # --- Bases de données ---------------------------------------------------------
 # Trois schémas, chacun avec son arbre de migrations : core (base commune), geo (GeoNames), instance (index d'une
@@ -140,44 +140,44 @@ bench-atelier: ## Temps de réponse de l'API de l'atelier sur un atelier fictif 
 # démarrage de l'API : une base existante se met à jour sans être recréée (règle depuis le 2026-11-29, homelab#414).
 
 db-upgrade: ## Applique les migrations : bases communes et toutes les instances (aussi fait au démarrage de l'API)
-	@$(RUN_ENV) cd backend && $(PY) -m app.db upgrade
+	@$(RUN_ENV) cd server && $(PY) -m app.db upgrade
 
 db-check: ## Vérifie que les modèles et les migrations concordent (les trois schémas) : make db-check [SCHEMA=core|geo|instance]
-	@cd backend && $(PY) -m app.db check $(if $(SCHEMA),--schema $(SCHEMA))
+	@cd server && $(PY) -m app.db check $(if $(SCHEMA),--schema $(SCHEMA))
 
 db-revision: ## Génère une migration depuis les modèles : make db-revision SCHEMA=core|geo|instance MSG="..."
 	@[ -n "$(MSG)" ] && [ -n "$(SCHEMA)" ] || { echo 'SCHEMA=… et MSG="..." requis'; exit 1; }
-	@cd backend && $(PY) -m app.db revision --schema $(SCHEMA) -m "$(MSG)" && $(PY) -m ruff format app/db/migrations/$(SCHEMA)/versions
+	@cd server && $(PY) -m app.db revision --schema $(SCHEMA) -m "$(MSG)" && $(PY) -m ruff format app/db/migrations/$(SCHEMA)/versions
 
 db-reset: ## Vide la base d'une instance et la recrée (perd albums, favoris, partages : voir db-rebuild) [INSTANCE=…]
 	$(NEED_INSTANCE)
-	@$(RUN_ENV) cd backend && $(PY) -m app.db reset --instance "$(INSTANCE)"
+	@$(RUN_ENV) cd server && $(PY) -m app.db reset --instance "$(INSTANCE)"
 
 db-export: ## Exporte albums et favoris d'une instance en JSON (state/backups/ par défaut) : make db-export [INSTANCE=…] [OUT=fichier]
 	$(NEED_INSTANCE)
-	@$(RUN_ENV) cd backend && $(PY) -m app.db export --instance "$(INSTANCE)" $(if $(OUT),"$(abspath $(OUT))")
+	@$(RUN_ENV) cd server && $(PY) -m app.db export --instance "$(INSTANCE)" $(if $(OUT),"$(abspath $(OUT))")
 
 db-import: ## Réimporte albums et favoris dans une instance : make db-import IN=fichier [INSTANCE=…]
 	$(NEED_INSTANCE)
 	@[ -n "$(IN)" ] || { echo 'IN=fichier requis'; exit 1; }
-	@$(RUN_ENV) cd backend && $(PY) -m app.db import --instance "$(INSTANCE)" "$(abspath $(IN))"
+	@$(RUN_ENV) cd server && $(PY) -m app.db import --instance "$(INSTANCE)" "$(abspath $(IN))"
 
 db-rebuild: ## Reconstruit la base d'une instance : sauvegarde albums et favoris, vide, recrée, rescanne, réimporte [INSTANCE=…]
 	$(NEED_INSTANCE)
-	@$(RUN_ENV) cd backend && $(PY) -m app.db rebuild --instance "$(INSTANCE)"
+	@$(RUN_ENV) cd server && $(PY) -m app.db rebuild --instance "$(INSTANCE)"
 
 # --- Qualité -------------------------------------------------------------------
 
 fmt: ## Formate le code Python (ruff)
-	cd backend && $(PY) -m ruff format app tests
+	cd server && $(PY) -m ruff format app tests
 
 lint: ## Vérifications statiques : ruff (format + règles) et typage du front (tsc)
-	cd backend && $(PY) -m ruff format --check app tests
-	cd backend && $(PY) -m ruff check app tests
+	cd server && $(PY) -m ruff format --check app tests
+	cd server && $(PY) -m ruff check app tests
 	cd frontend && npx tsc --noEmit
 
 test: ## Tests unitaires du back (pytest)
-	cd backend && $(PY) -m pytest -q
+	cd server && $(PY) -m pytest -q
 
 build: ## Build du front : Galadriel (frontend/dist) et la console (frontend/dist-console)
 	cd frontend && npm run build
@@ -186,10 +186,10 @@ check: lint test build ## Tout ce que lance la CI : lint + tests + build
 
 audit: ## Vulnérabilités connues : npm audit (dépendances livrées du front, bloquant en sévérité élevée), pip-audit (back)
 	cd frontend && npm audit --omit=dev --audit-level=high
-	cd backend && $(PY) -m pip_audit --skip-editable
+	cd server && $(PY) -m pip_audit --skip-editable
 
 clean: ## Supprime les artefacts de build
-	rm -rf frontend/dist frontend/dist-console backend/.pytest_cache backend/.ruff_cache
+	rm -rf frontend/dist frontend/dist-console server/.pytest_cache server/.ruff_cache
 
 # --- Docker : build, release, publication ----------------------------------------
 # Images publiées sur Docker Hub (mathmath350/galadriel). Détails : docs/developpement.md#release.

@@ -1,6 +1,6 @@
 """Lanceur du POC GalWin (homelab#505) : le backend Galadriel et son interface dans une fenêtre, sur ce PC.
 
-    python galwin/poc/galwin_poc.py [--data DOSSIER] [--owner NOM] [--port N] [--library DOSSIER]
+    python client/poc/galwin_poc.py [--data DOSSIER] [--owner NOM] [--port N] [--library DOSSIER]
                                     [--syncthing] [--browser]
 
 Au premier lancement, crée une instance « galwin » et son propriétaire : le mot de passe temporaire s'affiche
@@ -26,9 +26,9 @@ import webbrowser
 from pathlib import Path
 
 from common import (
-    BACKEND,
     IS_WIN,
     POPEN_GROUP,
+    SERVER,
     default_data,
     env_with_tools,
     find_exiftool,
@@ -45,7 +45,7 @@ INSTANCE = "galwin"
 def backend(args: list[str], env: dict, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "-m", *args],
-        cwd=BACKEND,
+        cwd=SERVER,
         env=env,
         capture_output=True,
         text=True,
@@ -110,7 +110,7 @@ def link_library(data: Path, target: Path) -> None:
 def start_syncthing(data: Path) -> subprocess.Popen | None:
     st = find_syncthing()
     if not st:
-        print("Syncthing absent (python galwin/poc/fetch_tools.py) : lancé sans synchronisation.")
+        print("Syncthing absent (python client/poc/fetch_tools.py) : lancé sans synchronisation.")
         return None
     home = data.parent / "syncthing"
     home.mkdir(parents=True, exist_ok=True)
@@ -158,7 +158,7 @@ def main() -> int:
     env = env_with_tools(
         {"GALADRIEL_DATA": str(data), "GALADRIEL_STATIC": str(web), "GALADRIEL_COOKIE_SECURE": "false"}
     )
-    print(f"Données : {data}\nexiftool : {find_exiftool() or 'ABSENT (python galwin/poc/fetch_tools.py)'}\n")
+    print(f"Données : {data}\nexiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
     ensure_instance(env, a.owner)
     if a.library:
         link_library(data, a.library)
@@ -179,7 +179,7 @@ def main() -> int:
             "--log-level",
             "info",
         ],
-        cwd=BACKEND,
+        cwd=SERVER,
         env=env,
         stdout=log,
         stderr=subprocess.STDOUT,

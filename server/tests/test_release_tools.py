@@ -25,7 +25,7 @@ def test_next_version(action, expected):
 def test_current_version_matches_pyproject():
     r = bash(". tools/release-lib.sh && current_version")
     assert r.stdout.strip().count(".") == 2
-    assert f'version = "{r.stdout.strip()}"' in (ROOT / "backend/pyproject.toml").read_text()
+    assert f'version = "{r.stdout.strip()}"' in (ROOT / "server/pyproject.toml").read_text()
 
 
 def test_set_pyproject_version_changes_only_the_project_version(tmp_path):

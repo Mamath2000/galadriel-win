@@ -1,6 +1,6 @@
 """Test de compatibilité Windows du backend Galadriel, de la WebView2 et de Syncthing (POC GalWin, homelab#505).
 
-    python galwin/poc/selftest.py [--workdir DOSSIER] [--keep]
+    python client/poc/selftest.py [--workdir DOSSIER] [--keep]
 
 Chaque vérification dit OK, ATTENTION (comportement différent de Linux, à connaître), ECHEC ou IGNORE (outil absent).
 Le résultat est écrit dans `selftest-report.json` et le journal du serveur dans `selftest-server.log` : ce sont ces
@@ -26,9 +26,9 @@ import uuid
 from pathlib import Path
 
 from common import (
-    BACKEND,
     IS_WIN,
     POPEN_GROUP,
+    SERVER,
     env_with_tools,
     find_exiftool,
     find_syncthing,
@@ -131,7 +131,7 @@ def main() -> int:
 
     @check("backend importable")
     def _():
-        sys.path.insert(0, str(BACKEND))
+        sys.path.insert(0, str(SERVER))
         importlib.import_module("app.main")
         importlib.import_module("app.library.scanner")
         return "app.main et app.library.scanner importés"
@@ -182,7 +182,7 @@ def main() -> int:
             raise Skip("exiftool absent")
         from PIL import Image
 
-        sys.path.insert(0, str(BACKEND))
+        sys.path.insert(0, str(SERVER))
         from app.library.exiftool import ExifTool
 
         # Same path as a real export: the file name and the written values go through exiftool's stdin as UTF-8.
@@ -296,7 +296,7 @@ def main() -> int:
             subprocess.Popen(
                 c,
                 env=env,
-                cwd=BACKEND,
+                cwd=SERVER,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -331,7 +331,7 @@ def main() -> int:
             )
             im.save(lib / f"Test - {i:03d}.jpg", quality=90)
         t = time.time()
-        r = run([sys.executable, "-m", "app.library", "scan", "--instance", "poc"], env=env, cwd=BACKEND)
+        r = run([sys.executable, "-m", "app.library", "scan", "--instance", "poc"], env=env, cwd=SERVER)
         if r.returncode:
             raise RuntimeError((r.stderr or r.stdout)[-400:])
         thumbs = list((data / "instances" / "poc" / "state" / "thumbs").rglob("*.webp"))
@@ -353,7 +353,7 @@ def main() -> int:
             p = subprocess.Popen(
                 cmd + ["--port", str(port), "--log-level", "info"],
                 env=senv,
-                cwd=BACKEND,
+                cwd=SERVER,
                 stdout=lf,
                 stderr=subprocess.STDOUT,
                 creationflags=POPEN_GROUP,

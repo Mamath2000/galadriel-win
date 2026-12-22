@@ -564,7 +564,7 @@ L'image n'importe rien au démarrage : à faire une fois après la première ins
 Les fichiers restent en cache dans `GALADRIEL_DATA/shared/geonames/` ; l'import remplace les tables `geoplace` et `geoname`
 (environ 300 000 lieux, une dizaine de secondes). `make db-rebuild` les réimporte depuis ce cache, avec les mêmes pays. Recherche par le début d'un nom, sans accents ni casse ; les variantes
 de nom (« Londres ») ne sont gardées que pour les villes de plus de 100 000 habitants. Ordre : nom exact, grandes villes,
-France, puis les plus peuplés. Vérification en ligne de commande : `cd backend && .venv/bin/python -m app.geo search Neuville`.
+France, puis les plus peuplés. Vérification en ligne de commande : `cd server && .venv/bin/python -m app.geo search Neuville`.
 
 | Route | Rôle |
 |---|---|

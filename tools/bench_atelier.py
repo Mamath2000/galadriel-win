@@ -1,6 +1,6 @@
 """Temps de réponse de l'API de l'atelier sur un atelier fictif (homelab#479).
 
-Usage : `make bench-atelier [ATELIER_PHOTOS=4000]` (depuis backend/, avec le venv). Dossier jetable, lots de 500 photos
+Usage : `make bench-atelier [ATELIER_PHOTOS=4000]` (depuis server/, avec le venv). Dossier jetable, lots de 500 photos
 (fichiers vides : aucune image n'est décodée, on mesure l'index et l'API), une photo sur deux vérifiée et rangée dans un
 groupe de 25. Avec `--atelier <chemin>`, copie un vrai atelier au lieu d'en générer un.
 """

@@ -14,15 +14,15 @@ HERE = Path(__file__).resolve().parent
 
 
 def find_root() -> Path:
-    """Racine du dépôt (ou du zip du POC) : le premier dossier parent qui contient `backend/pyproject.toml`."""
+    """Racine du dépôt (ou du zip du POC) : le premier dossier parent qui contient `server/pyproject.toml`."""
     for p in [HERE, *HERE.parents]:
-        if (p / "backend" / "pyproject.toml").is_file():
+        if (p / "server" / "pyproject.toml").is_file():
             return p
-    raise SystemExit("Racine introuvable : backend/pyproject.toml absent au-dessus de " + str(HERE))
+    raise SystemExit("Racine introuvable : server/pyproject.toml absent au-dessus de " + str(HERE))
 
 
 ROOT = find_root()
-BACKEND = ROOT / "backend"
+SERVER = ROOT / "server"
 TOOLS = ROOT / "tools"
 IS_WIN = sys.platform == "win32"
 # Own process group on Windows, so that `stop` can send Ctrl+Break to the child alone.

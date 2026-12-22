@@ -1,6 +1,6 @@
 """Temps de réponse de l'API de consultation sur une bibliothèque fictive (index seul, sans fichiers).
 
-Usage : `make bench [PHOTOS=50000]` (depuis backend/, avec le venv). Base SQLite jetable dans un dossier temporaire.
+Usage : `make bench [PHOTOS=50000]` (depuis server/, avec le venv). Base SQLite jetable dans un dossier temporaire.
 Répartition proche d'une bibliothèque de photos anciennes : beaucoup de dates à l'année, quelques photos sans date.
 """
 

@@ -10,12 +10,12 @@ docs
 tools
 **/__pycache__
 **/*.pyc
-backend/.venv
-backend/.pytest_cache
-backend/.ruff_cache
-backend/tests
+server/.venv
+server/.pytest_cache
+server/.ruff_cache
+server/tests
 frontend/node_modules
 frontend/dist
 frontend/dist-console
 *.md
-!backend/**/*.md
+!server/**/*.md

@@ -70,9 +70,24 @@ def build(count: int, static: Path | None) -> FastAPI:
 
     @app.get("/api/auth/status")
     def auth_status():
-        user = {"id": 1, "username": "bench", "email": None, "name": "Bench", "profile": "owner",
-                "must_change_password": False, "created_at": "2026-01-01T00:00:00", "last_login_at": None}
-        return {"authenticated": True, "user": user, "instance": "bench", "no_accounts": False, "cookie_secure": False, "mail": False}
+        user = {
+            "id": 1,
+            "username": "bench",
+            "email": None,
+            "name": "Bench",
+            "profile": "owner",
+            "must_change_password": False,
+            "created_at": "2026-01-01T00:00:00",
+            "last_login_at": None,
+        }
+        return {
+            "authenticated": True,
+            "user": user,
+            "instance": "bench",
+            "no_accounts": False,
+            "cookie_secure": False,
+            "mail": False,
+        }
 
     @app.get("/api/library/summary")
     def summary():
@@ -96,7 +111,11 @@ def build(count: int, static: Path | None) -> FastAPI:
         except ValueError:
             raise HTTPException(404) from None
         stats["thumbs"] += 1
-        return FileResponse(THUMBS / f"{(i * 7919) % VARIANTS}.webp", media_type="image/webp", headers={"Cache-Control": "max-age=86400"})
+        return FileResponse(
+            THUMBS / f"{(i * 7919) % VARIANTS}.webp",
+            media_type="image/webp",
+            headers={"Cache-Control": "max-age=86400"},
+        )
 
     @app.get("/__bench/stats")
     def get_stats():

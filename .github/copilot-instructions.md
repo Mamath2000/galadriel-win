@@ -1,7 +1,7 @@
 # Galadriel : consignes pour Copilot
 
 Recadrage, métadonnées EXIF/XMP, classement, consultation et partage de photos anciennes numérisées.
-Back **FastAPI** (`backend/`), front **React + Vite + TypeScript** (`frontend/`).
+Back **FastAPI** (`server/`), front **React + Vite + TypeScript** (`frontend/`).
 
 **Lire `CLAUDE.md` à la racine avant de coder** : il porte les principes du projet et s'applique aussi à toi.
 La doc fonctionnelle est dans `docs/`.
@@ -69,7 +69,7 @@ et a dû être réécrite.
 - Python : ruff, lignes de 120 caractères, Python >= 3.11. TypeScript : `tsc` sans erreur, pas de `any`.
 - Mise en forme comme les fichiers voisins : pas de fonctions ni de blocs JSX tassés sur une seule ligne.
 
-## Back (`backend/`)
+## Back (`server/`)
 
 - **Toute route est classée dans `app/auth/policy.py`**, sinon elle est refusée à tous et les tests échouent. Les droits
   et le périmètre de visibilité sont vérifiés par le serveur, sur chaque liste, miniature et image.

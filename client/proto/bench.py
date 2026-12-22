@@ -64,7 +64,10 @@ def main() -> None:
     base = a.url.split("/#")[0]
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--disable-gpu", "--enable-precise-memory-info"])
+        b = p.chromium.launch(
+            executable_path="/usr/bin/google-chrome",
+            args=["--no-sandbox", "--disable-gpu", "--enable-precise-memory-info"],
+        )
         page = b.new_context(viewport={"width": 1600, "height": 900}).new_page()
         page.add_init_script(INIT)
         page.goto(a.url)
@@ -91,10 +94,20 @@ def main() -> None:
 
         cdp = page.context.new_cdp_session(page)
         heap = cdp.send("Runtime.getHeapUsage")["usedSize"] / 1e6
-        info = page.evaluate("({nodes: document.getElementsByTagName('*').length, tiles: document.querySelectorAll('.tile').length, height: document.documentElement.scrollHeight})")
+        info = page.evaluate(
+            "({nodes: document.getElementsByTagName('*').length, tiles: document.querySelectorAll('.tile').length, height: document.documentElement.scrollHeight})"
+        )
         res = page.evaluate(SCROLL, a.steps)
-        out = {"label": a.label, "target": a.target, "reached": reached, "load_s": round(load_s, 1), "served": served(base),
-               "heap_mb": round(heap), **info, **{k: (round(v, 1) if isinstance(v, float) else v) for k, v in res.items()}}
+        out = {
+            "label": a.label,
+            "target": a.target,
+            "reached": reached,
+            "load_s": round(load_s, 1),
+            "served": served(base),
+            "heap_mb": round(heap),
+            **info,
+            **{k: (round(v, 1) if isinstance(v, float) else v) for k, v in res.items()},
+        }
         print(json.dumps(out, ensure_ascii=False))
         b.close()
 

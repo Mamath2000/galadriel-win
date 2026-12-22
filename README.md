@@ -7,6 +7,17 @@ Galadriel **redresse et recadre**, **efface l'EXIF de la numérisation**, **inje
 puis **range par groupe dans des répertoires** que PhotoPrism ou Nextcloud indexent. Les photos prises avec le téléphone
 passent par le même atelier, en gardant leur EXIF.
 
+## Dépôt
+
+| Dossier | Contenu |
+|---|---|
+| `server/` | Serveur FastAPI (atelier, bibliothèque, partages, console) |
+| `frontend/` | Interface React, **commune** au site et à GalWin |
+| `client/` | GalWin, client Windows : lanceur, test de compatibilité (`client/poc/`), mesures (`client/proto/`) |
+| `docs/` | Documentation (GalWin : [docs/galwin.md](docs/galwin.md)) |
+
+Essai de GalWin sous Windows : `client\poc\setup.ps1`, puis `client\poc\selftest.ps1` et `client\poc\run.ps1`.
+
 ## Fonctionnement
 
 ```
@@ -46,7 +57,7 @@ Sur Android, utilisez **Syncthing-Fork** et voir [Syncthing et téléphone](docs
 Prérequis : Python ≥ 3.11, Node.js ≥ 22, `exiftool` (`sudo apt install libimage-exiftool-perl`), GNU Make.
 
 ```bash
-make install                              # venv Python (backend/.venv) + npm ci
+make install                              # venv Python (server/.venv) + npm ci
 make instance-create ID=essai OWNER=moi   # crée une instance de test et son propriétaire
 echo 'INSTANCE := essai' >> .env.local    # instance visée par make demo / scan / db-*
 make demo                                 # 3 scans fictifs dans sa boîte d'arrivée (ou vos propres scans, DNG compris)

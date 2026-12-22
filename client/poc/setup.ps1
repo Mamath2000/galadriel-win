@@ -3,7 +3,7 @@
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
-if (-not (Test-Path "$root\backend\pyproject.toml")) { $root = Split-Path -Parent $root }   # lancé depuis galwin\poc du dépôt
+if (-not (Test-Path "$root\server\pyproject.toml")) { $root = Split-Path -Parent $root }   # lancé depuis client\poc du dépôt
 
 $py = $null
 foreach ($v in "3.13", "3.12", "3.11") { & py "-$v" --version 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { $py = "-$v"; break } }
@@ -13,6 +13,6 @@ Write-Host "Python $py"
 & py $py -m venv "$root\.venv"
 $venv = "$root\.venv\Scripts\python.exe"
 & $venv -m pip install --upgrade pip
-& $venv -m pip install "$root\backend" pywebview
+& $venv -m pip install "$root\server" pywebview
 & $venv "$here\fetch_tools.py"
 Write-Host "`nTerminé. Test de compatibilité : poc\selftest.ps1   Lancement : poc\run.ps1"

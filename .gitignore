@@ -15,4 +15,5 @@ syncthing.env
 data-images/
 build/
 dist/
-tmp/
+tmp/selftest-report.json
+selftest-server.log

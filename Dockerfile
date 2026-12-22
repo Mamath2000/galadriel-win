@@ -10,8 +10,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libimage-exiftool-perl libgl1 libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY backend/pyproject.toml ./
-COPY backend/app ./app
+COPY server/pyproject.toml ./
+COPY server/app ./app
 RUN pip install --no-cache-dir .
 # Deux interfaces séparées : le processus de Galadriel, exposé, ne sert rien de la console
 COPY --from=web /web/dist /app/static

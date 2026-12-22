@@ -16,7 +16,7 @@ de façon fluide, avant d'engager le reste. Ce dossier n'est pas du code de prod
 cd frontend && npx vite build --outDir /tmp/dist-virtual        # avec VirtualGrid
 git stash && npx vite build --outDir /tmp/dist-base && git stash pop   # sans (grille d'origine)
 pip install fastapi uvicorn pillow playwright
-galwin/proto/run_all.sh /tmp/dist-base /tmp/dist-virtual
+client/proto/run_all.sh /tmp/dist-base /tmp/dist-virtual
 ```
 
 ## Résultats

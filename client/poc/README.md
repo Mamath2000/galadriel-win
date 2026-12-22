@@ -18,10 +18,10 @@ Prérequis : Windows 10 ou 11, **Python 3.12 ou 3.13** (avec le lanceur `py`), a
 Le runtime WebView2 est déjà là avec Edge ; sinon : developer.microsoft.com/microsoft-edge/webview2.
 
 ```powershell
-cd galwin-poc                                   # le dossier de l'archive
-powershell -ExecutionPolicy Bypass -File poc\setup.ps1
-powershell -ExecutionPolicy Bypass -File poc\selftest.ps1
-powershell -ExecutionPolicy Bypass -File poc\run.ps1 --syncthing
+cd galadriel-win
+powershell -ExecutionPolicy Bypass -File client\poc\setup.ps1
+powershell -ExecutionPolicy Bypass -File client\poc\selftest.ps1
+powershell -ExecutionPolicy Bypass -File client\poc\run.ps1 --syncthing
 ```
 
 Le test écrit dans un dossier temporaire et ne touche ni à vos photos ni à vos dossiers. `selftest-report.json` est le

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build / release Docker de Galadriel (sur le modèle de docker-release.sh de homelab-manager).
 #   build         : image locale galadriel:latest pour l'architecture courante (aucun push)
-#   release       : build +1 (X.Y.Z → X.Y.Z+1 : backend/pyproject.toml, frontend/package.json) commitée « Release X.Y.Z »,
+#   release       : build +1 (X.Y.Z → X.Y.Z+1 : server/pyproject.toml, frontend/package.json) commitée « Release X.Y.Z »,
 #                   build multi-arch et push Docker Hub sur le canal dev (dev, X.Y.Z-dev, ref git), tag git vX.Y.Z
 #                   — l'image X.Y.Z-dev contient exactement ce commit ; commit et tags poussés
 #   release-minor : mineur +1, build remis à 0 (X.Y+1.0)
@@ -33,7 +33,7 @@ action=${1:-build}
 # prune_old : supprime les anciens artefacts de build (les erreurs sont ignorées : image en cours d'utilisation…)
 prune_old() {
     echo "🧹 Nettoyage des anciens artefacts de build"
-    rm -rf frontend/dist backend/.pytest_cache backend/.ruff_cache
+    rm -rf frontend/dist server/.pytest_cache server/.ruff_cache
     local keep
     keep=$(current_version)
     docker images --format '{{.Repository}}:{{.Tag}}' \
@@ -61,7 +61,7 @@ for cmd in docker git npm; do
 done
 
 VERSION=$(current_version)
-[ -n "$VERSION" ] || { echo "❌ version introuvable dans backend/pyproject.toml"; exit 1; }
+[ -n "$VERSION" ] || { echo "❌ version introuvable dans server/pyproject.toml"; exit 1; }
 
 if [ "$action" = "prune" ]; then
     prune_old
@@ -198,7 +198,7 @@ require_clean_tree
 NEW_VERSION=$(next_version "$VERSION" "$action")
 echo "📦 Version : $VERSION → $NEW_VERSION"
 
-VERSION_FILES="backend/pyproject.toml frontend/package.json frontend/package-lock.json"
+VERSION_FILES="server/pyproject.toml frontend/package.json frontend/package-lock.json"
 trap 'echo "❌ Échec : version restaurée"; git checkout -- $VERSION_FILES' ERR
 set_pyproject_version "$NEW_VERSION"
 (cd frontend && npm version "$NEW_VERSION" --no-git-tag-version --allow-same-version >/dev/null)

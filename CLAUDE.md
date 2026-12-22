@@ -1,7 +1,20 @@
 # Galadriel
 
 Recadrage, métadonnées EXIF/XMP et classement de photos anciennes numérisées avec un téléphone.
-Back **FastAPI** (`backend/`), front **React + Vite + TypeScript** (`frontend/`). Licence PolyForm Noncommercial 1.0.0.
+Back **FastAPI** (`server/`), front **React + Vite + TypeScript** (`frontend/`), client Windows **GalWin** (`client/`).
+Licence PolyForm Noncommercial 1.0.0. Un seul dépôt (ex `galadriel`, devenu `galadriel-win`) ; issues dans `homelab`,
+label `GALW`. Cadrage de GalWin : [docs/galwin.md](docs/galwin.md).
+
+## GalWin (client Windows)
+
+- **Le front est commun** au site et à GalWin : aucune branche de code dans `frontend/` ne dépend de GalWin, hors
+  `frontend/src/library/hostWindow.ts` (pont `window.pywebview.api`, absent en navigateur).
+- `server/` ne connaît pas `client/` ; `client/` utilise `server/app` comme bibliothèque (même code, processus local).
+- Le propriétaire est le **seul écrivain** des fichiers de la bibliothèque depuis GalWin ; pas de synchronisation à
+  l'aveugle (aperçu des changements avant publication).
+- Code portable Windows : renommer, remplacer, supprimer via `app/fsutil.py` (nouvelle tentative sur un fichier ouvert) ;
+  fichiers texte avec `encoding="utf-8"` ; noms de fichiers donnés à exiftool en UTF-8 ; noms de groupe validés par
+  `service.safe_group` (noms réservés Windows refusés). `client/poc/selftest.py` doit rester sans échec sous Windows.
 
 ## Principes
 
@@ -23,7 +36,7 @@ Back **FastAPI** (`backend/`), front **React + Vite + TypeScript** (`frontend/`)
   `Atelier.settled_plan()`, le modifier avec `arrange()` ; date, lieu, tags et EXIF d'une photo passent par `atelier/values.py`.
   Retouche commencée (homelab#490) : EXIF et cadre figés, et les photos ne s'échangent qu'entre groupes entièrement validés ; toute route qui
   déplace des photos ou modifie un groupe passe par `check_move()` / `check_open()` (`atelier/api.py`, `409`).
-- **Toute route de l'API est classée dans `backend/app/auth/policy.py`** (public, session, shared, reader,
+- **Toute route de l'API est classée dans `server/app/auth/policy.py`** (public, session, shared, reader,
   operator, owner) : une route non classée est refusée à tout le monde, propriétaire compris, et `tests/test_auth_policy.py` échoue. Les droits
   sont vérifiés par le serveur ; l'interface ne fait que masquer. Les tests créent leur client avec `authed(app)` (`conftest.py`).
 - **La console (`app/console/`) est une autre application**, jamais publiée derrière le proxy : autre port, autre cookie, ses
@@ -59,14 +72,14 @@ Back **FastAPI** (`backend/`), front **React + Vite + TypeScript** (`frontend/`)
 ## Commandes
 
 `make help` liste tout. `make install`, `make dev` (API + interface), `make demo` (scans fictifs), `make check` (lint + tests + build).
-Back : venv `backend/.venv`, ruff (format + règles) et pytest. Front : `tsc` et vite.
+Back : venv `server/.venv`, ruff (format + règles) et pytest. Front : `tsc` et vite.
 `exiftool` doit être installé ; les tests d'export sont ignorés sans lui.
 
 ## Release
 
 Sur le modèle de homelab-manager : `make docker-release[-minor|-major]` (build multi-arch, push Docker Hub canal dev, tag),
 `make docker-promote` (X.Y.Z et latest, release GitHub depuis `CHANGELOG.md`), `make publish` (Unraid : récupère la
-dernière image `dev` et relance la stack, compose jamais épinglé par empreinte). La version est dans `backend/pyproject.toml` (source unique). Toute fonction
+dernière image `dev` et relance la stack, compose jamais épinglé par empreinte). La version est dans `server/pyproject.toml` (source unique). Toute fonction
 livrée ajoute une entrée à la section « Non publié » de `CHANGELOG.md`, avec sa référence `(homelab#N)`. Ces commandes
 demandent `docker login` et l'accès ssh à Unraid : elles se lancent depuis le poste de dev, pas depuis une session cloud.
 

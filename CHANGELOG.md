@@ -6,6 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Modifié
 
+- Dépôt unique serveur + client Windows : `backend/` devient `server/`, `galwin/` devient `client/` (homelab#505).
 - Fonctionne sous Windows : verrou de migration portable, `tzdata` installé sur Windows, nouvelle tentative sur les fichiers ouverts (`app/fsutil.py`), fichiers texte en UTF-8, noms de fichiers transmis à exiftool en UTF-8, noms de groupe refusés s'ils sont réservés par Windows ou finissent par un point (homelab#505).
 - **Atelier, Retoucher plus fluide** : plus rien n'est enregistré pendant la retouche d'une photo, seulement en la quittant. (homelab#498)
 - **Atelier, boutons de Retoucher** : actions regroupées en bas du panneau ; « Valider, suivante » passe à la prochaine photo à valider, puis le bouton devient « Fermer ». « Valider tout le groupe » est retiré. (homelab#499, homelab#500)

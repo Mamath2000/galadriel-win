@@ -6,12 +6,12 @@ sidebar_position: 10
 
 # Développement
 
-Back **FastAPI** (`backend/`), front **React + Vite + TypeScript** (`frontend/`).
+Back **FastAPI** (`server/`), front **React + Vite + TypeScript** (`frontend/`).
 
 ## Lancement local
 
 ```bash
-make install                              # venv Python (backend/.venv) + npm ci ; vérifie exiftool
+make install                              # venv Python (server/.venv) + npm ci ; vérifie exiftool
 make instance-create ID=essai OWNER=moi   # pas d'instance par défaut : en créer une (mot de passe affiché une fois)
 echo 'INSTANCE := essai' >> .env.local    # instance visée par make demo / scan / db-*
 make demo                                 # 3 scans fictifs dans data/instances/essai/inbox (ou ses propres scans)
@@ -53,20 +53,20 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 
 | Chemin | Contenu |
 |---|---|
-| `backend/app/main.py` | Application frontale : connexion, sessions, liens reçus par e-mail, ouverture d'un lien secret, interface |
-| `backend/app/hub.py`, `instance_app.py` | Ouverture des instances et aiguillage des requêtes ; application d'une instance (toutes les routes de sa photothèque), voir [Architecture](architecture.md#une-application-par-instance) |
-| `backend/app/service.py` | Boîte d'arrivée, aperçus, export |
-| `backend/app/images.py`, `dng.py` | Chargement des images et RAW, détection des bords, redressement |
-| `backend/app/metadata.py` | Écriture des métadonnées (exiftool) |
-| `backend/app/instance.py`, `registry.py` | Objet `Instance` et arborescence `InstancePaths` ; registre des instances dans la base commune |
-| `backend/app/auth/` | Comptes, garde et droits ; `sessions.py` : mots de passe, sessions et connexion, communs aux comptes et aux gestionnaires |
-| `backend/app/mail/` | E-mails : file (`queue.py`), textes (`templates.py`), liens à usage unique (`links.py`), réglages (`config.py`), envoi par la console (`sender.py`), voir [Architecture](architecture.md#e-mails) |
-| `backend/app/console/` | Console : application web (`app.py`), gestionnaires (`managers.py`), actions sur les instances (`hosting.py`), écran E-mails (`mails.py`), ligne de commande `python -m app.console` |
-| `backend/app/db/` | Trois bases : commune (`core.py`), GeoNames (`geo.py`), instance (`models.py`, requêtes, sauvegarde) ; un arbre Alembic par base (`migrations/<schéma>/`), commandes `python -m app.db` |
-| `backend/app/library/` | Scanner : parcours, règle de date (`dates.py`), exiftool en `-stay_open`, miniatures, tâche de fond de l'API, `python -m app.library scan` |
-| `backend/app/atelier/` | Fichiers de l'atelier : JSON par photo, `plan.json`, groupes (`groups.py`), ouverture (`inbox.py`), exécution du plan (`execute.py`), routes `/api/atelier` (`api.py`) |
+| `server/app/main.py` | Application frontale : connexion, sessions, liens reçus par e-mail, ouverture d'un lien secret, interface |
+| `server/app/hub.py`, `instance_app.py` | Ouverture des instances et aiguillage des requêtes ; application d'une instance (toutes les routes de sa photothèque), voir [Architecture](architecture.md#une-application-par-instance) |
+| `server/app/service.py` | Boîte d'arrivée, aperçus, export |
+| `server/app/images.py`, `dng.py` | Chargement des images et RAW, détection des bords, redressement |
+| `server/app/metadata.py` | Écriture des métadonnées (exiftool) |
+| `server/app/instance.py`, `registry.py` | Objet `Instance` et arborescence `InstancePaths` ; registre des instances dans la base commune |
+| `server/app/auth/` | Comptes, garde et droits ; `sessions.py` : mots de passe, sessions et connexion, communs aux comptes et aux gestionnaires |
+| `server/app/mail/` | E-mails : file (`queue.py`), textes (`templates.py`), liens à usage unique (`links.py`), réglages (`config.py`), envoi par la console (`sender.py`), voir [Architecture](architecture.md#e-mails) |
+| `server/app/console/` | Console : application web (`app.py`), gestionnaires (`managers.py`), actions sur les instances (`hosting.py`), écran E-mails (`mails.py`), ligne de commande `python -m app.console` |
+| `server/app/db/` | Trois bases : commune (`core.py`), GeoNames (`geo.py`), instance (`models.py`, requêtes, sauvegarde) ; un arbre Alembic par base (`migrations/<schéma>/`), commandes `python -m app.db` |
+| `server/app/library/` | Scanner : parcours, règle de date (`dates.py`), exiftool en `-stay_open`, miniatures, tâche de fond de l'API, `python -m app.library scan` |
+| `server/app/atelier/` | Fichiers de l'atelier : JSON par photo, `plan.json`, groupes (`groups.py`), ouverture (`inbox.py`), exécution du plan (`execute.py`), routes `/api/atelier` (`api.py`) |
 | `tools/bench_library.py` | Banc d'essai de l'API (`make bench`) |
-| `backend/tests/` | Tests pytest (les tests d'export sont ignorés sans exiftool) ; `test_isolation.py` : étanchéité de toutes les routes entre deux instances |
+| `server/tests/` | Tests pytest (les tests d'export sont ignorés sans exiftool) ; `test_isolation.py` : étanchéité de toutes les routes entre deux instances |
 | `frontend/src/App.tsx`, `router.ts`, `theme.css` | Socle de l'interface : barre du haut, navigation (routage par `#/…`), colonne Bibliothèque, thème sombre |
 | `frontend/console.html`, `src/console/` | Interface de la console, construite à part (`vite build --mode console`), palette dans `console.css` |
 | `frontend/src/library/` | Consultation : Explorer (décennies, années, mois), chronologie (`Timeline.tsx`), recherche, pages dossier et tag, grille de photos à défilement continu, client de l'API |
@@ -76,7 +76,7 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 
 Même principe que homelab-manager. Les images sont publiées sur **Docker Hub** (`mathmath350/galadriel`) en deux temps :
 chaque release part sur le canal **dev** (tags `dev`, `X.Y.Z-dev` et le hash du commit) ; seule la **promotion** publie la
-prod (`X.Y.Z` et `latest`). La version vit dans `backend/pyproject.toml` (source unique) ; la release l'aligne sur
+prod (`X.Y.Z` et `latest`). La version vit dans `server/pyproject.toml` (source unique) ; la release l'aligne sur
 `frontend/package.json`.
 
 ```bash
@@ -90,7 +90,7 @@ make docker-promote         # prod : X.Y.Z-dev → X.Y.Z + latest (PROMOTE_VERSI
 
 Une release lance d'abord `make check`. Elle refuse un arbre de travail non commité, ou l'absence de connexion à Docker Hub.
 Ensuite elle :
-1. met à jour la version (`backend/pyproject.toml`, `frontend/package.json` et son verrou) et la commite (« 🔖 Release X.Y.Z ») ;
+1. met à jour la version (`server/pyproject.toml`, `frontend/package.json` et son verrou) et la commite (« 🔖 Release X.Y.Z ») ;
 2. construit l'image **amd64 + arm64**, avec SBOM et provenance, et la pousse sous `dev`, `X.Y.Z-dev` et le hash du commit ;
 3. crée le tag git `vX.Y.Z` puis pousse le commit et le tag.
 

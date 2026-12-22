@@ -1,6 +1,6 @@
 """Télécharge exiftool et Syncthing pour Windows dans `tools/` (POC GalWin, homelab#505).
 
-    python galwin/poc/fetch_tools.py [--no-exiftool] [--no-syncthing]
+    python client/poc/fetch_tools.py [--no-exiftool] [--no-syncthing]
 
 - Syncthing : dernière version publiée sur GitHub (syncthing/syncthing), zip Windows amd64, empreinte SHA-256 vérifiée
   d'après le fichier `sha256sum.txt.asc` de la même publication (la signature GPG n'est PAS vérifiée).

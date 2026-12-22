@@ -24,7 +24,7 @@ Un compte a **un seul rôle** dans son instance, choisi par le propriétaire. Ch
 Une instance a au moins un propriétaire, et peut en avoir plusieurs.
 
 **Les droits sont vérifiés par le serveur sur chaque requête** : l'interface ne fait que masquer ce qui n'est pas autorisé.
-Chaque route de l'API est classée dans `backend/app/auth/policy.py` ; **tout ce qui n'est pas classé est refusé,
+Chaque route de l'API est classée dans `server/app/auth/policy.py` ; **tout ce qui n'est pas classé est refusé,
 propriétaire compris**, et un test échoue tant qu'une route n'a pas de niveau.
 
 **Il n'y a pas de réglage « ce compte ne voit que ces dossiers »** (il existait avant homelab#460) : pour ne montrer qu'une

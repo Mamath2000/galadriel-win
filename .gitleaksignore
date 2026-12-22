@@ -4,4 +4,4 @@
 6dfa9047ba3818adfcbd3f6bcd769402031f5b4f:backend/tests/test_auth.py:generic-api-key:321
 6dfa9047ba3818adfcbd3f6bcd769402031f5b4f:backend/tests/test_auth.py:generic-api-key:460
 # Forme sans commit (fichier:règle:ligne) : reste valable après une fusion en squash (homelab#457).
-backend/tests/test_auth.py:generic-api-key:159
+server/tests/test_auth.py:generic-api-key:159
