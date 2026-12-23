@@ -136,7 +136,7 @@ def fill(app, name: str) -> dict:
         s.add(folder)
         s.flush()
         sync_folder = folder.id
-    ok(admin.put("/api/sync/station", json={"device_id": station_id(name), "name": mark}))
+    ok(admin.post("/api/sync/station/pair", json={"device_id": station_id(name), "name": mark}))
     return {
         "name": name,
         "instance": inst,
@@ -269,10 +269,8 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("PUT", "/api/account/notifications"): {"inbox": False},
         ("PUT", "/api/settings/sync"): {"enabled": True},
         ("POST", "/api/sync/pairing"): {"code": "ABCD"},
-        ("PUT", "/api/sync/station"): {"device_id": station_id(w["name"]), "name": "intrus"},
-        ("POST", "/api/archive/release"): {
-            "files": [{"path": "attente/z.jpg", "archive_path": "lot/a.txt", "size": 1, "sha256": "0" * 64}]
-        },
+        ("POST", "/api/sync/station/pair"): {"device_id": station_id(w["name"]), "name": "intrus"},
+        ("PATCH", "/api/sync/station"): {"transfer_delay": 60},
         ("POST", "/api/archive/check"): {"files": [{"path": "lot/a.jpg", "size": 1, "sha256": "0" * 64}]},
     }
 

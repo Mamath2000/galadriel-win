@@ -6,7 +6,8 @@ les garde ; `InstanceRoute` aiguille chaque requête vers la bonne :
 
 - `/api/shared/<partage>/*` : l'instance qui possède le partage, quel que soit le compte connecté ; un compte d'une
   autre instance y est transmis comme visiteur (`request.state.visitor`), que seul un partage nommé fait entrer ;
-- tout autre `/api/*` : l'instance du compte de la session.
+- tout autre `/api/*` : l'instance du compte de la session ; sans session, celle que nomme le jeton du poste GalWin
+  (`galwin.<instance>.<secret>`, homelab#507), dont la garde de l'instance vérifie seule la validité.
 
 L'aiguillage ne donne aucun droit : l'application de l'instance vérifie elle-même la session et le profil
 (`auth.api.guard`), avec un service de comptes qui ne connaît que les siens.
@@ -32,8 +33,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import BaseRoute, Match
 from starlette.types import Receive, Scope, Send
 
+from .atelier.transfer import TransferLoop
 from .audit import record
-from .auth.api import read_session
+from .auth.api import bearer, read_session
 from .auth.passwords import random_token
 from .auth.service import Accounts, AuthService
 from .backup import FreezeWatcher
@@ -45,7 +47,7 @@ from .instance_app import create_instance_app
 from .library.job import ScanSlots
 from .registry import Registry
 from .shares import Shares
-from .sync.requests import request_reconcile
+from .sync.requests import request_reconcile, token_instance
 
 log = logging.getLogger("galadriel.hub")
 
@@ -80,6 +82,10 @@ class Hub:
         self.notifier = InboxNotifier(
             core,
             lambda: [s.instance for i, s in list(self._served.items()) if self.registry.is_open(i)],
+        )
+        # Boîte d'arrivée déplacée dans l'atelier partagé avec le PC GalWin, pour les instances qui en ont un (#507).
+        self.transfers = TransferLoop(
+            core, lambda: [s.instance for i, s in list(self._served.items()) if self.registry.is_open(i)]
         )
 
     def open_all(self) -> None:
@@ -179,6 +185,7 @@ class Hub:
     def dispose(self) -> None:
         self.freezer.stop()
         self.notifier.stop()
+        self.transfers.stop()
         for served in self._served.values():
             served.instance.db.dispose()
         self._served.clear()
@@ -279,7 +286,11 @@ class InstanceRoute(BaseRoute):
         # lecture seule : c'est la garde de l'instance qui authentifie et compte l'utilisation de la session
         found = read_session(self.accounts, self.settings, request, touch=False)
         if found is None:
-            raise HTTPException(401, "unauthorized")
+            # jeton du poste GalWin : il désigne son instance, qui le vérifie ; inconnue ou fermée, même réponse
+            served = self.hub.get(instance_id) if (instance_id := token_instance(bearer(request))) else None
+            if served is None:
+                raise HTTPException(401, "unauthorized")
+            return served.app
         served = self.hub.get(found[0].instance_id)
         if served is None:
             raise HTTPException(503, "instance_unavailable")

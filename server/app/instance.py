@@ -14,19 +14,23 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .atelier import Atelier
 from .atelier.execute import PlanRun
 from .atelier.inbox import Inbox
 from .atelier.previews import Previews
+from .atelier.transfer import Transfer
 from .db import Database, sqlite_url
 from .geo.recent import RecentPlaces
 from .library import Scanner
 from .library.job import ScanJob, ScanSlots
 from .library.ops import LibraryOps
 from .library.writer import write_lock
+
+# Dossier de l'atelier dans la boîte d'arrivée de l'instance : caché, donc jamais pris pour un lot à analyser.
+ATELIER_DIR = ".atelier"
 
 
 @dataclass(frozen=True)
@@ -37,7 +41,10 @@ class InstancePaths:
     # Boîte d'arrivée : scans et photos du téléphone reçus. Hors du dossier de l'instance, sous `GALADRIEL_DATA/inbox/`
     # (homelab#471) : Syncthing monte ce seul parent et ne voit jamais une bibliothèque.
     inbox: Path
-    atelier: Path  # atelier d'import : lots ouverts, JSON par photo, plan des groupes
+    # Atelier d'import : lots ouverts, JSON par photo, plan des groupes. Dans la boîte d'arrivée, dossier caché
+    # `inbox/<id>/.atelier` (homelab#507) : Syncthing le voit (dossier partagé avec le PC GalWin), sans voir de
+    # bibliothèque, et l'analyse de la boîte d'arrivée l'ignore (dossier caché).
+    atelier: Path
     archive: Path  # originaux, RAW et JSON après export
     state: Path  # miniatures, aperçus, lieux récents, sauvegardes JSON
 
@@ -73,13 +80,15 @@ class InstancePaths:
 
     @classmethod
     def under(cls, instances: Path, instance_id: str) -> InstancePaths:
-        """L'arborescence `instances/<id>/{library,atelier,archive,state}`, et la boîte d'arrivée `inbox/<id>/` à côté
-        de `instances/` (même racine de données, même système de fichiers : l'ouverture d'un lot reste un lien dur)."""
+        """L'arborescence `instances/<id>/{library,archive,state}`, et la boîte d'arrivée `inbox/<id>/` à côté de
+        `instances/`, qui contient l'atelier (même racine de données, même système de fichiers : l'ouverture d'un lot
+        reste un lien dur)."""
         base = instances / instance_id
+        inbox = inbox_root(instances) / instance_id
         return cls(
             library=library_override(instance_id) or base / "library",
-            inbox=inbox_root(instances) / instance_id,
-            atelier=base / "atelier",
+            inbox=inbox,
+            atelier=atelier_override(instance_id) or inbox / ATELIER_DIR,
             archive=base / "archive",
             state=base / "state",
         )
@@ -87,6 +96,28 @@ class InstancePaths:
     def create(self) -> None:
         for d in (self.library, self.inbox, self.atelier, self.archive, self.state):
             d.mkdir(parents=True, exist_ok=True)
+
+    def migrate_atelier(self) -> InstancePaths:
+        """Reprend l'atelier d'avant homelab#507 (`instances/<id>/atelier/`) : renommé d'un bloc en `self.atelier` si
+        celui-ci n'existe pas ou est vide, jamais fusionné. Rend les chemins à utiliser : l'ancien atelier, avec une
+        alerte au journal, s'il ne peut pas être déplacé (autre disque) ou si les deux ont un contenu."""
+        old = self.root / "atelier"
+        if not old.is_dir() or old == self.atelier:
+            return self
+        log = logging.getLogger("galadriel.instance")
+        try:
+            if self.atelier.is_dir() and any(self.atelier.iterdir()):
+                log.error("atelier : %s et %s ont tous deux un contenu ; l'ancien reste utilisé", old, self.atelier)
+                return replace(self, atelier=old)
+            self.atelier.parent.mkdir(parents=True, exist_ok=True)
+            if self.atelier.is_dir():
+                self.atelier.rmdir()
+            os.rename(old, self.atelier)
+        except OSError as e:
+            log.error("atelier : %s non déplacé vers %s (%s) ; l'ancien reste utilisé", old, self.atelier, e)
+            return replace(self, atelier=old)
+        log.info("atelier repris de %s dans %s", old, self.atelier)
+        return self
 
     def migrate_inbox(self) -> int:
         """Reprend l'ancienne boîte d'arrivée `instances/<id>/inbox/` (avant homelab#471) dans la nouvelle, sans jamais
@@ -113,6 +144,14 @@ def library_override(instance_id: str) -> Path | None:
     devient `_`), à la place de `instances/<id>/library` (homelab#506 : réplique locale de GalWin, sans jonction).
     Par instance et jamais global : deux instances d'un même processus ne doivent pas partager une bibliothèque."""
     name = "GALADRIEL_LIBRARY_" + instance_id.upper().replace("-", "_")
+    value = os.environ.get(name, "").strip()
+    return Path(value).resolve() if value else None
+
+
+def atelier_override(instance_id: str) -> Path | None:
+    """Atelier imposé à UNE instance par `GALADRIEL_ATELIER_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la place
+    de `inbox/<id>/.atelier` (homelab#507 : le dossier atelier que Syncthing partage avec le serveur, sur le PC)."""
+    name = "GALADRIEL_ATELIER_" + instance_id.upper().replace("-", "_")
     value = os.environ.get(name, "").strip()
     return Path(value).resolve() if value else None
 
@@ -157,6 +196,7 @@ class Instance:
         self.plan_run = PlanRun(self.atelier, db, paths.library, paths.archive, paths.thumbs, self.previews)
         self.recent_places = RecentPlaces(paths.recent_places)  # lieux choisis, proposés en premier ensuite
         self.inbox = Inbox(paths.inbox, self.atelier, shots=self.plan_run.shots)  # dates lues une fois (homelab#480)
+        self.transfer = Transfer(self.inbox)  # vers l'atelier du PC GalWin, s'il y en a un (homelab#507)
 
     def scanner(self, *, make_thumbs: bool = True) -> Scanner:
         return Scanner(self.db, self.paths.library, self.paths.thumbs, make_thumbs=make_thumbs)
@@ -174,11 +214,12 @@ class Instance:
         """Ouvre une instance du registre : sa base est créée ou migrée au passage, sous un verrou de fichier (la
         console, Galadriel et une commande peuvent l'ouvrir en même temps)."""
         paths = InstancePaths.under(instances, instance_id)
-        paths.create()
         if moved := paths.migrate_inbox():
             logging.getLogger("galadriel.instance").info(
                 "instance %s : %d élément(s) repris de l'ancienne boîte d'arrivée", instance_id, moved
             )
+        paths = paths.migrate_atelier()
+        paths.create()
         db = Database(sqlite_url(paths.database), "instance")
         db.upgrade(lock=paths.state / "galadriel.lock")
         return cls(paths, db, id=instance_id, trash_days=trash_days, scan_slots=scan_slots)

@@ -7,7 +7,7 @@ import copy
 from pathlib import Path
 
 import pytest
-from conftest import authed, inst, make_instance
+from conftest import PASSWORD, authed, inst, make_instance
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -20,11 +20,12 @@ from app.db.core import (
     SyncPairing,
     SyncRequest,
     SyncRequestStatus,
+    SyncStation,
     User,
     UserProfile,
 )
 from app.mail.queue import set_enabled
-from app.mail.templates import SYNC_DEVICE
+from app.mail.templates import SYNC_DEVICE, SYNC_STATION
 from app.main import create_app
 from app.sync.device_id import canonical, from_bytes
 from app.sync.syncthing import KeyRefused, SyncthingSettings, Unavailable
@@ -488,10 +489,16 @@ def test_console_screen_shows_numbers_only(world, settings):
 
 PC = from_bytes(bytes(range(32)))
 PC2 = from_bytes(bytes(range(1, 33)))
+ATELIER = "galadriel.test.atelier"
 
 
 def declare(client, device=PC, **more):
-    return client.put("/api/sync/station", json={"device_id": device, "name": "Bureau d'été", **more})
+    return client.post("/api/sync/station/pair", json={"device_id": device, "name": "Bureau d'été", **more})
+
+
+def station_client(app, token: str) -> TestClient:
+    """Le PC GalWin : aucun cookie, seulement son jeton de poste."""
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 
 def shared_with(st, fid: str) -> set[str]:
@@ -506,6 +513,17 @@ def phone_with_a_share(world, label="Scans") -> None:
     sync.run_once()
 
 
+def paired(world, device=PC) -> TestClient:
+    r = declare(world[3], device)
+    assert r.status_code == 200, r.text
+    return station_client(world[0], r.json()["token"])
+
+
+def station_mails(app) -> list[str]:
+    with app.state.core.session() as s:
+        return [m.params["short"] for m in s.scalars(select(Mail).where(Mail.kind == SYNC_STATION))]
+
+
 def test_the_station_needs_an_enabled_sync_and_an_owner(world):
     app, st, sync, owner, operator, reader = world
     assert declare(owner).json()["detail"] == "sync_unavailable"
@@ -515,51 +533,127 @@ def test_the_station_needs_an_enabled_sync_and_an_owner(world):
     for client in (operator, reader):
         assert declare(client).status_code == 403
         assert client.get("/api/sync/station").status_code == 403
+        assert client.post("/api/sync/station/process").status_code == 403
     assert declare(owner, device="pas un identifiant").status_code == 422
     assert declare(owner, device=SERVER).json()["detail"] == "device_taken"
     assert owner.delete("/api/sync/station").status_code == 404
+    assert owner.post("/api/sync/station/process").json()["detail"] == "station_not_found"
 
 
-def test_the_station_receives_the_folders_of_the_phones(world):
+def test_pairing_answers_the_server_id_the_atelier_folder_and_a_token(world):
     app, st, sync, owner, operator, _ = world
     phone_with_a_share(world)
     r = declare(owner)
     assert r.status_code == 200, r.text
-    assert r.json()["server_device_id"] == SERVER and r.json()["server_addresses"] == ["dynamic"]
-    assert r.json()["folders"] == [{"id": "abc-123", "label": "Scans", "lot": "test-operator - Scans"}]
+    body = r.json()
+    assert body["server_device_id"] == SERVER and body["server_addresses"] == ["dynamic"]
+    assert body["folder"] == {"id": ATELIER, "label": "Galadriel · atelier"}
+    assert body["token"].startswith("galwin.test.") and len(body["token"]) > 50
+    assert body["station"]["transfer_delay"] == 3600
+    with app.state.core.session() as s:  # seule l'empreinte du jeton est gardée
+        assert body["token"] not in str([tuple(r) for r in s.execute(select(SyncStation)).all()])
+    assert station_mails(app) == [PC[:7]]  # tous les propriétaires prévenus
+
     sync.run_once()
-    assert shared_with(st, "abc-123") == {SERVER, PHONE, PC}
-    assert st.folders["abc-123"]["type"] == "receiveonly"
+    folder = st.folders[ATELIER]
+    assert folder["type"] == "sendreceive" and folder["path"] == "/var/syncthing/inbox/test/.atelier"
+    assert folder["versioning"] == {"type": "trashcan", "params": {"cleanoutDays": "30"}}
+    assert shared_with(st, ATELIER) == {SERVER, PC}
+    assert shared_with(st, "abc-123") == {SERVER, PHONE}  # la boîte d'arrivée n'est plus partagée avec le PC
     assert st.devices[PC]["name"] == "galadriel.test: Bureau d'été"
     assert st.devices[PC]["introducer"] is False and st.devices[PC]["autoAcceptFolders"] is False
-    with app.state.core.session() as s:  # pas d'e-mail pour le PC : seulement celui du téléphone
+    ignores = (app.state.hub.settings.data / "inbox" / "test" / ".atelier" / ".stignore").read_text(encoding="utf-8")
+    assert "(?d).*.tmp" in ignores.splitlines()
+    with app.state.core.session() as s:  # l'e-mail du téléphone, pas un second pour le PC depuis la console
         assert [m.params["short"] for m in s.scalars(select(Mail).where(Mail.kind == SYNC_DEVICE))] == [PHONE[:7]]
 
-    # le passage complet garde le partage, et un partage créé ensuite par le téléphone est aussi donné au PC
-    st.offers[PHONE]["def-456"] = offer("Photos")
-    st.calls.clear()
-    sync.run_once(full=True)
-    assert shared_with(st, "abc-123") == shared_with(st, "def-456") == {SERVER, PHONE, PC}
+    # le passage complet ne change plus rien
     st.calls.clear()
     sync.run_once(full=True)
     assert [c for c in st.calls if c[1] != "/rest/config/options"] == []
+    # une configuration modifiée à la main (versionnage retiré) est remise d'équerre
+    st.folders[ATELIER].pop("versioning")
+    sync.run_once(full=True)
+    assert st.folders[ATELIER]["versioning"]["params"] == {"cleanoutDays": "30"}
 
 
-def test_one_station_replaced_only_on_demand_then_removed(world):
-    app, st, sync, owner, operator, _ = world
+def test_the_station_token_opens_its_routes_and_nothing_else(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    pc = paired(world)
+    assert pc.get("/api/sync/station").json()["station"]["device_id"] == PC
+    archive = {"files": [{"path": "lot/a.jpg", "size": 1, "sha256": "0" * 64}]}
+    assert pc.post("/api/archive/check", json=archive).json() == {"missing": ["lot/a.jpg"], "conflict": []}
+    assert pc.post("/api/sync/station/process").status_code == 202
+    for method, url in (
+        ("GET", "/api/library/photos"),
+        ("GET", "/api/users"),
+        ("GET", "/api/sync"),
+        ("GET", "/api/atelier/lots"),
+        ("GET", "/api/auth/me"),
+        ("PATCH", "/api/sync/station"),
+        ("DELETE", "/api/sync/station"),
+    ):
+        assert pc.request(method, url, json={"transfer_delay": 0}).status_code == 401, (method, url)
+    for bad in ("galwin.test.faux", "galwin.autre.faux", "pas-un-jeton", ""):
+        assert station_client(app, bad).get("/api/sync/station").status_code == 401, bad
+
+
+def test_pairing_again_is_idempotent_and_a_new_token_revokes_the_old(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    pc = paired(world)
+    before = len(requests(app))
+    r = pc.post("/api/sync/station/pair", json={"device_id": PC, "name": "Bureau d'été"})
+    assert r.status_code == 200 and r.json()["token"] is None  # le poste lui-même : pas de nouveau jeton
+    assert len(requests(app)) == before
+    assert pc.post("/api/sync/station/pair", json={"device_id": PC2}).json()["detail"] == "password_required"
+    again = declare(owner)  # le propriétaire, avec son mot de passe : nouveau jeton, l'ancien ne vaut plus rien
+    assert again.status_code == 200 and again.json()["token"]
+    assert pc.get("/api/sync/station").status_code == 401
+    assert station_client(app, again.json()["token"]).get("/api/sync/station").status_code == 200
+    assert station_mails(app) == [PC[:7]]  # le même PC : pas d'e-mail de plus
+
+
+def test_a_reinstalled_pc_replaces_the_station_only_on_demand_with_the_password(world):
+    app, st, sync, owner, *_ = world
     phone_with_a_share(world)
-    assert declare(owner).status_code == 200
+    pc = paired(world)
+    owner.patch("/api/sync/station", json={"transfer_delay": 120})
     sync.run_once()
-    assert declare(owner).status_code == 200  # le même, déclaré à nouveau : sans effet
     r = declare(owner, device=PC2)
     assert r.status_code == 409 and r.json()["detail"] == "station_exists"
-    assert declare(owner, device=PC2, replace=True).status_code == 200
+    assert declare(owner, device=PC2, replace=True).json()["detail"] == "invalid_password"
+    assert declare(owner, device=PC2, replace=True, password="faux").json()["detail"] == "invalid_password"
+    r = declare(owner, device=PC2, replace=True, password=PASSWORD)
+    assert r.status_code == 200 and r.json()["station"]["transfer_delay"] == 120
+    assert pc.get("/api/sync/station").status_code == 401  # l'ancien PC perd son accès
+    assert station_client(app, r.json()["token"]).get("/api/sync/station").status_code == 200
+    assert station_mails(app) == [PC[:7], PC2[:7]]
+    assert any("remplacé par" in x.summary for x in requests(app))
     sync.run_once()
-    assert shared_with(st, "abc-123") == {SERVER, PHONE, PC2} and PC not in st.devices
+    assert shared_with(st, ATELIER) == {SERVER, PC2} and PC not in st.devices
 
-    assert owner.delete("/api/sync/station").json()["station"] is None
+
+def test_removing_the_station_revokes_its_token_and_its_folder(world):
+    app, st, sync, owner, *_ = world
+    phone_with_a_share(world)
+    pc = paired(world)
     sync.run_once()
-    assert shared_with(st, "abc-123") == {SERVER, PHONE} and PC2 not in st.devices and PHONE in st.devices
+    assert owner.delete("/api/sync/station").json()["station"] is None
+    assert pc.get("/api/sync/station").status_code == 401
+    sync.run_once()
+    assert ATELIER not in st.folders and PC not in st.devices
+    assert shared_with(st, "abc-123") == {SERVER, PHONE} and PHONE in st.devices
+
+
+def test_a_phone_cannot_take_the_id_of_the_atelier_folder(world):
+    app, st, sync, owner, operator, _ = world
+    phone_with_a_share(world)
+    st.offers[PHONE][ATELIER] = offer("Piège")
+    sync.run_once()
+    assert ATELIER not in st.folders
+    assert "identifiant déjà pris ou invalide" in operator.get("/api/sync").json()["devices"][0]["error"]
 
 
 def test_a_phone_is_not_a_station_and_the_reverse(world, settings):
@@ -579,12 +673,15 @@ def test_the_station_of_an_instance_is_out_of_reach_of_another(world, settings):
     app = create_app(settings)
     sync, owner = world[2], world[3]
     enable(sync, owner)
-    assert declare(owner).status_code == 200
+    token = declare(owner).json()["token"]
     other = authed(app, "owner", "owner-other", instance="other")
     assert other.put("/api/settings/sync", json={"enabled": True}).status_code == 200
     assert other.get("/api/sync/station").json()["station"] is None
     assert declare(other).json()["detail"] == "device_taken"
     assert other.delete("/api/sync/station").status_code == 404
+    # le jeton de « test », présenté avec le nom de l'autre instance, n'y vaut rien
+    forged = token.replace("galwin.test.", "galwin.other.", 1)
+    assert station_client(app, forged).get("/api/sync/station").status_code == 401
 
 
 def test_the_console_reports_the_connection_of_the_station(world):
@@ -603,16 +700,19 @@ def test_the_console_reports_the_connection_of_the_station(world):
 def test_the_console_does_not_trust_a_station_declared_by_a_former_owner(world):
     app, st, sync, owner, *_ = world
     phone_with_a_share(world)
-    assert declare(owner).status_code == 200
+    pc = paired(world)
     with app.state.core.session() as s:
         s.query(User).filter(User.username == "test-owner").one().profile = UserProfile.READER
     sync.run_once()
-    assert PC not in st.devices and shared_with(st, "abc-123") == {SERVER, PHONE}
+    assert PC not in st.devices and ATELIER not in st.folders
+    assert pc.get("/api/sync/station").status_code == 401  # le jeton ne vaut que pour un propriétaire
 
 
 def test_a_backup_freezes_the_declaration(world):
     app, st, sync, owner, *_ = world
     enable(sync, owner)
+    pc = paired(world)
     inst(app).frozen = True
     assert declare(owner).status_code == 503
+    assert pc.post("/api/sync/station/process").status_code == 503
     assert owner.get("/api/sync/station").status_code == 200

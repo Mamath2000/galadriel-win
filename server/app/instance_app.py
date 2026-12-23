@@ -40,10 +40,12 @@ class Notifications(BaseModel):
 def create_instance_app(
     instance: Instance, auth: AuthService, shares: Shares, geo: Database, settings: Settings
 ) -> FastAPI:
-    # Garde globale : chaque route de l'API est classée dans auth/policy.py, tout le reste est refusé.
+    # Garde globale : chaque route de l'API est classée dans auth/policy.py, tout le reste est refusé. Le jeton du
+    # poste GalWin (niveau `station`, homelab#507) est vérifié dans la base commune, pour cette instance seulement.
+    sync = SyncSettings(auth.db, instance.id)
     app = FastAPI(
         title=f"Galadriel, instance {instance.id}",
-        dependencies=[Depends(guard(auth, settings))],
+        dependencies=[Depends(guard(auth, settings, sync.station_user))],
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -102,14 +104,11 @@ def create_instance_app(
     )
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
-    app.include_router(
-        archive_router(
-            paths.archive, paths.inbox, instance.inbox.lock, lambda by, summary: record(db, by, "file", summary)
-        )
-    )
+    app.include_router(archive_router(paths.archive))
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
-    app.include_router(sync_router(SyncSettings(auth.db, instance.id)))
+    # Le PC GalWin (homelab#507) : appairage, et transfert de la boîte d'arrivée vers l'atelier qu'il partage.
+    app.include_router(sync_router(sync, instance.transfer))
 
     # État et journal de l'instance, pour son propriétaire.
     app.include_router(overview_router(Overview(instance, auth.db)))

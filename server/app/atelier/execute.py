@@ -10,7 +10,9 @@ Pour chaque photo vérifiée d'un groupe, dans l'ordre du groupe :
 3. fichier mis en place **sans jamais écraser** : `<YYYY>/<YYYY-MM-DD - Label>/<YYYY-MM-DD - Label> - 001.jpg`, la
    numérotation continue après le plus grand numéro déjà présent dans le dossier ;
 4. **index** mis à jour directement (comme le ferait un scan), miniatures comprises ;
-5. **archive** : images d'origine (RAW compris) et JSON déplacés dans `GALADRIEL_ARCHIVE/<lot>/`, photo retirée du plan.
+5. **archive** : images d'origine (RAW compris) et JSON déplacés dans `archive/<lot>/<exécution>/`, photo retirée du
+   plan ; `<exécution>` est la date et l'heure du lancement, `AAAA-MM-JJ HHhMMmSS` (homelab#507 : jamais deux fois le
+   même nom d'une exécution à l'autre, même quand GalWin a déjà envoyé, puis retiré du PC, l'archive précédente).
 
 Un groupe sans nom ou sans année n'est pas exporté (`blockers`). Sa date peut être héritée de sa première photo : elle
 est alors inscrite dans le plan avant l'export, pour que les photos restées dans l'atelier gardent le même dossier.
@@ -291,17 +293,32 @@ def write_photo(item: Item, dest: Path, et: ExifTool) -> dict:
         tmp.unlink(missing_ok=True)
 
 
+def run_stamp(at: datetime | None = None) -> str:
+    """Nom du dossier d'une exécution dans l'archive : `AAAA-MM-JJ HHhMMmSS`, heure locale, portable sous Windows."""
+    return (at or datetime.now()).strftime("%Y-%m-%d %Hh%Mm%S")
+
+
 def archive_files(files: list[Path], dest: Path) -> None:
-    """Déplace `files` dans `dest` sans écraser (nom de base changé en cas de conflit, comme à l'ouverture)."""
+    """Déplace `files` dans `dest` sans écraser (nom de base changé en cas de conflit, comme à l'ouverture).
+
+    Le dossier est recréé s'il disparaît entre-temps : en mode `remote`, GalWin retire de l'archive les dossiers qu'il
+    a vidés (homelab#507)."""
     dest.mkdir(parents=True, exist_ok=True)
     renamed = _plan_names(files, dest)
     for f in files:
-        _move(f, dest / renamed.get(f.name, f.name))
+        target = dest / renamed.get(f.name, f.name)
+        try:
+            _move(f, target)
+        except FileNotFoundError:
+            if not f.exists():
+                raise
+            dest.mkdir(parents=True, exist_ok=True)
+            _move(f, target)
 
 
-def archive_photo(entry: PhotoEntry, archive: Path) -> None:
+def archive_photo(entry: PhotoEntry, archive: Path, stamp: str) -> None:
     files = [*entry.images] + ([entry.json_path] if entry.json_path.is_file() else [])
-    archive_files(files, archive / entry.lot)
+    archive_files(files, archive / entry.lot / stamp)
 
 
 # --- exécution ------------------------------------------------------------------------------------------------------
@@ -325,6 +342,7 @@ class RunStatus:
     current: str | None = None
     groups: list[GroupResult] = field(default_factory=list)
     discarded: int = 0  # écartées archivées
+    stamp: str = field(default_factory=run_stamp)  # dossier de l'exécution dans l'archive
     lots_removed: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
@@ -422,7 +440,7 @@ class PlanRun:
             archived = 0
             for e in entries:
                 try:
-                    archive_photo(e, self.archive)
+                    archive_photo(e, self.archive, status.stamp)
                 except OSError as err:
                     status.warn(f"{e.key} : non archivée ({err})")
                     continue
@@ -535,7 +553,7 @@ class PlanRun:
             result.exported.append({"id": e.id, "name": e.stem, "file": dest.name})
             self._index(dest, meta, status)
             try:
-                archive_photo(e, self.archive)
+                archive_photo(e, self.archive, status.stamp)
                 touched.add(e.lot)
             except OSError as err:
                 status.warn(f"{e.key} : exportée dans {dest.name}, original non archivé ({err})")
@@ -611,7 +629,7 @@ class PlanRun:
             for e in entries:
                 status.current = f"Écartées : {e.stem}"
                 try:
-                    archive_photo(e, self.archive)
+                    archive_photo(e, self.archive, status.stamp)
                 except OSError as err:
                     status.warn(f"{e.key} : écartée non archivée ({err})")
                     continue
@@ -634,7 +652,7 @@ class PlanRun:
         files = [p for p in rest if p.is_file()]
         try:
             if files:
-                archive_files(files, self.archive / lot)
+                archive_files(files, self.archive / lot / status.stamp)
         except OSError as err:
             status.warn(f"lot {lot} : fichiers non archivés ({err})")
             return

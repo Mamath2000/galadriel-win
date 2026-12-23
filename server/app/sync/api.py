@@ -5,9 +5,10 @@ L'instance vient de l'application (une par instance), jamais du corps d'une requ
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..atelier.transfer import Transfer
 from ..auth.api import CurrentUser, http_error
 from ..auth.sessions import AuthError
 from .requests import SyncSettings
@@ -21,13 +22,18 @@ class Pairing(BaseModel):
     code: str = Field(max_length=16)  # début de l'identifiant du téléphone
 
 
-class Station(BaseModel):
+class Pair(BaseModel):
     device_id: str = Field(max_length=80)  # identifiant de l'appareil Syncthing du PC
     name: str = Field(default="", max_length=60)
-    replace: bool = False  # remplacer un autre PC déjà déclaré
+    replace: bool = False  # remplacer un autre PC déjà déclaré (PC réinstallé : nouvel identifiant)
+    password: str | None = Field(default=None, max_length=200)  # redemandé pour un remplacement, jamais gardé
 
 
-def create_router(sync: SyncSettings) -> APIRouter:
+class StationSettings(BaseModel):
+    transfer_delay: int = Field(ge=0, le=7 * 24 * 3600)  # secondes
+
+
+def create_router(sync: SyncSettings, transfer: Transfer | None = None) -> APIRouter:
     """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`)."""
     router = APIRouter()
 
@@ -77,19 +83,54 @@ def create_router(sync: SyncSettings) -> APIRouter:
         run(lambda: sync.set_enabled(user, body.enabled))
         return sync.overview()
 
+    # --- poste GalWin (homelab#507) : niveau `station`, jeton du poste ou session du propriétaire ---
+    def station_view() -> dict:
+        out = sync.station()
+        out["transfer"] = transfer.status() if transfer is not None else None
+        return out
+
     @router.get("/api/sync/station")
     def station():
-        """Le PC GalWin de l'instance (propriétaire) : connexion, ID du serveur, dossiers partagés."""
-        return sync.station()
+        """Le PC GalWin de l'instance : connexion, ID du serveur, dossier atelier, dernier transfert."""
+        return station_view()
 
-    @router.put("/api/sync/station")
-    def set_station(body: Station, user: CurrentUser):
-        run(lambda: sync.set_station(user, body.device_id, body.name, body.replace))
-        return sync.station()
+    @router.post("/api/sync/station/pair")
+    def pair(body: Pair, request: Request, user: CurrentUser):
+        """Appairage en un appel : le PC donne l'ID de son Syncthing et un nom, le serveur répond avec le sien, le
+        dossier atelier à accepter, et un jeton de poste (`token`, montré cette fois seulement)."""
+        token = None
+
+        def do() -> None:
+            nonlocal token
+            token = sync.pair(
+                user,
+                body.device_id,
+                body.name,
+                replace=body.replace,
+                password=body.password,
+                by_station=bool(getattr(request.state, "station", False)),
+            )
+
+        run(do)
+        return {**station_view(), "token": token}
+
+    @router.post("/api/sync/station/process", status_code=202)
+    def process():
+        """« Traiter maintenant » : la boîte d'arrivée part dans l'atelier sans attendre le délai (la stabilité de
+        30 s reste). Suivi dans `transfer` de `GET /api/sync/station`."""
+        if transfer is None or sync.station()["station"] is None:
+            raise HTTPException(409, "station_not_found")
+        started = transfer.start()
+        return {**transfer.status(), "started": started}
+
+    @router.patch("/api/sync/station")
+    def station_settings(body: StationSettings, user: CurrentUser):
+        run(lambda: sync.set_transfer_delay(user, body.transfer_delay))
+        return station_view()
 
     @router.delete("/api/sync/station")
     def remove_station(user: CurrentUser):
         run(lambda: sync.remove_station(user))
-        return sync.station()
+        return station_view()
 
     return router

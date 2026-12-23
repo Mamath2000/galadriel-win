@@ -1,9 +1,9 @@
-"""Réception de l'archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON sous `archive/<lot>/`, puis purge
-de la boîte d'arrivée.
+"""Réception de l'archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON sous
+`archive/<lot>/<exécution>/`.
 
 **Archive additive** : un fichier présent n'est jamais écrasé ni supprimé ; un nom déjà pris par un autre contenu est
-signalé. La purge n'ôte de la boîte d'arrivée qu'un fichier dont la copie, désignée par le PC, est dans l'archive.
-Le contrat côté client est en tête de `client/galwin/archive_sync.py`.
+signalé. Routes du niveau `station` (jeton du poste, ou session du propriétaire). Le contrat côté client est en tête de
+`client/galwin/archive_sync.py`.
 """
 
 from __future__ import annotations
@@ -12,8 +12,6 @@ import hashlib
 import os
 import re
 import secrets
-import threading
-from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
@@ -21,7 +19,6 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import fsutil
-from .auth.api import CurrentUser
 
 BATCH = 200  # fichiers par vérification (le client n'en envoie pas plus)
 MAX_PATH = 1000  # caractères
@@ -39,17 +36,6 @@ class Wanted(BaseModel):
 
 class Check(BaseModel):
     files: list[Wanted] = Field(max_length=BATCH)
-
-
-class Release(BaseModel):
-    path: str  # dans la boîte d'arrivée de l'instance
-    archive_path: str  # sa copie dans l'archive
-    size: int = Field(ge=0)
-    sha256: str = Field(max_length=64)
-
-
-class Releases(BaseModel):
-    files: list[Release] = Field(max_length=BATCH)
 
 
 def archive_path(root: Path, rel: str) -> Path:
@@ -100,47 +86,7 @@ def _flush(f) -> None:
     os.fsync(f.fileno())
 
 
-def _stored(root: Path, rel: str) -> Path | None:
-    """Fichier désigné sous `root`, ou None si le chemin n'est pas acceptable pour la purge : invalide, caché (marqueur
-    et temporaires de Syncthing, envois en cours) ou sorti de `root` par un lien symbolique."""
-    try:
-        path = archive_path(root, rel)
-    except HTTPException:
-        return None
-    if any(part.startswith(".") for part in rel.split("/")):
-        return None
-    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-        return None
-    return path
-
-
-def _release(inbox: Path, archive: Path, item: Release) -> str | None:
-    """Retire `item` de la boîte d'arrivée ; rend la raison s'il est laissé en place. Le dossier reste : Syncthing en a
-    besoin."""
-    source, copy = _stored(inbox, item.path), _stored(archive, item.archive_path)
-    if source is None or copy is None:
-        return "invalid_path"
-    if not source.is_file():
-        return "not_in_inbox"
-    sha = item.sha256.lower()
-    before = source.stat()
-    if not _same(source, item.size, sha):
-        return "inbox_differs"
-    if not copy.is_file():
-        return "not_archived"
-    if not _same(copy, item.size, sha):
-        return "archive_differs"
-    now = source.stat()  # remplacé par Syncthing pendant le calcul des empreintes : on n'y touche pas
-    if (now.st_ino, now.st_size, now.st_mtime_ns) != (before.st_ino, before.st_size, before.st_mtime_ns):
-        return "inbox_differs"
-    try:
-        fsutil.unlink(source)
-    except OSError:
-        return "delete_failed"
-    return None
-
-
-def create_router(archive: Path, inbox: Path, inbox_lock: threading.Lock, log: Callable[[str, str], None]) -> APIRouter:
+def create_router(archive: Path) -> APIRouter:
     router = APIRouter(prefix="/api/archive")
 
     @router.post("/check")
@@ -192,20 +138,5 @@ def create_router(archive: Path, inbox: Path, inbox_lock: threading.Lock, log: C
         finally:
             fsutil.unlink(tmp, missing_ok=True)
         return {"path": path}
-
-    @router.post("/release")
-    def release(body: Releases, user: CurrentUser):
-        """Purge de la boîte d'arrivée des fichiers que l'archive détient."""
-        released, kept = [], []
-        with inbox_lock:  # pas pendant une analyse, qui déplace ces mêmes fichiers
-            for item in body.files:
-                reason = _release(inbox, archive, item)
-                if reason is None:
-                    released.append(item.path)
-                else:
-                    kept.append({"path": item.path, "reason": reason})
-        if released:
-            log(user.username, f"{len(released)} fichier(s) archivé(s) retiré(s) de la boîte d'arrivée")
-        return {"released": released, "kept": kept}
 
     return router

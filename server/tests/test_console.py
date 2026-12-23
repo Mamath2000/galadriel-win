@@ -173,8 +173,9 @@ def test_create_an_instance_and_its_owner(manager, blank):
     made = r.json()
     assert made["id"] == "famille" and made["owner"]["username"] == "alice"
     base = blank.instances / "famille"
-    assert {d.name for d in base.iterdir()} == {"library", "atelier", "archive", "state"}
+    assert {d.name for d in base.iterdir()} == {"library", "archive", "state"}
     assert (blank.data / "inbox" / "famille").is_dir()  # hors du dossier de l'instance (homelab#471)
+    assert (blank.data / "inbox" / "famille" / ".atelier").is_dir()  # l'atelier y est (homelab#507)
     assert (base / "state" / "galadriel.db").is_file()
 
     (row,) = manager.get("/api/instances").json()["instances"]

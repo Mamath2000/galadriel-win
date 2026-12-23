@@ -1,5 +1,7 @@
 import json
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 from conftest import authed, inst, make_scan, make_slide
@@ -131,10 +133,17 @@ def test_export_group(paths, client, settings):
     assert (paths.thumbs / rows[0].uid[:2] / f"{rows[0].uid}-320.webp").is_file()
 
     # Archive : originaux et JSON ; l'atelier garde la photo à vérifier et celle hors groupe.
-    assert sorted(p.name for p in (paths.archive / LOT).iterdir()) == ["a.jpg", "a.json", "b.jpg", "b.json"]
+    assert sorted(p.name for p in run_dir(paths, LOT).iterdir()) == ["a.jpg", "a.json", "b.jpg", "b.json"]
     assert sorted(p.name for p in (paths.atelier / LOT).iterdir()) == ["c.jpg", "d.jpg"]
     plan = named(client)
     assert len(plan) == 1 and plan[0]["photos"] == [c] and plan[0]["first"] == 3
+
+
+def run_dir(paths, lot: str) -> Path:
+    """Le dossier de l'unique exécution qui a archivé dans `archive/<lot>/` (homelab#507)."""
+    (only,) = (paths.archive / lot).iterdir()
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}h\d{2}m\d{2}", only.name), only.name
+    return only
 
 
 def ordered(db):
@@ -189,7 +198,7 @@ def test_ready_groups_and_discarded(paths, client, settings):
     st = run(client)
     assert st["discarded"] == 1 and st["lots_removed"] == [LOT]
     assert not (paths.atelier / LOT).exists()
-    assert sorted(p.name for p in (paths.archive / LOT).iterdir()) == [
+    assert sorted(p.name for p in run_dir(paths, LOT).iterdir()) == [
         "a.jpg",
         "a.json",
         "notes.txt",
@@ -287,7 +296,7 @@ def test_archive_lot(paths, client, settings):
     assert r.json() == {"archived": 2, "warnings": []}
     assert client.get("/api/atelier/lots").json()["lots"] == []
     assert not (paths.atelier / LOT).exists()
-    assert {p.name for p in (paths.archive / LOT).iterdir()} == {
+    assert {p.name for p in run_dir(paths, LOT).iterdir()} == {
         "a.jpg",
         "a.json",
         "b.jpg",

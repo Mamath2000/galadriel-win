@@ -13,6 +13,7 @@ const KIND: Record<string, string> = {
   backup_failed: "Alerte de sauvegarde",
   inbox_waiting: "Photos en attente",
   sync_device: "Nouveau téléphone",
+  sync_station: "Nouveau PC GalWin",
   test: "E-mail de test",
 };
 const SECURITY: Record<string, string> = { ssl: "SSL/TLS", starttls: "STARTTLS", none: "Aucun" };

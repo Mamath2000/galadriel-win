@@ -13,16 +13,21 @@ n'importe pas, il n'a pas de téléphone ici.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import secrets
 import unicodedata
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..atelier.transfer import DELAY
+from ..auth.passwords import verify_password
 from ..auth.sessions import AuthError
 from ..db import Database
 from ..db.core import (
+    INSTANCE_ID,
     SyncDevice,
     SyncFolder,
     SyncInstance,
@@ -34,7 +39,8 @@ from ..db.core import (
     User,
     UserProfile,
 )
-from ..mail.templates import one_line
+from ..mail.queue import enqueue
+from ..mail.templates import SYNC_STATION, one_line
 from .device_id import canonical
 
 ENABLE, DISABLE, DEVICE, FOLDER, RECONCILE, STATION = "enable", "disable", "device", "folder", "reconcile", "station"
@@ -47,6 +53,33 @@ PAIRING_TTL = timedelta(minutes=15)
 
 # Début de l'identifiant d'un téléphone : 4 caractères suffisent, jusqu'à 7 si deux téléphones commencent pareil.
 _CODE = re.compile(r"^[A-Z2-7]{4,7}$")
+
+
+# Poste GalWin (homelab#507) : son jeton nomme l'instance (aiguillage du hub), le secret fait foi.
+TOKEN_PREFIX = "galwin"
+ATELIER_LABEL = "Galadriel · atelier"
+
+
+def atelier_folder_id(instance_id: str) -> str:
+    """Identifiant, dans Syncthing, du dossier atelier de l'instance (le même sur le serveur et le PC)."""
+    return f"galadriel.{instance_id}.atelier"
+
+
+def station_token(instance_id: str) -> str:
+    return f"{TOKEN_PREFIX}.{instance_id}.{secrets.token_urlsafe(32)}"
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def token_instance(token: str | None) -> str | None:
+    """L'instance que nomme un jeton de poste, s'il en a la forme ; rien n'est vérifié d'autre."""
+    prefix, _, rest = (token or "").partition(".")
+    instance_id, _, secret = rest.partition(".")
+    if prefix != TOKEN_PREFIX or not secret or len(token) > 200 or not INSTANCE_ID.match(instance_id):
+        return None
+    return instance_id
 
 
 def utcnow() -> datetime:
@@ -268,19 +301,11 @@ class SyncSettings:
 
     # --- poste GalWin (homelab#507) ---
     def station(self) -> dict:
-        """Le PC GalWin de l'instance et ce qui lui est partagé : les dossiers des téléphones, avec leur identifiant
-        Syncthing (à accepter sur le PC) et leur dossier dans la boîte d'arrivée."""
+        """Le PC GalWin de l'instance et ce que Syncthing lui partage : le dossier atelier, en envoi-réception."""
         state = server_state(self.core)
         with self.core.session() as s:
             row = s.get(SyncInstance, self.instance)
             station = s.get(SyncStation, self.instance)
-            folders = []
-            if station is not None and row is not None and row.enabled:
-                q = select(SyncFolder).where(SyncFolder.instance_id == self.instance, SyncFolder.removed_at.is_(None))
-                folders = [
-                    {"id": f.remote_id, "label": f.label, "lot": f.dirname}
-                    for f in s.scalars(q.order_by(SyncFolder.id))
-                ]
             return {
                 **self._state(s, state, row),
                 "applied_at": row.applied_at if row else None,
@@ -293,14 +318,23 @@ class SyncSettings:
                     "added_at": station.added_at,
                     "connected": station.connected,
                     "last_seen": station.last_seen,
+                    "transfer_delay": station.transfer_delay,
                 }
                 if station is not None
                 else None,
-                "folders": folders,
+                "folder": {"id": atelier_folder_id(self.instance), "label": ATELIER_LABEL} if station else None,
             }
 
-    def set_station(self, user: User, device_id: str, name: str, replace: bool) -> None:
-        """Déclare le PC de l'instance. Un autre PC déjà déclaré n'est remplacé que sur demande explicite."""
+    def pair(
+        self, user: User, device_id: str, name: str, *, replace: bool = False, password: str | None = None,
+        by_station: bool = False,
+    ) -> str | None:  # fmt: skip
+        """Appairage du PC (un seul par instance) ; rend un nouveau jeton de poste, ou None.
+
+        Avec le jeton du poste (`by_station`) : seulement le même PC, sans nouveau jeton (son nom peut changer). Avec la
+        session du propriétaire : le même PC reçoit un nouveau jeton (l'ancien est révoqué) ; un autre PC (réinstallé :
+        nouvel identifiant Syncthing) n'en remplace un déclaré que sur demande explicite, mot de passe redonné. Chaque
+        nouveau PC est signalé par e-mail à tous les propriétaires."""
         self._owner(user)
         try:
             device = canonical(device_id)
@@ -315,30 +349,92 @@ class SyncSettings:
             if row is None or not row.enabled:
                 raise AuthError("sync_disabled", 409)
             current = s.get(SyncStation, self.instance)
-            if current is not None and current.device_id != device and not replace:
-                raise AuthError("station_exists", 409)
-            if current is not None and current.device_id == device and current.name == name:
-                return
+            same = current is not None and current.device_id == device
+            if by_station:
+                if not same:
+                    raise AuthError("password_required", 403)
+                if current.name != name:
+                    current.name = name
+                    _request(s, self.instance, STATION, f"poste GalWin renommé « {name} » ({device[:7]})", user)
+                return None
+            if current is not None and not same:
+                if not replace:
+                    raise AuthError("station_exists", 409)
+                owner = s.get(User, user.id)
+                if not verify_password(password or "", owner.password_hash if owner else None):
+                    raise AuthError("invalid_password", 403)
             # sert déjà de serveur, de téléphone ou au PC d'une autre instance : sans dire où
             elsewhere = select(SyncStation.instance_id).where(
                 SyncStation.device_id == device, SyncStation.instance_id != self.instance
             )
             if device == state.server_device_id or s.get(SyncDevice, device) or s.scalar(elsewhere):
                 raise AuthError("device_taken", 409)
-            if current is None or current.device_id != device:
-                if current is not None:
-                    s.delete(current)
-                    s.flush()
-                s.add(
-                    SyncStation(
-                        instance_id=self.instance, device_id=device, user_id=user.id, name=name, added_at=utcnow()
-                    )
-                )
-            else:
+            token, now = station_token(self.instance), utcnow()
+            if same:
+                renamed = current.name != name
                 current.name, current.user_id = name, user.id
-            _request(s, self.instance, STATION, f"poste GalWin « {name} » déclaré ({device[:7]})", user)
+                current.token_hash, current.token_at = token_hash(token), now
+                summary = f"poste GalWin « {name} » : nouveau jeton ({device[:7]})"
+                _request(s, self.instance, STATION if renamed else RECONCILE, summary, user)
+                return token
+            if current is not None:
+                before = f"« {current.name} » ({current.device_id[:7]})"
+                summary = f"poste GalWin {before} remplacé par « {name} » ({device[:7]})"
+                s.delete(current)
+                s.flush()
+            else:
+                summary = f"poste GalWin « {name} » déclaré ({device[:7]})"
+            s.add(
+                SyncStation(
+                    instance_id=self.instance,
+                    device_id=device,
+                    user_id=user.id,
+                    name=name,
+                    added_at=now,
+                    token_hash=token_hash(token),
+                    token_at=now,
+                    transfer_delay=current.transfer_delay if current is not None else DELAY,
+                )
+            )
+            _request(s, self.instance, STATION, summary, user)
+            self._tell_owners(s, name, device, user)
+            return token
+
+    def _tell_owners(self, s: Session, name: str, device: str, by: User) -> None:
+        """Un PC reçoit l'atelier : tous les propriétaires en sont prévenus, même si la demande vient d'une session
+        volée (comme pour un téléphone, `worker._tell_owners`)."""
+        owners = s.scalars(select(User).where(User.instance_id == self.instance, User.profile == UserProfile.OWNER))
+        params = {"name": name, "short": device[:7], "by": by.name or by.username}
+        for owner in owners:
+            enqueue(s, SYNC_STATION, owner, params, ref=f"station:{device[:7]}")
+
+    def station_user(self, token: str) -> User | None:
+        """Le propriétaire au nom duquel agit le poste de ce jeton, ou None (jeton inconnu, révoqué, ou compte qui n'est
+        plus propriétaire de l'instance)."""
+        if token_instance(token) != self.instance:
+            return None
+        with self.core.session() as s:
+            station = s.scalar(
+                select(SyncStation).where(
+                    SyncStation.instance_id == self.instance, SyncStation.token_hash == token_hash(token)
+                )
+            )
+            user = s.get(User, station.user_id) if station is not None else None
+            if user is None or user.instance_id != self.instance or user.profile is not UserProfile.OWNER:
+                return None
+            s.expunge(user)
+            return user
+
+    def set_transfer_delay(self, user: User, seconds: int) -> None:
+        self._owner(user)
+        with self.core.session() as s:
+            current = s.get(SyncStation, self.instance)
+            if current is None:
+                raise AuthError("station_not_found", 404)
+            current.transfer_delay = seconds
 
     def remove_station(self, user: User) -> None:
+        """Retire le PC : son jeton est révoqué, la console lui retire le dossier atelier."""
         self._owner(user)
         with self.core.session() as s:
             current = s.get(SyncStation, self.instance)

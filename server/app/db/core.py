@@ -258,9 +258,9 @@ class SyncDevice(CoreBase):
 
 
 class SyncStation(CoreBase):
-    """Le PC GalWin du propriétaire (homelab#507), un seul par instance : la console l'ajoute aux dossiers des
-    téléphones de l'instance, d'où il reçoit la boîte d'arrivée. Déclaré par l'instance ; `connected` et `last_seen`
-    sont relevés par la console, seule à parler à Syncthing."""
+    """Le PC GalWin du propriétaire (homelab#507), un seul par instance : la console lui partage le dossier atelier de
+    l'instance, en envoi-réception. Déclaré par l'instance ; `connected` et `last_seen` sont relevés par la console,
+    seule à parler à Syncthing."""
 
     __tablename__ = "sync_station"
 
@@ -271,6 +271,12 @@ class SyncStation(CoreBase):
     added_at: Mapped[datetime] = mapped_column(DateTime)
     connected: Mapped[bool] = mapped_column(default=False, server_default=false())
     last_seen: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+    # Jeton du poste (homelab#507) : son empreinte SHA-256 seulement ; il ne donne que l'archive, le transfert et
+    # l'appairage (niveau `station` de `auth/policy.py`). Retirer ou remplacer le poste le révoque.
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    token_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+    # Âge minimal (secondes) d'un fichier de la boîte d'arrivée avant son transfert automatique vers l'atelier.
+    transfer_delay: Mapped[int] = mapped_column(default=3600, server_default="3600")
 
 
 class SyncFolder(CoreBase):

@@ -71,7 +71,7 @@ def test_anonymous_gets_401_everywhere_except_the_public_routes(app):
 LEVELS = {
     "reader": ("public", "session", "shared", "reader"),
     "operator": ("public", "session", "shared", "reader", "operator"),
-    "owner": ("public", "session", "shared", "reader", "operator", "owner"),
+    "owner": ("public", "session", "shared", "station", "reader", "operator", "owner"),
 }
 
 
@@ -103,6 +103,10 @@ def test_what_separates_the_three_roles():
         (owner, "PATCH", "/api/users/{user_id}"),
         (owner, "GET", "/api/shares"),
         (owner, "POST", "/api/shares"),
+        # le PC GalWin (homelab#507) : son jeton, ou la session du propriétaire
+        (owner, "POST", "/api/sync/station/pair"),
+        (owner, "PUT", "/api/archive/files"),
+        (owner, "DELETE", "/api/sync/station"),
     ):
         assert {r for r in LEVELS if authorize(r, method, pattern)} == who, (method, pattern)
 

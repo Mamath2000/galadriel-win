@@ -40,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     hub.open_all()
     hub.freezer.start()  # gel d'une instance demandé par la sauvegarde (homelab#462)
     hub.notifier.start()  # photos en attente dans la boîte d'arrivée (homelab#472)
+    hub.transfers.start()  # boîte d'arrivée vers l'atelier du PC GalWin (homelab#507)
     if not hub.registry.list():
         logging.getLogger("galadriel").warning(
             "aucune instance, en créer une avec la console (python -m app.console create-instance ID --owner COMPTE)"

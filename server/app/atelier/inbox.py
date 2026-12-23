@@ -17,6 +17,9 @@
 - **Fichiers incomplets laissés dans `inbox`**, repris à l'ouverture suivante : modifiés depuis moins de
   `stable_seconds` (date de modification ou de changement d'état, renommage compris), temporaires Syncthing, image
   illisible (JPEG et autres : décodage réduit ; RAW TIFF : données entièrement présentes).
+- **Noms portables** (homelab#507) : l'atelier est partagé avec le PC GalWin, sous Windows. Un nom que Windows refuse
+  (`:`, `?`, nom réservé, point final…) est remplacé (`app.portable`), et un nom qui ne diffère d'un autre que par la
+  casse est traité comme un conflit, photo entière renommée.
 - Fichiers non pris en charge : déplacés avec le lot et signalés. Les `.json` restent dans `inbox` (nom réservé aux
   JSON des photos). Les sous-dossiers d'un lot sont signalés et laissés en place ; les fichiers cachés sont ignorés.
 """
@@ -40,6 +43,7 @@ from PIL import Image
 
 from .. import fsutil
 from ..images import RAW_EXTS, is_supported
+from ..portable import portable
 from .files import Atelier
 from .groups import check_photo_key
 from .shots import Shots
@@ -184,17 +188,18 @@ class Inbox:
         return self._lock
 
     # --- lots à ouvrir ---
-    def lots(self, check: bool = False) -> list[InboxLot]:
-        """Lots de la boîte d'arrivée. `check` : vérifie aussi que les images sont lisibles (plus lent)."""
+    def lots(self, check: bool = False, min_age: float = 0) -> list[InboxLot]:
+        """Lots de la boîte d'arrivée. `check` : vérifie aussi que les images sont lisibles (plus lent). `min_age` :
+        un fichier plus récent (en secondes) est laissé en attente, en plus du délai de stabilité."""
         if not self.root.is_dir():
             return []
         out: list[InboxLot] = []
-        root = self._lot(ROOT_LOT, self.root, check, top=True)
+        root = self._lot(ROOT_LOT, self.root, check, top=True, min_age=min_age)
         if root.ready or root.pending or root.unsupported:
             out.append(root)
         for d in sorted(self.root.iterdir()):
             if d.is_dir() and not d.name.startswith("."):
-                lot = self._lot(d.name, d, check)
+                lot = self._lot(d.name, d, check, min_age=min_age)
                 if (d / SYNC_MARKER).exists() and not (lot.ready or lot.pending or lot.unsupported or lot.subfolders):
                     continue  # dossier d'un téléphone (Syncthing), vide en attendant les prochains scans
                 out.append(lot)
@@ -206,8 +211,9 @@ class Inbox:
                 return lot
         raise FileNotFoundError(lid)
 
-    def _lot(self, name: str, path: Path, check: bool, top: bool = False) -> InboxLot:
+    def _lot(self, name: str, path: Path, check: bool, top: bool = False, min_age: float = 0) -> InboxLot:
         lot = InboxLot(name, path)
+        settle = max(self.stable_seconds, min_age)
         if name:
             try:
                 check_photo_key(f"{name}/x")
@@ -227,8 +233,11 @@ class Inbox:
             if not p.is_file():
                 continue
             st = p.stat()
-            if now - max(st.st_mtime, st.st_ctime) < self.stable_seconds:
+            age = now - max(st.st_mtime, st.st_ctime)
+            if age < self.stable_seconds:
                 lot.pending.append(Pending(p.name, "en cours d'écriture"))
+            elif age < settle:
+                lot.pending.append(Pending(p.name, "trop récent, transfert plus tard"))
             elif not is_supported(p):
                 lot.unsupported.append(p.name)
                 if p.suffix.lower() != ".json":
@@ -251,18 +260,26 @@ class Inbox:
         return lot
 
     def open(
-        self, lid: str | None = None, progress: Progress | None = None, seen: Callable[[Path], None] | None = None
+        self,
+        lid: str | None = None,
+        progress: Progress | None = None,
+        seen: Callable[[Path], None] | None = None,
+        *,
+        min_age: float = 0,
     ) -> OpenResult:
         """Analyse la boîte d'arrivée (`lid` : un seul de ses dossiers) : déplace les fichiers prêts dans l'atelier,
         chaque photo dans le lot de son mois de prise de vue et de son dossier ; un RAW et un JPEG de même nom d'un
         même compte forment une photo (homelab#481). `FileNotFoundError` si le dossier `lid` n'existe plus,
         `ValueError` s'il n'y a rien à ouvrir. `progress(étape, fait, total)` : `check` (images lues une à une),
         `dates` (EXIF), puis `move` (homelab#475).
-        `seen(image)` : appelé pour chaque image jugée lisible, avant son déplacement."""
+        `seen(image)` : appelé pour chaque image jugée lisible, avant son déplacement. `min_age` : seuls les fichiers
+        plus anciens que ce nombre de secondes partent (transfert vers l'atelier du PC GalWin, homelab#507).
+
+        Ne crée que de nouveaux fichiers dans l'atelier et n'y modifie rien (ni `plan.json` ni JSON de photo)."""
         progress = progress or (lambda *_: None)
         with self._lock:
             if lid is None:
-                lots = [lot for lot in self.lots() if lot.ready and not lot.error]
+                lots = [lot for lot in self.lots(min_age=min_age) if lot.ready and not lot.error]
             else:
                 lots = [self.openable(lid)]
             self._check(lots, lambda done, total: progress("check", done, total), seen)
@@ -342,22 +359,26 @@ class Inbox:
             items += [(lot.name, stem, files, taken[stem]) for stem, files in by_stem.items()]
 
         here = self._atelier_photos()
+        # lot déjà dans l'atelier sous une autre casse : le même dossier sous Windows, on y ajoute
+        lots_here = {name.casefold(): name for name in self.atelier.lots()}
         dests: list[tuple[str, datetime] | None] = [None] * len(items)
         jpegs: dict[tuple[str, str], tuple[str, datetime]] = {}  # JPEG sans RAW de cette analyse, par compte et nom
         # Les images d'abord, puis les RAW seuls, qui les rejoignent.
         for i in sorted(range(len(items)), key=lambda i: _is_raw_only(items[i][2])):
             folder, stem, files, when = items[i]
             month = when.strftime("%Y-%m")
-            dest = f"{month} - {folder}" if folder else month
+            dest = portable(f"{month} - {folder}" if folder else month)
+            dest = lots_here.get(dest.casefold(), dest)
             account = _account(folder)
+            key = (account, portable_stem(stem))
             images = [p for p in files if is_supported(p)]
             if account and images:
                 raw_only = _is_raw_only(files)
                 has_raw = any(p.suffix.lower() in RAW_EXTS for p in images)
-                there = here.get((account, stem))  # photo déjà dans l'atelier, à compléter
+                there = here.get(key)  # photo déjà dans l'atelier, à compléter
                 if there and there[1] != raw_only and (raw_only or not has_raw):
                     dest = there[0]
-                    del here[(account, stem)]
+                    del here[key]
                 elif raw_only and (account, stem) in jpegs:
                     dest, when = jpegs.pop((account, stem))
                 if not has_raw:
@@ -426,24 +447,46 @@ def raw_pairs(lots: list[InboxLot]) -> dict[str, int]:
     }
 
 
+def portable_stem(stem: str) -> str:
+    """Nom de base d'une photo une fois dans l'atelier : celui que Windows accepte (`app.portable`)."""
+    return portable(stem)
+
+
 def _plan_names(files: list[Path], dest: Path) -> dict[str, str]:
-    """Nouveau nom des fichiers en conflit : toute la photo (même nom de base) change de nom de base."""
-    existing = {p.name for p in dest.iterdir()}
-    taken = {Path(n).stem for n in existing} | {p.stem for p in files}
+    """Nouveau nom des fichiers à renommer : nom refusé par Windows, ou conflit dans `dest`. Un conflit (nom pris, à la
+    casse près, ou nom de base qui ne diffère d'une photo de `dest` que par la casse) renomme toute la photo, même nom
+    de base : `a.jpg` + `a.dng` → `a (2).jpg` + `a (2).dng`. Un RAW qui rejoint le JPEG de même nom n'est pas un
+    conflit."""
+    existing = {p.name.casefold() for p in dest.iterdir()}
+    here: dict[str, str] = {}  # nom de base, à la casse près → tel qu'écrit dans `dest`
+    for p in dest.iterdir():
+        here.setdefault(Path(p.name).stem.casefold(), Path(p.name).stem)
     by_stem: dict[str, list[Path]] = {}
     for p in files:
         by_stem.setdefault(p.stem, []).append(p)
+    chosen: set[str] = set()  # noms de base retenus pour cette fois, à la casse près
+
+    def clash(stem: str, group: list[Path]) -> bool:
+        folded = stem.casefold()
+        if folded in chosen:
+            return True
+        if folded not in here:
+            return False
+        return here[folded] != stem or any(portable(stem + p.suffix).casefold() in existing for p in group)
+
     out: dict[str, str] = {}  # seulement les fichiers renommés
     for stem, group in by_stem.items():
-        if not any(p.name in existing for p in group):
-            continue
-        n = 2
-        while f"{stem} ({n})" in taken:
-            n += 1
-        new = f"{stem} ({n})"
-        taken.add(new)
+        new = portable_stem(stem)
+        if clash(new, group):
+            n = 2
+            while f"{new} ({n})".casefold() in chosen or f"{new} ({n})".casefold() in here:
+                n += 1
+            new = f"{new} ({n})"
+        chosen.add(new.casefold())
         for p in group:
-            out[p.name] = f"{new}{p.suffix}"
+            name = portable(new + p.suffix)
+            if name != p.name:
+                out[p.name] = name
     return out
 
 

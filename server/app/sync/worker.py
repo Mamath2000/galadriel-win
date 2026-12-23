@@ -14,6 +14,10 @@ code donné par un utilisateur est associé à son compte ; un dossier qu'un té
 accepté, en Réception seule, dans la boîte d'arrivée de son instance. Nom et identifiant de ce dossier ne sont pas crus
 non plus : le nom est nettoyé, un identifiant déjà pris par un autre dossier du serveur est refusé.
 
+Le PC GalWin de l'instance (`SyncStation`, homelab#507) reçoit le **dossier atelier** (`<inbox>/<instance>/.atelier`),
+en envoi-réception, avec un versionnage « corbeille » de 30 jours côté serveur : c'est là que l'export du PC supprime
+les originaux partis à l'archive. Il ne reçoit aucun dossier de téléphone.
+
 Périmètre dans Syncthing : les dossiers rangés dans `<inbox>/<instance>/` dont le nom commence par « Galadriel · », et
 les appareils nommés `galadriel.<instance>: …`. La console ne touche à rien d'autre.
 """
@@ -45,10 +49,20 @@ from ..db.core import (
     User,
     UserProfile,
 )
+from ..instance import ATELIER_DIR
 from ..mail.queue import enqueue
 from ..mail.templates import SYNC_DEVICE, one_line
 from .device_id import canonical
-from .requests import DEVICE, FOLDER, MAX_DEVICES, MAX_FOLDERS, clean_label, request_reconcile, utcnow
+from .requests import (
+    DEVICE,
+    FOLDER,
+    MAX_DEVICES,
+    MAX_FOLDERS,
+    atelier_folder_id,
+    clean_label,
+    request_reconcile,
+    utcnow,
+)
 from .syncthing import Client, KeyRefused, Rejected, SyncthingSettings, Unavailable
 
 log = logging.getLogger("galadriel.sync")
@@ -58,6 +72,10 @@ FULL = timedelta(hours=1)  # passage complet
 RETRY = [timedelta(minutes=m) for m in (1, 5, 15, 30, 60)]
 MOUNT_MARK = ".galadriel-mount"  # dossier témoin : Syncthing voit-il bien GALADRIEL_DATA/inbox ?
 LABEL = "Galadriel · "  # début du nom, dans Syncthing, d'un dossier géré ici
+TRASH_DAYS = 30  # versionnage du dossier atelier côté serveur : ce que le PC supprime y reste ce nombre de jours
+# Motifs ignorés du dossier atelier, des deux côtés (`.stignore` n'est pas synchronisé) : temporaires des écritures
+# atomiques du moteur (`.plan.json.<hasard>.tmp`, `write_json_atomic`) et fichiers que Windows ou macOS déposent.
+ATELIER_IGNORES = ["(?d).*.tmp", "(?d)Thumbs.db", "(?d)desktop.ini", "(?d).DS_Store"]
 _FOLDER = re.compile(r"^galadriel\.([a-z0-9-]{2,32})\.(\d+)$")  # identifiant des dossiers créés avant l'association
 _REMOTE_ID = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,128}$")
 _DIRNAME_BAD = re.compile(r"[\\/\x00-\x1f]")
@@ -80,7 +98,8 @@ class Wanted:
     dirs: list[str] = field(default_factory=list)  # dossiers de la boîte d'arrivée à créer
     added_by: dict[str, int] = field(default_factory=dict)  # ID d'appareil -> compte qui l'a déclaré
     refused: list[str] = field(default_factory=list)
-    station: str | None = None  # ID d'appareil du PC GalWin : pas un téléphone, pas d'e-mail
+    station: str | None = None  # ID d'appareil du PC GalWin : pas un téléphone (son e-mail part de l'appairage)
+    atelier: bool = False  # le dossier atelier est voulu (il y a un PC)
 
 
 class Reconciler:
@@ -221,8 +240,8 @@ class Reconciler:
         return w
 
     def _add_station(self, s, instance_id: str, w: Wanted) -> None:
-        """Le PC GalWin (homelab#507) : déclaré, et ajouté à chaque dossier de téléphone de l'instance, qui reste en
-        Réception seule. Aucun autre appareil n'y gagne quoi que ce soit."""
+        """Le PC GalWin (homelab#507) : déclaré, et seul appareil du dossier atelier de l'instance, en envoi-réception
+        avec versionnage. Il ne reçoit aucun dossier de téléphone."""
         station = s.get(SyncStation, instance_id)
         if station is None:
             return
@@ -238,10 +257,26 @@ class Reconciler:
         if pc == self.server_id or pc in w.devices or s.get(SyncDevice, pc) is not None:
             w.refused.append("poste GalWin : ID d'appareil déjà pris")
             return
-        w.station = pc
+        fid = atelier_folder_id(instance_id)
+        if (
+            fid in w.folders
+        ):  # un téléphone ne peut pas prendre cet identifiant (`_accept`), mais la base ne fait pas foi
+            w.refused.append(f"{fid} : identifiant déjà pris par un partage de téléphone")
+            return
+        w.station, w.atelier = pc, True
         w.devices[pc] = device_name(instance_id, station.name)
-        for folder in w.folders.values():
-            folder["devices"] = [*folder["devices"], {"deviceID": pc}]
+        w.folders[fid] = {
+            "id": fid,
+            "label": f"{LABEL}{instance_id} · atelier",
+            "path": str(PurePosixPath(self.settings.inbox) / instance_id / ATELIER_DIR),
+            "type": "sendreceive",
+            "devices": [{"deviceID": pc}],
+            "fsWatcherEnabled": True,
+            "rescanIntervalS": 3600,
+            "ignorePerms": True,
+            "paused": False,
+            "versioning": {"type": "trashcan", "params": {"cleanoutDays": str(TRASH_DAYS)}},
+        }
 
     def refresh_stations(self) -> None:
         """Relève pour chaque PC déclaré s'il est connecté et quand il a été vu ; n'écrit que ce qui change."""
@@ -359,7 +394,7 @@ class Reconciler:
                         active = select(func.count()).where(
                             SyncFolder.device_id == device.device_id, SyncFolder.removed_at.is_(None)
                         )
-                        if not _REMOTE_ID.match(fid) or row is not None or fid in taken:
+                        if not _REMOTE_ID.match(fid) or row is not None or fid in taken or _reserved(fid):
                             problems.append(f"« {label} » : identifiant déjà pris ou invalide, recréez ce partage")
                         elif offer.get("receiveEncrypted"):
                             problems.append(f"« {label} » : partage chiffré, retirez son mot de passe")
@@ -441,6 +476,8 @@ class Reconciler:
         # 2. dossiers voulus : dossier hôte créé ici (même utilisateur que Galadriel), puis config de Syncthing
         for dirname in w.dirs:
             (self.inbox_host / instance_id / dirname).mkdir(parents=True, exist_ok=True)
+        if w.atelier:
+            write_ignores(self.inbox_host / instance_id / ATELIER_DIR)
         for fid, body in w.folders.items():
             current = folders.get(fid)
             if current is not None and ours.get(fid) != instance_id:
@@ -605,8 +642,32 @@ def _may_import(user: User, instance_id: str) -> bool:
     return user.instance_id == instance_id and user.profile in (UserProfile.OWNER, UserProfile.OPERATOR)
 
 
+def _reserved(fid: str) -> bool:
+    """Identifiant de la forme de ceux que la console crée elle-même (dossier atelier) : refusé à un téléphone."""
+    return fid.startswith("galadriel.") and fid.endswith(".atelier")
+
+
+def write_ignores(folder: Path) -> None:
+    """`.stignore` du dossier atelier (`ATELIER_IGNORES`), réécrit seulement s'il diffère ; dossier créé au besoin."""
+    folder.mkdir(parents=True, exist_ok=True)
+    wanted = "\n".join(ATELIER_IGNORES) + "\n"
+    target = folder / ".stignore"
+    try:
+        if target.read_text(encoding="utf-8") == wanted:
+            return
+    except OSError:
+        pass
+    tmp = folder / ".stignore.tmp"  # ignoré lui-même (`.*.tmp`)
+    tmp.write_text(wanted, encoding="utf-8")
+    tmp.replace(target)
+
+
 def _same_folder(current: dict, wanted: dict) -> bool:
     if any(current.get(k) != wanted[k] for k in ("path", "type", "label", "paused")):
         return False
+    if "versioning" in wanted:
+        have, want = current.get("versioning") or {}, wanted["versioning"]
+        if have.get("type") != want["type"] or (have.get("params") or {}) != want["params"]:
+            return False
     have = {d.get("deviceID") for d in current.get("devices", [])}
     return {d["deviceID"] for d in wanted["devices"]} <= have and len(have) <= len(wanted["devices"]) + 1

@@ -181,7 +181,10 @@ class Hosting:
         """Ce qu'une suppression mettrait de côté : des nombres seulement."""
         self._record_of(instance_id)
         paths = self.registry.paths(instance_id)
-        return {"files": image_count([paths.library, paths.inbox, paths.atelier, paths.archive])}
+        roots = [paths.library, paths.inbox, paths.archive]
+        if not paths.atelier.is_relative_to(paths.inbox):  # l'atelier est d'ordinaire dans la boîte d'arrivée (#507)
+            roots.append(paths.atelier)
+        return {"files": image_count(roots)}
 
     def delete_instance(self, instance_id: str, confirm: str, *, by: str | None = None) -> Path:
         """Retire une instance désactivée et ses comptes du registre. Ses dossiers sont déplacés, jamais effacés, dans

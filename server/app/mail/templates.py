@@ -17,6 +17,7 @@ PASSWORD_CHANGED, NEW_LOGIN = "password_changed", "new_login"
 BACKUP_FAILED, TEST = "backup_failed", "test"
 INBOX_WAITING = "inbox_waiting"
 SYNC_DEVICE = "sync_device"
+SYNC_STATION = "sync_station"
 
 INVITE_DAYS = 7  # validité d'un lien d'activation
 RESET_HOURS = 1  # validité d'un lien de mot de passe oublié
@@ -162,6 +163,26 @@ def _sync_device(c: Context) -> Draft:
     )
 
 
+def _sync_station(c: Context) -> Draft:
+    name, short, by = (
+        one_line(c.params.get("name")) or "PC",
+        one_line(c.params.get("short"), 10),
+        one_line(c.params.get("by")),
+    )
+    who = f", déclaré par {by}" if by else ""
+    return Draft(
+        subject="Un PC GalWin reçoit maintenant l'atelier",
+        title="Nouveau PC GalWin",
+        paragraphs=[
+            f"le PC « {name} » (identifiant {short}…){who}, reçoit maintenant l'atelier de la photothèque "
+            f"« {c.instance} » et peut y écrire.",
+            "C'est normal si vous venez d'installer ou de réinstaller GalWin. Sinon, retirez ce poste dans Galadriel "
+            "et changez votre mot de passe.",
+        ],
+        button=("Ouvrir Galadriel", c.url),
+    )
+
+
 def _test(c: Context) -> Draft:
     return Draft(
         subject="E-mail de test",
@@ -185,6 +206,7 @@ KINDS: dict[str, Callable[[Context], Draft]] = {
     BACKUP_FAILED: _backup_failed,
     INBOX_WAITING: _inbox_waiting,
     SYNC_DEVICE: _sync_device,
+    SYNC_STATION: _sync_station,
     TEST: _test,
 }
 

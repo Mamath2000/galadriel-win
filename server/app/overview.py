@@ -41,6 +41,7 @@ MAILS = {
     "new_login": "Nouvelle connexion",
     "inbox_waiting": "Photos en attente",
     "sync_device": "Nouveau téléphone",
+    "sync_station": "Nouveau PC GalWin",
 }
 
 
@@ -103,13 +104,22 @@ class Overview:
             "users": self._users(),
             "atelier": {"lots": len(lots), "photos": sum(len(atelier.photos(lot)) for lot in lots)},
             "storage": {
-                "parts": {part: known[part].size if part in known else None for part in self.roots},
+                "parts": self._parts(known),
                 "measuring": self.usage.running or len(known) < len(self.roots),
                 "free": disk.free if disk else None,
                 "total": disk.total if disk else None,
             },
             "backup_running": self.instance.frozen,
         }
+
+    def _parts(self, known: dict) -> dict[str, int | None]:
+        """Taille de chaque dossier ; l'atelier, rangé dans la boîte d'arrivée (homelab#507), n'y est pas compté deux
+        fois."""
+        parts = {part: known[part].size if part in known else None for part in self.roots}
+        inbox, atelier = parts["inbox"], parts["atelier"]
+        if inbox is not None and atelier is not None and self.roots["atelier"].is_relative_to(self.roots["inbox"]):
+            parts["inbox"] = max(inbox - atelier, 0)
+        return parts
 
     def _users(self) -> list[dict]:
         """Chaque compte, son téléphone et ce qui l'attend dans la boîte d'arrivée ; une ligne sans compte pour les lots

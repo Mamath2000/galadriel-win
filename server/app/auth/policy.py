@@ -8,6 +8,8 @@ Niveaux :
   public    sans session : santé, connexion, état de l'authentification, lien reçu par e-mail, lien de partage
   session   tout compte connecté : son compte, son mot de passe, ses sessions
   shared    un partage : la garde du partage décide (compte nommé, propriétaire ou cookie d'un lien secret)
+  station   le PC GalWin (homelab#507) : son jeton de poste (`Authorization: Bearer`), ou la session du propriétaire ;
+            l'archive, le transfert de la boîte d'arrivée et l'appairage, rien d'autre
   reader    consultation de la bibliothèque : tous les rôles
   operator  écritures de la bibliothèque, albums, corbeille, originaux, atelier d'import : opérateur et propriétaire
   owner     utilisateurs, paramètres, état et journal de l'instance, partages : propriétaire seulement
@@ -21,7 +23,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-Level = Literal["public", "session", "shared", "reader", "operator", "owner"]
+Level = Literal["public", "session", "shared", "station", "reader", "operator", "owner"]
 
 # Rôles (`UserProfile`), du moins au plus de droits ; un rôle inconnu n'en a aucun.
 ROLES = ("reader", "operator", "owner")
@@ -90,8 +92,11 @@ _add("operator", "POST,DELETE", "/api/sync/pairing")
 _add("operator", "DELETE", "/api/sync/devices/{device_id}", "/api/sync/folders/{sync_folder}")
 _add("operator", "POST", "/api/sync/folders/{sync_folder}/accept")
 
-# PC GalWin du propriétaire : il reçoit toute la boîte d'arrivée (homelab#507).
-_add("owner", "GET,PUT,DELETE", "/api/sync/station")
+# PC GalWin du propriétaire (homelab#507) : appairage (jeton de poste), état, « traiter maintenant ». Le délai et le
+# retrait du poste demandent la session du propriétaire.
+_add("station", "GET", "/api/sync/station")
+_add("station", "POST", "/api/sync/station/pair", "/api/sync/station/process")
+_add("owner", "PATCH,DELETE", "/api/sync/station")
 
 # Paramètres de l'instance : synchro de tous les téléphones, état et journal.
 _add("owner", "GET,PUT", "/api/settings/sync")
@@ -101,9 +106,9 @@ _add("owner", "GET,POST", "/api/users")
 _add("owner", "POST", "/api/users/{user_id}/send-link")
 _add("owner", "PATCH,DELETE", "/api/users/{user_id}")
 
-# Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire, puis purge de l'arrivée.
-_add("owner", "POST", "/api/archive/check", "/api/archive/release")
-_add("owner", "PUT", "/api/archive/files")
+# Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire, en ajout seulement.
+_add("station", "POST", "/api/archive/check")
+_add("station", "PUT", "/api/archive/files")
 
 # Consultation : lecture seule, ouverte à tous les rôles.
 _add(
@@ -216,4 +221,6 @@ def authorize(profile: str, method: str, route: str) -> bool:
         return False
     if level in ("public", "session", "shared"):
         return True
+    if level == "station":  # une session : celle du propriétaire seulement (le jeton est vérifié par la garde)
+        return profile == "owner"
     return profile in ROLES and ROLES.index(profile) >= ROLES.index(level)

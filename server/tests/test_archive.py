@@ -1,4 +1,4 @@
-"""Réception de l'archive de GalWin (homelab#507) : ajout seulement, empreinte vérifiée, propriétaire seul."""
+"""Réception de l'archive de GalWin (homelab#507) : ajout seulement, empreinte vérifiée, propriétaire ou son poste."""
 
 import hashlib
 import sys
@@ -6,8 +6,13 @@ from urllib.parse import urlencode
 
 import pytest
 from conftest import authed, inst, make_instance
+from fastapi.testclient import TestClient
 
+from app.auth.sessions import utcnow
+from app.db.core import SyncStation, User
 from app.main import create_app
+from app.sync.device_id import from_bytes
+from app.sync.requests import station_token, token_hash
 
 DATA = b"original" * 1000
 REL = "2026-11 - Été à Noël/photo é.dng"
@@ -143,98 +148,24 @@ def test_each_instance_has_its_own_archive(settings):
     assert (inst(app, "other").paths.archive / REL).read_bytes() == b"autre"
 
 
-# --- purge de la boîte d'arrivée -------------------------------------------------------------------------------------
-
-SOURCE = "test-op - Été/photo é.dng"
-
-
-@pytest.fixture
-def inbox(app, owner):
-    return inst(app).paths.inbox
-
-
-def drop(inbox, rel: str = SOURCE, data: bytes = DATA):
-    path = inbox / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path
-
-
-def release(client, source: str = SOURCE, copy: str = REL, data: bytes = DATA):
-    item = {"path": source, "archive_path": copy, "size": len(data), "sha256": sha(data)}
-    return client.post("/api/archive/release", json={"files": [item]})
-
-
-def test_an_archived_file_leaves_the_inbox_but_not_its_folder(owner, inbox, archive):
-    drop(inbox)
-    assert put(owner).status_code == 201
-    assert release(owner).json() == {"released": [SOURCE], "kept": []}
-    assert files(inbox) == [] and (inbox / "test-op - Été").is_dir()
-    assert (archive / REL).read_bytes() == DATA
-    assert release(owner).json()["kept"] == [{"path": SOURCE, "reason": "not_in_inbox"}]
-
-
-@pytest.mark.parametrize(
-    ("archived", "asked", "reason"),
-    [
-        (None, DATA, "not_archived"),
-        (DATA[::-1], DATA, "archive_differs"),
-        (b"court", DATA, "archive_differs"),
-        (DATA, DATA[::-1], "inbox_differs"),
-    ],
-)
-def test_nothing_leaves_the_inbox_without_an_identical_copy(owner, inbox, archived, asked, reason):
-    drop(inbox)
-    if archived is not None:
-        assert put(owner, data=archived).status_code == 201
-    assert release(owner, data=asked).json() == {"released": [], "kept": [{"path": SOURCE, "reason": reason}]}
-    assert files(inbox) == [SOURCE]
-
-
-@pytest.mark.parametrize(
-    "bad", ["../x", "/etc/passwd", "lot\\x", "lot//x", ".stfolder/marker", "lot/.syncthing.a.tmp", ""]
-)
-def test_a_bad_path_releases_nothing(owner, inbox, bad):
-    drop(inbox)
-    drop(inbox, ".stfolder/marker")
-    assert put(owner).status_code == 201
-    assert release(owner, source=bad).json()["kept"] == [{"path": bad, "reason": "invalid_path"}]
-    assert release(owner, copy=bad).json()["kept"] == [{"path": SOURCE, "reason": "invalid_path"}]
-    assert files(inbox) == [".stfolder/marker", SOURCE]
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="lien symbolique")
-def test_a_link_never_leads_out_of_the_inbox(owner, inbox, tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "a.dng").write_bytes(DATA)
-    inbox.mkdir(parents=True, exist_ok=True)
-    (inbox / "lien").symlink_to(outside)
-    assert put(owner).status_code == 201
-    assert release(owner, source="lien/a.dng").json()["kept"][0]["reason"] == "invalid_path"
-    assert (outside / "a.dng").exists()
-
-
-@pytest.mark.parametrize("role", ["reader", "operator"])
-def test_only_the_owner_releases(app, inbox, role):
-    drop(inbox)
-    assert release(authed(app, role)).status_code == 403
-    assert files(inbox) == [SOURCE]
-
-
-def test_a_backup_freezes_the_release(app, owner, inbox):
-    drop(inbox)
-    assert put(owner).status_code == 201
-    inst(app).frozen = True
-    assert release(owner).status_code == 503
-    assert files(inbox) == [SOURCE]
-
-
-def test_the_release_of_an_instance_only_sees_its_own_files(settings):
-    make_instance(settings, "other")
-    app = create_app(settings)
-    one, two = authed(app), authed(app, "owner", "owner-other", instance="other")
-    drop(inst(app).paths.inbox)
-    assert put(one).status_code == 201
-    assert release(two).json()["kept"][0]["reason"] == "not_in_inbox"
-    assert files(inst(app).paths.inbox) == [SOURCE]
+def test_the_galwin_station_sends_with_its_token(app, owner, archive):
+    """Le PC GalWin (homelab#507) envoie avec son jeton de poste, sans session ; un jeton faux n'envoie rien."""
+    token = station_token("test")
+    with app.state.core.session() as s:
+        owner_id = s.query(User.id).filter(User.username == "test-owner").scalar()
+        s.add(
+            SyncStation(
+                instance_id="test",
+                device_id=from_bytes(bytes(range(32))),
+                user_id=owner_id,
+                name="PC",
+                added_at=utcnow(),
+                token_hash=token_hash(token),
+            )
+        )
+    pc = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    assert put(pc).status_code == 201
+    assert check(pc, (REL, DATA)).json() == {"missing": [], "conflict": []}
+    forged = TestClient(app, headers={"Authorization": f"Bearer {token[:-4]}abcd"})
+    assert put(forged, "lot/b.jpg").status_code == 401
+    assert files(archive) == [REL]

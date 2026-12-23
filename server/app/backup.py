@@ -42,9 +42,12 @@ FREEZE_HOURS = 2.0  # échéance d'une demande de gel : au-delà, l'instance se 
 POLL_SECONDS = 1.0
 
 # Ce qui part vers PBS, relatif au dossier de l'instance ; et ce qui se reconstruit, donc n'y part pas.
-INCLUDE = ["library", "archive", "atelier", "state"]
+INCLUDE = ["library", "archive", "state"]
+# L'atelier d'avant homelab#507, s'il n'a pas pu être déplacé dans la boîte d'arrivée (`InstancePaths.migrate_atelier`).
+FORMER_ATELIER = "atelier"
 # La boîte d'arrivée est hors du dossier de l'instance (`inbox/<id>`, homelab#471) : chemin à part, relatif à
 # `GALADRIEL_DATA`, sans gel (Syncthing y écrit à tout moment) ; ses fichiers en cours de réception n'y partent pas.
+# Elle contient l'atelier (`inbox/<id>/.atelier`, homelab#507), que le PC GalWin modifie lui aussi à tout moment.
 INBOX_EXCLUDE = [".syncthing.*.tmp", "~syncthing~*.tmp", ".stversions"]
 EXCLUDE = [
     "state/thumbs",
@@ -244,7 +247,7 @@ def describe(instances_root: Path, data_root: Path, records) -> list[dict]:
                 "created_at": r.created_at.isoformat() if r.created_at else None,
                 "group": f"galadriel-{r.id}",
                 "root": base.as_posix(),
-                "include": INCLUDE,
+                "include": INCLUDE + ([FORMER_ATELIER] if (instances_root / r.id / FORMER_ATELIER).is_dir() else []),
                 "exclude": EXCLUDE,
                 # en plus de `root` : la boîte d'arrivée de l'instance, relative à GALADRIEL_DATA (homelab#471)
                 "extra": [{"path": inbox.as_posix(), "exclude": INBOX_EXCLUDE}],

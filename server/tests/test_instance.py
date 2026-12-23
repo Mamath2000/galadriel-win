@@ -16,7 +16,8 @@ def test_paths_live_under_instances_id(paths, settings):
     base = settings.data / "instances" / "test"
     assert paths.library == base / "library" and paths.inbox == settings.data / "inbox" / "test"
     assert paths.root == base
-    assert paths.atelier == base / "atelier" and paths.archive == base / "archive" and paths.state == base / "state"
+    assert paths.atelier == paths.inbox / ".atelier"  # dans la boîte d'arrivée, visible de Syncthing (homelab#507)
+    assert paths.archive == base / "archive" and paths.state == base / "state"
     assert paths.thumbs == base / "state" / "thumbs"
     assert paths.library_previews == paths.state / "library-previews"
     assert paths.atelier_previews == paths.state / "atelier-previews"
@@ -100,10 +101,39 @@ def test_the_library_of_one_instance_can_be_redirected(settings, tmp_path, monke
     other = InstancePaths.under(settings.instances, "voisins")
     assert mine.library == elsewhere.resolve()
     assert other.library == settings.instances / "voisins" / "library"
-    assert mine.atelier == settings.instances / "ma-famille" / "atelier"  # le reste de l'arborescence ne bouge pas
+    assert mine.atelier == settings.data / "inbox" / "ma-famille" / ".atelier"  # le reste ne bouge pas
     mine.create()
     assert elsewhere.is_dir()
     monkeypatch.setenv("GALADRIEL_LIBRARY_MA_FAMILLE", "  ")
     assert (
         InstancePaths.under(settings.instances, "ma-famille").library == settings.instances / "ma-famille" / "library"
     )
+
+
+def test_the_atelier_of_one_instance_can_be_redirected(settings, tmp_path, monkeypatch):
+    """GALADRIEL_ATELIER_<ID> (homelab#507) : le dossier que Syncthing partage, sur le PC ; les autres instances ne
+    bougent pas."""
+    elsewhere = tmp_path / "Atelier partagé"
+    monkeypatch.setenv("GALADRIEL_ATELIER_MA_FAMILLE", str(elsewhere))
+    assert InstancePaths.under(settings.instances, "ma-famille").atelier == elsewhere.resolve()
+    other = InstancePaths.under(settings.instances, "voisins")
+    assert other.atelier == settings.data / "inbox" / "voisins" / ".atelier"
+
+
+def test_the_former_atelier_is_taken_over_whole_and_never_merged(settings, caplog):
+    """L'atelier d'avant homelab#507 (`instances/<id>/atelier`) est renommé d'un bloc ; si le nouveau a déjà un
+    contenu, rien ne bouge et l'ancien reste utilisé."""
+    paths = InstancePaths.under(settings.instances, "reprise")
+    old = paths.root / "atelier"
+    (old / "lot").mkdir(parents=True)
+    (old / "plan.json").write_text("{}", encoding="utf-8")
+    (old / "lot" / "a.jpg").write_bytes(b"a")
+    assert paths.migrate_atelier() == paths
+    assert not old.exists() and (paths.atelier / "lot" / "a.jpg").read_bytes() == b"a"
+    assert paths.migrate_atelier() == paths  # rejouable
+
+    (old / "lot").mkdir(parents=True)
+    (old / "lot" / "b.jpg").write_bytes(b"b")
+    kept = paths.migrate_atelier()
+    assert kept.atelier == old and (old / "lot" / "b.jpg").is_file() and (paths.atelier / "plan.json").is_file()
+    assert "ont tous deux un contenu" in caplog.text

@@ -118,8 +118,15 @@ def route_pattern(request: Request) -> str:
     return getattr(route, "path", None) or getattr(route, "path_format", "")
 
 
-def guard(auth: SessionService, settings: Settings):
-    """Dépendance globale : authentifie et autorise chaque requête, sinon 401 / 403."""
+def bearer(request: Request) -> str | None:
+    """Jeton de l'en-tête `Authorization: Bearer …` (le poste GalWin, homelab#507), ou None."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    return (token.strip() or None) if scheme.lower() == "bearer" else None
+
+
+def guard(auth: SessionService, settings: Settings, station: Callable[[str], User | None] | None = None):
+    """Dépendance globale : authentifie et autorise chaque requête, sinon 401 / 403. `station(jeton)` : le propriétaire
+    au nom duquel agit le poste GalWin de ce jeton, ou None (niveau `station`)."""
 
     def check(request: Request) -> None:
         pattern = route_pattern(request)
@@ -139,6 +146,14 @@ def guard(auth: SessionService, settings: Settings):
                 seen = getattr(request.state, "visitor", None)
             if seen is not None and not seen[0].must_change_password:
                 request.state.user, request.state.session_id = seen
+            return
+        token = bearer(request) if level == "station" else None
+        if token is not None:
+            # jeton de poste : il ne vaut que pour les routes `station`, et jamais à la place d'une session ailleurs
+            user = station(token) if station is not None else None
+            if user is None:
+                raise HTTPException(401, "invalid_station_token")
+            request.state.user, request.state.session_id, request.state.station = user, None, True
             return
         user = require_session(auth, settings, request, pattern)
         if not authorize(user.profile.value, method, pattern):
