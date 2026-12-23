@@ -28,7 +28,7 @@ from ..audit import record
 from ..db import Database, queries
 from ..db.models import Album, AlbumMatch, DatePrecision, Favorite, Folder, Photo, PhotoTag, Tag, TagCategory
 from ..images import load_image, orientation_for
-from . import search, thumbs, writer
+from . import folder_meta, search, thumbs, writer
 from .exiftool import ExifTool, run_once
 from .job import ScanJob
 from .scope import Scope, request_scope
@@ -307,6 +307,10 @@ def _folder_counts(s: Session, vis: list | None = None):
 
 class ImportBody(BaseModel):
     uids: list[str] = Field(min_length=1, max_length=500)
+
+
+def _parent_rel(rel: str) -> str:
+    return rel.rsplit("/", 1)[0] if "/" in rel else ""
 
 
 def create_router(
@@ -918,11 +922,14 @@ def create_router(
 
     @w.put("/photos/{uid}/favorite", status_code=204)
     def add_favorite(uid: str):
-        """Favori : gardé dans la base seulement (sauvegardé par l'export JSON, voir db.backup)."""
+        """Favori (moteur local de GalWin) : en base, et dans le `.galadriel.json` de son dossier, que la publication
+        emporte au serveur (homelab#509)."""
         with db.session() as s:
             p = get_photo(s, uid)
             if s.get(Favorite, p.id) is None:
                 s.add(Favorite(photo_id=p.id))
+                s.flush()
+                folder_meta.sync(s, library, [_parent_rel(p.rel_path)])
 
     @w.delete("/photos/{uid}/favorite", status_code=204)
     def remove_favorite(uid: str):
@@ -931,6 +938,8 @@ def create_router(
             fav = s.get(Favorite, p.id)
             if fav is not None:
                 s.delete(fav)
+                s.flush()
+                folder_meta.sync(s, library, [_parent_rel(p.rel_path)])
 
     @r.get("/photos/{uid}/thumb/{size}")
     def thumb(uid: str, size: int, request: Request):

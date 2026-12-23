@@ -45,7 +45,7 @@ from ..db import Database
 from ..db.models import AlbumTag, Favorite, Folder, LibraryOp, LibraryOpItem, OpStatus, Photo, PhotoTag, Tag
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
-from . import thumbs
+from . import folder_meta, thumbs
 from . import writer as writer_mod
 from .exiftool import ExifTool
 from .scanner import photo_search_text
@@ -54,6 +54,7 @@ from .writer import Change, Target, WriteResult, touched_tags, write_lock
 log = logging.getLogger("galadriel.ops")
 
 TRASH = ".galadriel/corbeille"
+META = folder_meta.META
 # Fichiers qui accompagnent une photo sous le même nom : `x.dng`, `x.xmp`, `x.jpg.xmp`, `x.mov` (photo animée), `x.aae`.
 _COMPANION = {e.lstrip(".") for e in IMAGE_EXTS | RAW_EXTS} | {"xmp", "mov", "mp4", "aae", "thm"}
 _FORBIDDEN = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
@@ -179,7 +180,10 @@ class _Dir:
         for p in photos:
             if Path(p.rel_path).name not in self.units[p.id]:
                 raise OpError(f"fichier absent de la bibliothèque : {p.rel_path} (relancer un scan)")
-        self.loose = [n for n in self.files if not any(n in u for u in self.units.values())]
+        # `.galadriel.json` (identité et favoris du dossier, homelab#509) reste au dossier, jamais déplacé avec le
+        # reste : une fusion le met à la corbeille
+        self.loose = [n for n in self.files if n != META and not any(n in u for u in self.units.values())]
+        self.meta = META in self.files
 
 
 def _photos(n: int) -> str:
@@ -394,7 +398,7 @@ class Planner:
         self._move_dir_index(plan, old, new)
         return plan
 
-    def merge_folders(self, folder_id: int, into_id: int) -> Plan:
+    def merge_folders(self, folder_id: int, into_id: int, token: str) -> Plan:
         src_f, dst_f = self.folder(folder_id), self.folder(into_id)
         self.not_root(src_f)
         plan = Plan(
@@ -420,6 +424,8 @@ class Planner:
                 plan.error(f"« {name} » existe aussi dans « {dst_f.rel_path or 'la racine'} »")
             planned.add(name.lower())
             plan.steps.append(Step("file", _join(src.rel, name), _join(dst.rel, name)))
+        if src.meta:  # le dossier fusionné disparaît, son identité avec lui (dans la corbeille, pour l'annulation)
+            plan.steps.append(Step("file", _join(src.rel, META), _join(TRASH, token, src.rel, META)))
         plan.steps.append(Step("rmdir", None, src.rel))
         plan.index["removed"].append(src.rel)
         return plan
@@ -776,7 +782,9 @@ class LibraryOps:
             case "move_folder":
                 return p.move_folder(need(req.folder, "dossier"), need(req.parent, "dossier d'arrivée"))
             case "merge_folders":
-                return p.merge_folders(need(req.folder, "dossier"), need(req.into, "dossier d'arrivée"))
+                return p.merge_folders(
+                    need(req.folder, "dossier"), need(req.into, "dossier d'arrivée"), token or "aperçu"
+                )
             case "delete_folder":
                 return p.delete_folder(need(req.folder, "dossier"), token or "aperçu")
             case "delete_photos":
@@ -855,8 +863,28 @@ class LibraryOps:
         deleted = plan.index.get("deleted")
         if deleted and reverse:
             self._restore(deleted)
+        self._write_meta(plan)
         with self.db.session() as s:
             return self._dto(s, s.get(LibraryOp, op_id))
+
+    def _write_meta(self, plan: Plan) -> None:
+        """`.galadriel.json` des dossiers touchés qui en ont un, d'après l'index à jour (homelab#509) :
+        favoris qui ont suivi leurs photos. Après coup et hors du journal : il se refait d'après la base, une erreur
+        n'est que journalisée."""
+        touched: set[str] = set()
+        for st in plan.steps:
+            for rel in (st.src, st.dst):
+                if rel is None or rel == TRASH or rel.startswith(TRASH + "/"):
+                    continue
+                touched.add(_parent(rel))
+                if st.kind in ("dir", "mkdir"):
+                    touched.add(rel)
+        touched.update(plan.index.get("created", []))
+        try:
+            with self.db.session() as s:
+                folder_meta.sync(s, self.library, touched, create=False)
+        except Exception:  # noqa: BLE001 - l'opération est faite ; le fichier sera refait avant la publication
+            log.exception("%s des dossiers touchés non écrits", META)
 
     def _rollback(self, ex: Executor, done: list) -> None:
         for _i, st, _stat in reversed(done):

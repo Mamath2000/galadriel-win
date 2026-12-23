@@ -77,6 +77,9 @@ class Folder(Base):
     # Chemin relatif à la bibliothèque, séparateur `/` ; "" = racine.
     rel_path: Mapped[str] = mapped_column(String(1024), unique=True)
     name: Mapped[str] = mapped_column(String(255))
+    # Identité stable du dossier (homelab#509), lue dans son `.galadriel.json` (`library/folder_meta.py`) : un dossier
+    # renommé ou déplacé par GalWin garde sa ligne, donc ses partages. Vide tant que le dossier n'en a pas.
+    uid: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
 
     parent: Mapped[Folder | None] = relationship(remote_side=[id], back_populates="children")
     children: Mapped[list[Folder]] = relationship(back_populates="parent", passive_deletes=True)

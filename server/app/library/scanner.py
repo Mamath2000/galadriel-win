@@ -7,6 +7,10 @@
   RAW associé changent. Les écritures sont validées par lots : un premier scan interrompu reprend où il en était.
 - Les photos disparues ne sont retirées de l'index que si le parcours est allé au bout, et jamais quand la
   bibliothèque paraît vide alors que l'index ne l'est pas (montage absent).
+- `.galadriel.json` de chaque dossier (`folder_meta`, homelab#509) : un dossier dont l'identité est connue à un autre
+  chemin a été renommé ou déplacé (par GalWin) ; il est **renommé sur place** dans l'index, avec ses sous-dossiers et
+  ses photos, qui gardent leurs lignes (partages, favoris, tags). Puis les favoris de chaque dossier qui a ce fichier
+  suivent ce qu'il dit. Fichier illisible, identité en double, favori sans photo : ignorés et journalisés.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -23,11 +28,12 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session, aliased
 
+from .. import fsutil
 from ..db import Database
-from ..db.models import AlbumTag, Folder, Photo, PhotoTag, Tag, TagCategory
+from ..db.models import AlbumTag, Favorite, Folder, Photo, PhotoTag, Tag, TagCategory
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
-from . import dates, search, thumbs
+from . import dates, folder_meta, search, thumbs
 from .exiftool import ExifTool
 
 log = logging.getLogger("galadriel.scanner")
@@ -61,6 +67,7 @@ class ScanStats:
     updated: int = 0
     unchanged: int = 0
     removed: int = 0
+    moved: int = 0  # dossiers renommés ou déplacés, suivis par leur identité (`.galadriel.json`)
     thumbs: int = 0
     no_date: int = 0
     errors: list[str] = field(default_factory=list)
@@ -245,6 +252,8 @@ class Scanner:
         if not self.library.is_dir():
             raise FileNotFoundError(f"bibliothèque introuvable : {self.library}")
         stats = ScanStats()
+        metas = self._metas(stats)
+        self._follow_moves(metas, stats)
         with self.db.session() as s:
             known = {
                 r.rel_path: r
@@ -295,6 +304,7 @@ class Scanner:
         else:
             stats.removed = self._remove_missing(set(known) - seen)
             stats.complete = True
+        self._apply_metas(metas, stats)
         with self.db.session() as s:
             stats.no_date = s.scalar(select(func.count()).select_from(Photo).where(Photo.year.is_(None))) or 0
         stats.current = None
@@ -415,6 +425,154 @@ class Scanner:
                 stats.error(f"miniature impossible : {src.relative_to(self.library)} ({e})")
 
         return [pool.submit(run, src, uid) for src, uid in jobs]
+
+    # --- identité des dossiers et favoris (`.galadriel.json`, homelab#509) ---
+
+    def _metas(self, stats: ScanStats) -> dict[str, folder_meta.Meta]:
+        """Le `.galadriel.json` lisible de chaque dossier parcouru, par chemin relatif ("" : la racine)."""
+        out: dict[str, folder_meta.Meta] = {}
+        for dirpath, dirnames, filenames in os.walk(self.library):
+            dirnames[:] = sorted(d for d in dirnames if not _skip_dir(d))
+            if folder_meta.META not in filenames:
+                continue
+            meta = folder_meta.read(Path(dirpath))
+            rel = Path(dirpath).relative_to(self.library).as_posix()
+            if meta is None:
+                stats.error(f"{rel if rel != '.' else ''}/{folder_meta.META} illisible : ignoré")
+                continue
+            out["" if rel == "." else rel] = meta
+        return out
+
+    @staticmethod
+    def _unique(metas: dict[str, folder_meta.Meta], stats: ScanStats) -> dict[str, str]:
+        """Identité -> chemin, sans les identités présentes deux fois (copie d'un dossier) : ignorées."""
+        count = Counter(m.id for m in metas.values())
+        for fid, n in count.items():
+            if n > 1:
+                where = ", ".join(sorted(rel or "/" for rel, m in metas.items() if m.id == fid))
+                stats.error(f"même identité de dossier dans {where} : ignorée")
+        return {m.id: rel for rel, m in metas.items() if count[m.id] == 1}
+
+    def _follow_moves(self, metas: dict[str, folder_meta.Meta], stats: ScanStats) -> None:
+        """Avant le parcours : chaque dossier de l'index dont l'identité est maintenant ailleurs y est renommé sur
+        place, le moins profond d'abord (ses sous-dossiers suivent). Le dossier de l'index qui occupe déjà la place est
+        mis de côté (chemin provisoire) : s'il a bougé lui aussi il suit au tour suivant, sinon ses photos sont
+        retirées."""
+        where = self._unique(metas, stats)
+        if not where:
+            return
+        renames: list[tuple[str, str]] = []
+        with self.db.session() as s:
+            for _ in range(2 * len(where) + 10):
+                rows = s.scalars(select(Folder).where(Folder.uid.is_not(None))).all()
+                moves = [(f, where[f.uid]) for f in rows if f.uid in where and f.rel_path != where[f.uid]]
+                if not moves:
+                    break
+                f, new = min(moves, key=lambda m: (m[0].rel_path.count("/"), m[0].rel_path))
+                old = f.rel_path
+                if not new or not old:  # la racine ne se déplace pas : identité copiée, ignorée
+                    stats.error(f"identité de la racine trouvée dans {new or old} : ignorée")
+                    where.pop(f.uid)
+                    continue
+                occupant = s.scalar(select(Folder).where(Folder.rel_path == new))
+                if occupant is not None:
+                    renames += self._move_tree(s, occupant.rel_path, f"\x00{occupant.id}")
+                    continue
+                if self._taken_below(s, old, new):
+                    stats.error(f"dossier {old} : non suivi jusqu'à {new} (chemin déjà pris dans l'index)")
+                    where.pop(f.uid)
+                    continue
+                renames += self._move_tree(s, old, new)
+                if not old.startswith("\x00"):
+                    stats.moved += 1
+                    log.info("dossier suivi : %s -> %s", old or "/", new)
+        for old_uid, new_uid in renames:  # miniatures : elles suivent l'identifiant de la photo
+            for size in thumbs.SIZES:
+                src, dst = (
+                    thumbs.thumb_path(self.thumbs_root, old_uid, size),
+                    thumbs.thumb_path(self.thumbs_root, new_uid, size),
+                )
+                if src.is_file() and not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    fsutil.replace(src, dst)
+
+    @staticmethod
+    def _taken_below(s: Session, old: str, new: str) -> bool:
+        """Un chemin sous `new` est-il déjà dans l'index (hors du dossier `old` lui-même) ?"""
+        below = new + "/"
+        for rel in s.scalars(select(Folder.rel_path).where(Folder.rel_path > below, Folder.rel_path < new + "0")):
+            if rel.startswith(below) and not (rel == old or rel.startswith(old + "/")):
+                return True
+        return False
+
+    def _move_tree(self, s: Session, old: str, new: str) -> list[tuple[str, str]]:
+        """Renomme dans l'index le dossier `old`, ses sous-dossiers et leurs photos (en deux temps, chemins provisoires,
+        pour qu'aucun chemin ne soit pris deux fois). Rend les identifiants de photos changés (ancien, nouveau)."""
+        if not old:  # la racine ne bouge pas
+            return []
+
+        def rebase(rel: str) -> str:
+            return new + rel[len(old) :]
+
+        folders = [
+            (f, f.rel_path) for f in s.scalars(select(Folder)) if f.rel_path == old or f.rel_path.startswith(old + "/")
+        ]
+        ids = [f.id for f, _ in folders]
+        photos = (
+            [(p, p.rel_path, p.uid) for p in s.scalars(select(Photo).where(Photo.folder_id.in_(ids)))] if ids else []
+        )
+        for f, _ in folders:
+            f.rel_path = f"\x00t{f.id}"
+        for p, _, _ in photos:
+            p.rel_path, p.uid = f"\x00t{p.id}", f"~{p.id:015d}"[-16:]
+        s.flush()
+        parked = new.startswith("\x00")
+        for f, rel in folders:
+            f.rel_path = rebase(rel)
+            f.name = f.rel_path.rsplit("/", 1)[-1]
+            if rel == old and not parked:  # le haut du dossier déplacé change de parent (créé au besoin)
+                f.parent_id = self._folder(s, new.rsplit("/", 1)[0] if "/" in new else "", {})
+        s.flush()
+        renames = []
+        for p, rel, uid in photos:
+            p.rel_path = rebase(rel)
+            p.raw_path = rebase(p.raw_path) if p.raw_path and p.raw_path.startswith(old + "/") else p.raw_path
+            path = PurePosixPath(p.rel_path)
+            p.uid = uid if parked else photo_id(path)
+            if not parked:
+                p.search_text = photo_search_text(p, path)
+                renames.append((uid, p.uid))
+        s.flush()
+        return renames
+
+    def _apply_metas(self, metas: dict[str, folder_meta.Meta], stats: ScanStats) -> None:
+        """Après le parcours : chaque dossier de l'index qui a un `.galadriel.json` prend son identité (si elle n'est
+        pas déjà à un autre dossier) et ses favoris (un nom sans photo est ignoré). Les autres gardent leurs favoris."""
+        where = self._unique(metas, stats) if metas else {}
+        with self.db.session() as s:
+            for rel, meta in sorted(metas.items()):
+                folder = s.scalar(select(Folder).where(Folder.rel_path == rel))
+                if folder is None:
+                    continue  # dossier sans photo
+                if folder.uid != meta.id and where.get(meta.id) == rel:
+                    other = s.scalar(select(Folder.rel_path).where(Folder.uid == meta.id))
+                    if other is None:
+                        folder.uid = meta.id
+                        s.flush()
+                    else:
+                        stats.error(f"dossier {rel or '/'} : identité déjà celle de {other or '/'}, ignorée")
+                names = {
+                    PurePosixPath(r).name: pid
+                    for pid, r in s.execute(select(Photo.id, Photo.rel_path).where(Photo.folder_id == folder.id))
+                }
+                for missing in sorted(meta.favorites - set(names)):
+                    log.info("favori sans photo, ignoré : %s/%s", rel, missing)
+                want = {names[n] for n in meta.favorites if n in names}
+                have = set(s.scalars(select(Favorite.photo_id).where(Favorite.photo_id.in_(list(names.values())))))
+                for pid in want - have:
+                    s.add(Favorite(photo_id=pid))
+                if have - want:
+                    s.execute(delete(Favorite).where(Favorite.photo_id.in_(list(have - want))))
 
     # --- suppressions ---
 
