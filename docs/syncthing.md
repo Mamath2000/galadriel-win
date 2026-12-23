@@ -100,6 +100,13 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   vers son archive, la suppression se propage et le serveur en garde la copie 30 jours dans `.atelier/.stversions/`.
   Motifs ignorés des deux côtés : `(?d).*.tmp` (écritures atomiques du moteur), `Thumbs.db`, `desktop.ini`,
   `.DS_Store`.
+- **Dossier de la bibliothèque** (homelab#508) : un par instance, `galadriel.<id>.library`, « Galadriel ·
+  bibliothèque » : **envoi seul** sur le PC, **réception seule** sur le serveur (`GALADRIEL_DATA/instances/<id>/library`,
+  vue par Syncthing sous `/var/syncthing/instances`), corbeille de 30 jours côté serveur. Le PC le tient **en pause** et
+  ne le reprend que le temps d'une [publication](galwin.md#publication). Motifs ignorés des deux côtés : `/.galadriel`
+  (corbeille et journal du moteur, restés sur le PC), `(?d).galadriel-*`, `(?d).*.tmp`, `(?d)*_exiftool_tmp`,
+  `Thumbs.db`, `desktop.ini`, `.DS_Store` ; `.galadriel.json` part. Sans le volume `instances` dans le service
+  syncthing, l'atelier marche et l'erreur de la synchro le signale.
 - **Nettoyage** : aucun autre. La boîte d'arrivée se vide par le transfert ; l'atelier, par l'export.
 
 **Appairage** (une fois, et à la réinstallation du PC) : le propriétaire lance `station.py pair` sur le PC et donne son
@@ -112,11 +119,12 @@ est signalé par e-mail à tous les propriétaires.
 
 | Route | Niveau | Effet |
 |---|---|---|
-| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossier atelier, dernier transfert |
+| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress` |
 | `POST /api/sync/station/pair` | poste | `{"device_id", "name", "replace", "password"}` : appairage ; rend aussi `token` (nouveau jeton, une fois) |
 | `POST /api/sync/station/process` | poste | « traiter maintenant » : `202`, suivi dans `transfer` de `GET` |
 | `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |
 | `DELETE /api/sync/station` | propriétaire | retire le PC et révoque son jeton |
+| `POST /api/library/scan` | poste | après une publication : le serveur range ce qu'il a reçu (`409` si un scan tourne déjà, `503 backup_in_progress`) |
 
 « Poste » : le jeton (`Authorization: Bearer galwin.<id>.<secret>`) ou la session du propriétaire. Avec le jeton,
 l'appairage ne vaut que pour le même PC et ne rend pas de nouveau jeton ; avec la session, le même PC reçoit un nouveau
@@ -174,12 +182,13 @@ Documentation officielle, `/rest/config/*` depuis Syncthing 1.12, vérifié dans
 |---|---|
 | ID du serveur, version | `GET /rest/system/status` (`myID`), `GET /rest/system/version` |
 | Montage de la boîte d'arrivée | `GET /rest/system/browse?current=/var/syncthing/inbox/.galadriel-mount` |
+| Montage des instances (bibliothèque d'un PC) | `GET /rest/system/browse?current=/var/syncthing/instances/<id>/library` |
 | PC connecté, dernier vu | `GET /rest/system/connections`, `GET /rest/stats/device` |
 | Téléphones et partages proposés | `GET /rest/cluster/pending/devices`, `GET /rest/cluster/pending/folders` (depuis 1.13) |
 | Pas d'UPnP | `PATCH /rest/config/options` `{"natEnabled": false}` |
 | Appareils | `GET` / `POST /rest/config/devices`, `DELETE /rest/config/devices/{id}` |
 | Dossiers | `GET` / `POST /rest/config/folders`, `DELETE /rest/config/folders/{id}` |
-| Motifs ignorés (côté PC) | `POST /rest/db/ignores?folder=<id>` ; côté serveur, la console écrit `.stignore` |
+| Motifs ignorés | côté PC, `POST /rest/db/ignores?folder=<id>` (atelier) ou `.stignore` écrit par GalWin (bibliothèque, en pause) ; côté serveur, la console écrit `.stignore` |
 
 Deux comportements de Syncthing guident l'ordre des appels : un appareil non déclaré est retiré d'un dossier **sans
 erreur** (d'où l'appareil d'abord, puis une relecture du dossier) ; un `POST` de dossier part des valeurs par défaut et

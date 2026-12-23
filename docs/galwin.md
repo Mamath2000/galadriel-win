@@ -7,9 +7,10 @@ sidebar_position: 10
 # GalWin, client Windows
 
 GalWin est l'interface Windows du **propriétaire** : parcourir et présenter ses photos de façon fluide, les importer et
-les retoucher en local. Le **serveur reste la référence** : il est sauvegardé, gère les comptes et les partages, et reste
-accessible avec les mêmes photos. GalWin garde une **réplique complète de la bibliothèque** sur le PC, que Syncthing
-tient à jour. Le dépôt contient le serveur, le client et le front React commun.
+les retoucher en local. **Toute modification se fait dans GalWin** ; le **serveur est un visualiseur** (homelab#509) :
+il est sauvegardé, gère les comptes et les partages, montre les photos que GalWin lui **publie** (homelab#508) et ne
+les modifie pas. GalWin garde la bibliothèque complète sur le PC. Le dépôt contient le serveur, le client et le front
+React commun.
 
 Document de cadrage (décembre 2026), révisé après le POC Windows (voir [Résultat du POC](#résultat-du-poc)).
 
@@ -38,12 +39,13 @@ téléphone ──Syncthing──► serveur : arrivée ──transfert──►
 | Dépôt | **Un seul** : serveur, client et front (`server/`, `client/`, `frontend/`). L'ancien dépôt `galadriel` n'est plus alimenté. |
 | Qui l'utilise | Le propriétaire seul. Les autres comptes consultent le site et ne modifient pas les fichiers. |
 | Écrivain unique | Seul GalWin modifie les fichiers de la bibliothèque ; le serveur la reçoit (Syncthing en réception seule). Syncthing n'a pas de notion de référence : un seul écrivain évite les conflits. |
-| Publication | Pas de synchronisation à l'aveugle : la bibliothèque reste en pause dans Syncthing ; GalWin montre le **diff** (journal des opérations, fichiers nouveaux ou supprimés), puis « Publier » reprend la synchro et remet en pause. |
+| Publication | Pas de synchronisation à l'aveugle : la bibliothèque reste en pause dans Syncthing ; GalWin montre l'**aperçu** (photos ajoutées, modifiées, supprimées, dossiers renommés), puis « Publier » reprend la synchro, attend la fin, remet en pause et demande au serveur de ranger ce qu'il a reçu. Voir [Publication](#publication). |
 | Moteur et interface | Python et front React dans WebView2 : **validé par le POC** (inutile de réécrire en .NET). |
 | Lot | Un seul propriétaire à la fois : le PC réclame le lot, le serveur ne le traite plus. |
-| Albums | Désactivés au début (les albums sont surtout des dossiers). Favoris et albums n'existent qu'en base, par chemin : à terme, favoris dans des fichiers de `.galadriel/`. |
-| Miniatures | Générées sur le PC (hors bibliothèque, `state/thumbs`), à envoyer au serveur plutôt que de les recalculer : à décider. |
-| Serveur allégé | Mode « serveur léger » dans le même dépôt (classement de `auth/policy.py`) : consultation, partages, comptes. Pas de fork. |
+| Albums | Désactivés (homelab#509) : ils n'existent qu'en base, et la publication ne transporte que des fichiers. Rangez en dossiers. |
+| Favoris et dossiers | Dans un fichier caché par dossier, `.galadriel.json` (identité stable du dossier, favoris), écrit par GalWin : le serveur suit un dossier renommé ou déplacé dans GalWin sans perdre ses partages, favoris et tags. Voir [Bibliothèque](bibliotheque.md#identité-des-dossiers-et-favoris). |
+| Miniatures | Recalculées par le serveur à son scan, après chaque publication. |
+| Serveur visualiseur | Un réglage de rôle, pas un fork : `GALADRIEL_ROLE` vaut `viewer` par défaut (le serveur), `editor` pour le moteur local, posé par le lanceur. En `viewer`, les routes de modification (`EDITOR_ONLY` de `auth/policy.py`) ne sont pas montées (404) et le front masque l'atelier et les modifications. |
 | Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). `remote` est accepté sans condition de sauvegarde du PC (le serveur est en RAID). |
 | Nom de lot | Jamais de `:` (interdit sous Windows) ; une date et heure s'écrit `AAAA-MM-JJ HHhMM`. Le serveur nomme ses lots par mois de prise de vue (`AAAA-MM - <dossier>`, homelab#480) et lit toujours les anciens lots `AAAA-MM-JJ HH:MM`, sans les renommer. |
 | Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
@@ -74,8 +76,31 @@ python client\galwin\station.py process          # « traiter maintenant »
 l'appairage avec le jeton et l'arrête proprement à la fermeture. Jeton illisible (autre session Windows) ou révoqué,
 serveur injoignable : GalWin démarre quand même ; l'archive et le transfert attendent un nouvel appairage.
 
-Côté serveur, le transfert ne tourne que pour une instance qui a un poste. Sans poste, l'atelier du serveur reste celui
-du site ([Atelier](atelier.md)).
+Côté serveur, le transfert ne tourne que pour une instance qui a un poste. **Sans PC GalWin, une instance ne peut plus
+importer** : le serveur n'a plus d'atelier (homelab#509). À la lecture des lots par GalWin (écran Lots, toutes les
+15 s), les photos reçues sont rangées à leur date de prise de vue dans le plan (`POST /api/atelier/arrivals`).
+
+## Publication
+
+La bibliothèque du PC est partagée avec le serveur par un second dossier Syncthing, `galadriel.<id>.library`, déclaré
+par la console à l'appairage : **envoi seul** sur le PC, **réception seule** sur le serveur (corbeille de 30 jours), et
+**en pause** sur le PC hors publication (remise en pause à chaque lancement de GalWin). La corbeille et le journal du
+moteur (`.galadriel/`) et ses temporaires (`.galadriel-*`) restent sur le PC ; `.galadriel.json` part.
+
+L'écran **Publier** (menu, dans GalWin seulement) montre ce qui partira, par comparaison avec la dernière publication
+(`state/published.json` du moteur local) : photos ajoutées, modifiées, supprimées, renommées (même taille et même
+date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La première fois, tout est « ajouté ». Le bouton « Publier » (ou `launcher.py --publish`, sans fenêtre) enchaîne :
+
+1. le serveur est-il en sauvegarde ? (`backup_in_progress` de `GET /api/sync/station`) : publication reportée, message ;
+2. le moteur écrit le `.galadriel.json` de chaque dossier et note l'état de la bibliothèque (`POST /api/library/publish/prepare`) ;
+3. Syncthing reprend le dossier et l'envoie ; on attend que le serveur ait tout (100 %), puis pause, quoi qu'il arrive ;
+4. le serveur range ce qu'il a reçu et refait ses miniatures (`POST /api/library/scan`, jeton du poste) ; un scan en
+   cours est attendu, une sauvegarde commencée entre-temps (503) fait relancer « Publier » plus tard ;
+5. le moteur note la publication (`POST /api/library/publish/done`).
+
+Un déplacement fait dans l'Explorateur Windows n'est pas garanti : le `.galadriel.json` suit le dossier, mais une
+photo déplacée hors de GalWin arrive sur le serveur comme une suppression et un ajout (son favori et ses tags de la
+base du serveur sont perdus ; ceux du XMP restent).
 
 ## Archive
 
@@ -94,7 +119,7 @@ retirée du PC. Où elle vit est un réglage du propriétaire, dans `config.json
 ```
 
 L'envoi utilise le jeton du poste ([Atelier partagé](#atelier-partagé)) : plus de mot de passe du serveur sur le PC
-(`remote.secret` n'est plus lu ; le lanceur signale qu'il peut être supprimé).
+(`remote.secret`, d'avant le jeton, est supprimé après un appairage réussi).
 
 - **Additif, sans aperçu** : à la différence de la bibliothèque, l'archive n'est jamais écrasée ni vidée côté serveur ;
   l'envoi part donc sans confirmation, en tâche de fond (une passe par minute).
@@ -164,8 +189,8 @@ vignettes non montées.
 | G1 | Dépôt unique | **Fait** : `server/`, `client/`, `frontend/`, historique conservé. |
 | G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
 | G3 | Syncthing intégré | **Fait** (homelab#507) : archive par exécution (client et serveur), appairage par jeton de poste, transfert de l'arrivée vers l'atelier partagé en envoi-réception, Syncthing lancé par GalWin, « traiter maintenant ». Vérifié par `archive_selftest.py`, `syncthing_selftest.py` et `station_e2e.py` (vrai serveur, deux Syncthing). La bibliothèque passe à G4. |
-| G4 | Publication avec aperçu | Bibliothèque en pause, écran de diff (journal des opérations, fichiers nouveaux et supprimés), « Publier », scan du serveur après synchro. |
-| G5 | Serveur léger | Mode du serveur sans atelier ni écriture de fichiers (classement dans `policy.py`), albums désactivés, favoris en fichiers. |
+| G4 | Publication avec aperçu | **Fait** (homelab#508) : bibliothèque en pause, écran « Publier » (aperçu), reprise de la synchro, scan du serveur. Vérifié par `station_e2e.py` (publication vers un serveur vide, dossier partagé renommé puis republié, sauvegarde en cours). |
+| G5 | Serveur visualiseur | **Fait** (homelab#509) : rôle `viewer` / `editor`, routes de modification non montées sur le serveur, albums désactivés, favoris et identité des dossiers dans `.galadriel.json`. |
 | G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |
 | G7 | Paquet Windows | Moteur Python, exiftool et Syncthing embarqués (PyInstaller), installeur, mises à jour. |
 | — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
@@ -182,10 +207,7 @@ sur le PC.
 
 ## Questions ouvertes
 
-- Miniatures : générées sur le PC et envoyées, ou recalculées par le serveur ?
 - Sauvegarde du serveur : une écriture est refusée pendant la sauvegarde (`503 backup_in_progress`) ; l'archive la
-  traite comme un serveur injoignable (passe suivante).
-- Atelier du site et PC appairé : rien n'empêche encore d'utiliser l'atelier du site en même temps que GalWin (deux
-  écrivains de `plan.json`) ; le serveur sans atelier est G5.
-- Ordre des nouvelles photos d'un lot transféré : le serveur n'écrit pas le plan ; elles prennent l'ordre des noms, pas
-  celui de leur date, tant que GalWin ne le recalcule pas.
+  traite comme un serveur injoignable (passe suivante), la publication est reportée. Une sauvegarde qui commence
+  pendant l'envoi n'arrête pas Syncthing : la copie sauvegardée peut être à moitié publiée.
+- Première publication d'une grande bibliothèque : longue (tout part), à lancer quand le PC peut rester allumé.

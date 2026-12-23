@@ -18,6 +18,14 @@ inbox ──────analyse──────► ATELIER (images + JSON à c
 **L'atelier est fait de fichiers, sans table en base** : un JSON à côté de chaque photo, un `plan.json` pour les
 groupes. La base reste un index reconstructible de la bibliothèque.
 
+:::info L'atelier n'existe plus que dans GalWin (homelab#509)
+Le serveur est un visualiseur : il n'a ni atelier ni écran d'import, et ses routes `/api/atelier/*` ne sont pas montées
+(404). Tout ce qui suit se fait dans le **moteur local de [GalWin](galwin.md)** (`GALADRIEL_ROLE=editor`), sur le PC
+du propriétaire. Le serveur garde la réception des téléphones et le **transfert** de la boîte d'arrivée vers l'atelier
+partagé avec le PC ([Atelier partagé](galwin.md#atelier-partagé)) ; l'export écrit dans la bibliothèque du PC, que la
+[publication](galwin.md#publication) envoie au serveur. Une instance sans PC GalWin ne peut pas importer.
+:::
+
 ## Arborescence
 
 ```

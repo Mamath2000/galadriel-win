@@ -19,7 +19,7 @@ L'étape réalisée est indiquée en fin de page.
 | Application | Pour qui | Exposition | Ce qu'elle fait |
 |---|---|---|---|
 | **Console** « Gestion des instances » | le gestionnaire du serveur | réseau local / VPN seulement | créer une instance et son propriétaire, voir l'occupation, envoyer les e-mails, suivre les sauvegardes ; **ne voit jamais les photos** |
-| **Galadriel** | les utilisateurs d'une instance | Internet, derrière le proxy | tout le reste : consultation, atelier d'import, tags, partages |
+| **Galadriel** | les utilisateurs d'une instance | Internet, derrière le proxy | consultation, diaporama, partages et galeries, comptes, synchro des téléphones ; **visualiseur** : il reçoit la bibliothèque publiée par GalWin et ne la modifie pas |
 
 Le compte du gestionnaire dans la console est distinct de son compte dans sa propre instance : autres tables
 (`manager`, `manager_session`), autre cookie (`galadriel_console`, car un cookie ne dépend pas du port). Le premier
@@ -40,6 +40,22 @@ route de gestion des instances.
   bleutés), et un badge « Console » dans la barre du haut, pour qu'on ne la confonde jamais avec une instance. Seules les
   variables CSS du thème changent (`console.css`).
 
+### Un rôle par processus : visualiseur ou éditeur
+
+Le même code sert deux rôles (homelab#509), fixés au lancement par `GALADRIEL_ROLE` :
+
+- `viewer` (défaut) : le **serveur**. Les routes de modification de la bibliothèque et de l'atelier (`EDITOR_ONLY` dans
+  `auth/policy.py` : `/api/atelier/*`, `/api/library/ops*`, albums, tags, dates, lieux, description, favoris,
+  publication) ne sont **pas montées** : elles répondent 404 à tous, propriétaire compris. Le serveur garde la
+  consultation, les partages, les comptes, la synchro des téléphones, le transfert de l'arrivée vers l'atelier partagé,
+  la réception de l'archive et le scan de la bibliothèque reçue. `GET /api/auth/status` donne `editor: false` : le front
+  masque l'atelier, l'historique et les actions de modification.
+- `editor` : le **moteur local de GalWin**, posé par son lanceur. Toutes les routes ; il est le seul écrivain des fichiers
+  et publie la bibliothèque vers le serveur ([GalWin](galwin.md#publication)).
+
+`tests/test_viewer.py` vérifie qu'aucune route d'écriture n'est joignable en `viewer` ; `tests/test_isolation.py`
+tourne dans les deux rôles.
+
 ## Comptes et rôles
 
 - **Un compte appartient à une seule instance, avec un seul rôle.** Pas de sélecteur d'instance. Une adresse e-mail
@@ -49,7 +65,7 @@ route de gestion des instances.
 | Rôle | Droits |
 |---|---|
 | Propriétaire | tout, dont les utilisateurs de l'instance et les partages |
-| Opérateur | import dans l'atelier, dates, lieux, tags, albums, édition, dossiers, corbeille ; ni utilisateurs ni partages |
+| Opérateur | sur le serveur visualiseur : consultation, présentation, téléchargement des originaux, son téléphone ; ni utilisateurs ni partages (l'atelier et les modifications sont dans GalWin) |
 | Lecteur | consultation de toute la bibliothèque et diaporama |
 
 - Pas de périmètre par compte : pour ne montrer qu'une partie des photos, on fait un partage. Détails : [Comptes](comptes.md#rôles).
@@ -168,6 +184,9 @@ Code : `app/sync/` (homelab#471), sur le modèle des e-mails.
   `galadriel.<instance>.<n>` en Réception seule, appareils `galadriel.<instance>: …`), à chaque demande, au démarrage et
   toutes les heures. Rien de la base n'est cru sur parole : instance au registre, chemin calculé et revalidé, compte
   propriétaire ou opérateur de l'instance, plafonds.
+- **PC GalWin** (homelab#507, #508) : deux dossiers de plus, avec lui seul : l'atelier (`galadriel.<instance>.atelier`,
+  envoi-réception) et la bibliothèque (`galadriel.<instance>.library`, réception seule ici, corbeille de 30 jours).
+  Syncthing voit `GALADRIEL_DATA/inbox` et `GALADRIEL_DATA/instances`, mais la console n'y partage que ces dossiers.
 - Compte supprimé : ses téléphones et dossiers disparaissent (clés étrangères) et une demande réveille la console.
 
 ## E-mails

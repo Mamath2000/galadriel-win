@@ -14,6 +14,7 @@ la racine des données à `/data`.
 | Variable | Défaut | Image Docker | Rôle |
 |---|---|---|---|
 | `GALADRIEL_DATA` | `./data` | `/data` | Racine des données : base commune, lieux GeoNames et instances, voir [Répertoires](#répertoires) |
+| `GALADRIEL_ROLE` | `viewer` | `viewer` | Rôle du processus (homelab#509) : `viewer`, le serveur visualiseur, sans route de modification ; `editor`, le moteur local de GalWin, posé par son lanceur seulement. Toute autre valeur vaut `viewer`. Voir [Architecture](architecture.md#un-rôle-par-processus--visualiseur-ou-éditeur) |
 | `GALADRIEL_LIBRARY_<ID>` | non défini | idem | Dossier de la bibliothèque de l'instance `<ID>` (identifiant en majuscules) à la place de `instances/<id>/library` ; les autres dossiers de l'instance restent sous `GALADRIEL_DATA`. Utilisé par [GalWin](galwin.md) (homelab#506) |
 | `GALADRIEL_ATELIER_<ID>` | non défini | idem | Dossier de l'atelier de l'instance `<ID>` à la place de `inbox/<id>/.atelier`. Utilisé par [GalWin](galwin.md) pour le dossier atelier que Syncthing partage avec le serveur (homelab#507) |
 | `GALADRIEL_MAX_SCANS` | `1` | idem | Scans de bibliothèque menés en même temps, toutes instances confondues ; les autres attendent leur tour |
@@ -67,6 +68,7 @@ n'est jamais dans `GALADRIEL_DATA`, que Galadriel, exposé, lit aussi.
 | `GALADRIEL_SYNCTHING_URL` | vide | Adresse de l'API vue de la console : `http://galadriel-syncthing:8384` (réseau du compose) |
 | `GALADRIEL_SYNCTHING_API_KEY` | vide | Clé de l'API ; le service `syncthing` reçoit la même (`STGUIAPIKEY`) |
 | `GALADRIEL_SYNCTHING_INBOX` | `/var/syncthing/inbox` | Où Syncthing voit `GALADRIEL_DATA/inbox` |
+| `GALADRIEL_SYNCTHING_INSTANCES` | `/var/syncthing/instances` | Où Syncthing voit `GALADRIEL_DATA/instances` : la bibliothèque publiée par un PC GalWin (homelab#508) |
 
 Sur le serveur, un fichier `syncthing.env` (mode 600) à côté du compose, lu par la console et par Syncthing (modèle :
 `syncthing.env.example`) :

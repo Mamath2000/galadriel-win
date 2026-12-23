@@ -6,9 +6,16 @@ sidebar_position: 5
 
 # Interface
 
-Thème sombre, une barre du haut commune : les vues (Explorer, Chronologie, Dossiers, Albums, Atelier) et la recherche.
-Chaque écran a sa propre adresse (`#/…`), qu'on peut mettre en favori ou partager ; le retour arrière du
+Thème sombre, une barre du haut commune : les vues (Explorer, Chronologie, Dossiers, Atelier, Partages, Publier) et la
+recherche. Chaque écran a sa propre adresse (`#/…`), qu'on peut mettre en favori ou partager ; le retour arrière du
 navigateur fonctionne.
+
+:::info Serveur visualiseur (homelab#509)
+Le front est le même sur le serveur et dans GalWin ; il lit le rôle du processus (`editor` de `GET /api/auth/status`).
+Sur le serveur, l'Atelier, l'historique et toutes les actions de modification (tags, dates, lieux, favoris, dossiers)
+sont masqués et leurs adresses affichent un message ; ils sont dans GalWin. **Publier** (`#/publier`) n'apparaît que
+dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums sont désactivés** partout.
+:::
 
 | Écran | Adresse | Contenu |
 |---|---|---|
@@ -69,6 +76,11 @@ Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant pro
 **Les tags sont écrits dans les fichiers** : voir [Écriture dans les fichiers](bibliotheque.md#écriture-dans-les-fichiers).
 
 ## Albums
+
+:::note Désactivés (homelab#509)
+Les albums n'existent qu'en base et ne voyagent pas avec la publication : l'écran n'est plus proposé. La section
+décrit le code, gardé dans le moteur local.
+:::
 
 Un album est **une règle sur des tags**, rien d'autre : il se remplit tout seul, taguer une photo suffit pour qu'elle
 y entre. Les personnes sont des tags (pas de reconnaissance de visage).

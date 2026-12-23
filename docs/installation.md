@@ -32,12 +32,13 @@ Un seul volume, `./data:/data`, la racine des données (`GALADRIEL_DATA`) :
 | `shared/geonames/` | Lieux GeoNames, communs à toutes les instances |
 | `inbox/<id>/` | Boîte d'arrivée : scans reçus par Syncthing. Les fichiers en sont déplacés vers l'atelier à l'ouverture d'un lot, jamais modifiés |
 | `inbox/<id>/.atelier/` | [Atelier d'import](atelier.md) : lots ouverts, JSON par photo, `plan.json` ; partagé avec le PC [GalWin](galwin.md) s'il y en a un (homelab#507) |
-| `instances/<id>/library/` | Bibliothèque de photos ; destination des JPEG exportés et référence de la consultation |
+| `instances/<id>/library/` | Bibliothèque de photos, reçue du PC [GalWin](galwin.md#publication) par la publication (homelab#508) ; le serveur l'indexe et ne la modifie pas |
 | `instances/<id>/archive/` | Originaux, RAW et JSON après export, un sous-dossier par exécution |
 | `instances/<id>/state/` | Base de l'instance (`galadriel.db`), miniatures (`thumbs/`, ~4 Go pour 48 000 photos), aperçus, sauvegardes JSON (`backups/`) |
 
-Syncthing ne voit que les boîtes d'arrivée et les ateliers (un seul volume, `./data/inbox`), jamais une bibliothèque. La synchro du
-téléphone se règle avec `syncthing.env` ([Syncthing et téléphone](syncthing.md)).
+Syncthing voit les boîtes d'arrivée et les ateliers (`./data/inbox`) et les instances (`./data/instances`) ; la console
+n'y partage que les dossiers des téléphones, l'atelier et la bibliothèque d'une instance qui a un PC GalWin. La synchro
+se règle avec `syncthing.env` ([Syncthing et téléphone](syncthing.md)).
 
 Pour que les proches reçoivent une invitation et puissent remplacer un mot de passe oublié, régler l'envoi des
 [e-mails](configuration.md#e-mails) : fichier `smtp.env` à côté du compose et `GALADRIEL_PUBLIC_URL` dans le `.env`.
@@ -66,21 +67,38 @@ Hub (`mathmath350/galadriel`) au lieu de la construire.
 3. Créer les dossiers de données **avant le premier démarrage** et les donner à `PUID:PGID`, sinon Docker les crée pour
    `root` : Galadriel ne peut pas écrire et Syncthing redémarre en boucle. Avec les valeurs par défaut :
    ```bash
-   mkdir -p /mnt/user/galadriel/inbox /mnt/user/appdata/galadriel/syncthing
+   mkdir -p /mnt/user/galadriel/inbox /mnt/user/galadriel/instances /mnt/user/appdata/galadriel/syncthing
    chown -R 99:100 /mnt/user/galadriel /mnt/user/appdata/galadriel/syncthing
    ```
 4. Lancer la stack : depuis le poste de dev, après une [release dev](developpement.md#release), `make publish` (récupère
    la dernière image `dev` et relance) ; sinon `docker compose up -d`.
 5. Ouvrir la console (port `GALADRIEL_CONSOLE_PORT`, 8010 par défaut) : créer le gestionnaire, puis l'instance.
-6. **Ne déposer dans `instances/<id>/library/` qu'une copie de la base de photos.** L'application écrit dans la
-   bibliothèque (tags, dates, renommages, exports) : on ne teste pas sur l'original.
-7. Premier scan : `docker compose exec galadriel python -m app.library scan --instance <id>`.
+6. La bibliothèque arrive par la **publication** depuis GalWin (appairage du PC, puis « Publier ») : le serveur ne
+   l'écrit pas, et l'indexe après chaque publication. Tant que l'on teste, publier une copie, jamais l'original.
+7. Scan à la main, au besoin : `docker compose exec galadriel python -m app.library scan --instance <id>`.
 8. Lieux GeoNames (coordonnées GPS des lieux), une fois : `docker compose exec galadriel python -m app.geo import`, voir
    [Lieux GeoNames](atelier.md#lieux-geonames).
 
 Le conteneur tourne avec l'utilisateur d'Unraid (`99:100`, `nobody:users`), sans capacité Linux et avec un système de
 fichiers en lecture seule : les fichiers créés dans les partages restent à l'utilisateur d'Unraid. La racine des données
 (`GALADRIEL_DATA_DIR`) doit être **accessible en écriture** à cet utilisateur.
+
+## Proxy inverse
+
+Seul le port 8000 passe par le proxy (Nginx Proxy Manager ou nginx). GalWin y envoie l'[archive](galwin.md#archive) :
+**un fichier entier par requête** `PUT /api/archive/files` (originaux et RAW, souvent 20 à 100 Mo, parfois plus), sans
+limite de taille côté Galadriel. Réglages du proxy pour cet hôte (onglet *Advanced* de NPM) :
+
+```nginx
+client_max_body_size 0;        # pas de plafond (défaut nginx : 1 Mo, l'archive serait refusée en 413)
+proxy_request_buffering off;   # le fichier passe au fil de l'eau, sans copie temporaire sur le proxy
+proxy_read_timeout 600s;       # le serveur vérifie l'empreinte du fichier avant de répondre
+proxy_send_timeout 600s;
+```
+
+Avec une connexion lente, augmenter les deux délais (un fichier de 100 Mo à 2 Mo/s met près d'une minute). Un envoi
+coupé n'est pas gardé à moitié : la passe suivante le reprend. La publication de la bibliothèque et le transfert
+de l'atelier ne passent pas par le proxy (Syncthing, port 22000).
 
 ## Téléphone
 

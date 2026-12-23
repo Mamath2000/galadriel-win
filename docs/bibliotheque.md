@@ -16,7 +16,15 @@ make scan            # incrémental ; THUMBS=0 pour ne pas préparer les miniatu
 
 Depuis l'interface ou un script : `POST /api/library/scan` lance un scan en tâche de fond (`409` si un scan est déjà en
 cours), `GET /api/library/scan` donne la progression (`running`, `waiting` quand il attend son tour, `stats`, `error`). Le scan ne se lance pas tout seul
-au démarrage.
+au démarrage. Le lancer est réservé au propriétaire et au PC GalWin (niveau `station`), qui le demande après chaque
+[publication](galwin.md#publication).
+
+:::info Serveur visualiseur (homelab#509)
+Le serveur ne modifie pas la bibliothèque : il la reçoit de GalWin, qui la publie par Syncthing, et l'indexe. Les
+sections [Écriture dans les fichiers](#écriture-dans-les-fichiers) à [Historique, annulation et
+corbeille](#historique-annulation-et-corbeille) décrivent le **moteur local de GalWin** (`GALADRIEL_ROLE=editor`) :
+sur le serveur, ces routes n'existent pas (404) et l'interface ne les propose pas.
+:::
 
 ## Fichiers indexés
 
@@ -73,8 +81,28 @@ Les fichiers sont la référence : à chaque relecture, les tags de la photo son
 - **Garde-fou** : si la bibliothèque paraît vide alors que l'index ne l'est pas (montage absent), rien n'est retiré et
   le scan se termine en erreur.
 
-:::note Déplacement de fichiers
-Une photo déplacée ou renommée est vue comme une suppression suivie d'un ajout : elle perd son statut de favori.
+## Identité des dossiers et favoris
+
+Chaque dossier de la bibliothèque peut porter un fichier caché, `.galadriel.json` (homelab#509) :
+
+```json
+{"id": "<identifiant stable du dossier, 32 caractères hexadécimaux>", "favorites": ["a.jpg", "b.jpg"]}
+```
+
+- **Écrit par le moteur local de GalWin seulement**, atomiquement, d'après sa base : pour tous les dossiers avant une
+  publication, à chaque favori posé ou retiré, et après chaque opération sur les fichiers (et son annulation) pour les
+  dossiers qui en ont déjà un. Les favoris se posent dans GalWin ; le serveur les lit.
+- **Lu par le scan**, partout : un dossier dont l'identité est connue de l'index mais qui a changé de chemin est
+  **renommé sur place** (le dossier et ses photos gardent leurs lignes : partages, favoris et tags tiennent ; les
+  miniatures suivent). Les favoris de l'index suivent ensuite le fichier, pour les dossiers qui en ont un : en base, ils
+  ne sont qu'un index reconstructible.
+- **Incohérence** (fichier illisible, même identité dans deux dossiers, favori sans photo) : ignorée et signalée dans
+  les erreurs du scan ou le journal, jamais bloquante ; l'élément concerné est perdu.
+
+:::note Déplacement de fichiers hors de GalWin
+Un dossier déplacé dans l'Explorateur garde son `.galadriel.json` et donc ses partages. Une photo déplacée ou renommée
+hors de GalWin est vue comme une suppression suivie d'un ajout : elle perd ses favoris et ses tags propres à la base
+(ceux du XMP restent).
 :::
 
 ## API de consultation

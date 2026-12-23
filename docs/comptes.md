@@ -18,7 +18,7 @@ Un compte a **un seul rôle** dans son instance, choisi par le propriétaire. Ch
 | Rôle | Valeur | Droits |
 |---|---|---|
 | Lecteur | `reader` | Consulter **toute** la bibliothèque (années, dossiers, albums, recherche, visionneuse) et lancer un diaporama |
-| Opérateur | `operator` | En plus : Atelier d'import, dates, lieux, tags et édition des photos, albums, favoris, dossiers (créer, renommer, déplacer, fusionner), **mise à la corbeille et restauration**, historique, indexation, fichiers d'origine |
+| Opérateur | `operator` | En plus : présentation, fichiers d'origine, son téléphone. Sur le serveur visualiseur (homelab#509), l'atelier et les modifications (dates, lieux, tags, favoris, dossiers, corbeille) n'existent pas : ils sont dans GalWin, chez le propriétaire ; l'indexation est au propriétaire |
 | Propriétaire | `owner` | En plus : utilisateurs de l'instance et partages |
 
 Une instance a au moins un propriétaire, et peut en avoir plusieurs.
