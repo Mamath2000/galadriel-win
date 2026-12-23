@@ -13,6 +13,8 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
+import { hostPublisher } from "./library/hostWindow";
+import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
 import { Timeline } from "./library/Timeline";
 import { ViewerProvider } from "./library/viewer";
@@ -38,15 +40,17 @@ const VIEWS: View[] = [
 const SHARES_VIEW: View = { label: "Partages", route: { name: "shares" }, match: ["shares", "share-form"] };
 
 const MY_SHARES_VIEW: View = { label: "Partagés avec moi", route: { name: "my-shares" }, match: ["my-shares"] };
+// publication vers le serveur (homelab#508) : montrée seulement quand la fenêtre de GalWin la propose
+const PUBLISH_VIEW: View = { label: "Publier", route: { name: "publish" }, match: ["publish"] };
 /** Écrans du seul propriétaire. */
-const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings"];
+const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publish"];
 
 /** Pourquoi un écran n'est pas ouvert à ce compte, s'il ne l'est pas. Les albums sont désactivés (homelab#509) ; l'atelier
  * et l'historique n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
 function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
   if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
   if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
-  if (route.name.startsWith("atelier") || route.name === "history") {
+  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "publish") {
     if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
     if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
   }
@@ -57,7 +61,18 @@ export default function App() {
   const route = useRoute();
   const { user, canEdit, isOwner, editor, instance, logout } = useAuth();
   // selon le rôle : l'Atelier demande de pouvoir éditer, Partages et les paramètres sont au propriétaire (le serveur vérifie aussi)
-  const views = [...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW), ...(isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW])];
+  // la fenêtre de GalWin peut s'annoncer après le premier rendu (`pywebviewready`)
+  const [publisher, setPublisher] = useState(() => hostPublisher() !== null);
+  useEffect(() => {
+    const on = () => setPublisher(hostPublisher() !== null);
+    window.addEventListener("pywebviewready", on);
+    return () => window.removeEventListener("pywebviewready", on);
+  }, []);
+  const views = [
+    ...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW),
+    ...(isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),
+    ...(isOwner && editor && publisher ? [PUBLISH_VIEW] : []),
+  ];
   const closed = closedBecause(route, canEdit, isOwner, editor);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [scan, setScan] = useState<ScanStatus | null>(null);
@@ -194,6 +209,8 @@ export default function App() {
         <Shares />
       ) : route.name === "share-form" ? (
         <ShareForm key={`${route.id ?? "new"}-${route.folder ?? ""}`} id={route.id} folder={route.folder} />
+      ) : route.name === "publish" ? (
+        <Publish />
       ) : route.name === "account" ? (
         <main className="page">
           <Account />

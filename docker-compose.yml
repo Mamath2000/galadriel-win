@@ -45,6 +45,9 @@ services:
         required: false
     volumes:
       - ./data/syncthing:/var/syncthing/config
-      # les boîtes d'arrivée de toutes les instances, et rien d'autre : jamais une bibliothèque (homelab#471)
+      # les boîtes d'arrivée de toutes les instances (homelab#471)
       - ./data/inbox:/var/syncthing/inbox
+      # les instances : la console n'y partage que la bibliothèque d'une instance qui a un PC GalWin, en réception
+      # seule (publication, homelab#508)
+      - ./data/instances:/var/syncthing/instances
     restart: unless-stopped

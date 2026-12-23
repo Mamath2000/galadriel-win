@@ -41,6 +41,17 @@ TOKEN_FILE = "station.token"
 STATE_FILE = "station.json"
 # Motifs ignorés du dossier atelier : les mêmes que la console côté serveur (`app/sync/worker.py`, ATELIER_IGNORES).
 ATELIER_IGNORES = ["(?d).*.tmp", "(?d)Thumbs.db", "(?d)desktop.ini", "(?d).DS_Store"]
+# Bibliothèque publiée (homelab#508) : mêmes motifs que la console (`LIBRARY_IGNORES`) ; la corbeille et le journal
+# du moteur (`.galadriel/`) restent sur le PC, `.galadriel.json` part.
+LIBRARY_IGNORES = [
+    "/.galadriel",
+    "(?d).galadriel-*",
+    "(?d).*.tmp",
+    "(?d)*_exiftool_tmp",
+    "(?d)Thumbs.db",
+    "(?d)desktop.ini",
+    "(?d).DS_Store",
+]
 SERVER_NAME = "Galadriel (serveur)"
 
 
@@ -123,6 +134,8 @@ class Pairing:
     folder_id: str
     folder_label: str
     server_addresses: list[str]
+    library_id: str = ""  # dossier de la bibliothèque (homelab#508) ; vide : serveur d'avant G4
+    library_label: str = ""
 
     @staticmethod
     def file(home: Path) -> Path:
@@ -132,7 +145,7 @@ class Pairing:
     def load(cls, home: Path) -> Pairing | None:
         try:
             raw = json.loads(cls.file(home).read_text(encoding="utf-8"))
-            return cls(**{k: raw[k] for k in cls.__dataclass_fields__})
+            return cls(**{k: raw[k] for k in cls.__dataclass_fields__ if k in raw})
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -145,6 +158,39 @@ class Pairing:
 def atelier_path(home: Path, cfg: Config) -> Path:
     """L'atelier du moteur local, qui est le dossier partagé avec le serveur ; même règle que `InstancePaths`."""
     return cfg.atelier_path() or home / "data" / "inbox" / INSTANCE / ".atelier"
+
+
+def library_path(home: Path, cfg: Config) -> Path:
+    """La bibliothèque du moteur local, publiée vers le serveur ; même règle que `InstancePaths`."""
+    return cfg.library_path() or home / "data" / "instances" / INSTANCE / "library"
+
+
+def from_answer(body: dict) -> Pairing:
+    """L'appairage tel que le serveur le décrit (`/api/sync/station/pair`)."""
+    library = body.get("library") or {}
+    return Pairing(
+        body["server_device_id"],
+        body["folder"]["id"],
+        body["folder"]["label"],
+        list(body.get("server_addresses") or ["dynamic"]),
+        str(library.get("id") or ""),
+        str(library.get("label") or ""),
+    )
+
+
+def write_library_ignores(folder: Path) -> None:
+    """`.stignore` de la bibliothèque, écrit à côté des photos (jamais synchronisé) : le dossier est en pause hors
+    publication, et Syncthing le lit à la reprise. Réécrit seulement s'il diffère."""
+    wanted = "\n".join(LIBRARY_IGNORES) + "\n"
+    target = folder / ".stignore"
+    try:
+        if target.read_text(encoding="utf-8") == wanted:
+            return
+    except OSError:
+        pass
+    tmp = folder / ".stignore.tmp"
+    tmp.write_text(wanted, encoding="utf-8")
+    os.replace(tmp, target)
 
 
 def load_token(home: Path) -> str | None:
@@ -164,14 +210,25 @@ def addresses(cfg: Config, answer: list[str]) -> list[str]:
     return list(cfg.server_addresses or answer or ["dynamic"])
 
 
-def configure(st, home: Path, cfg: Config, p: Pairing) -> None:
-    """Le serveur et le dossier atelier dans le Syncthing du PC (rejouable) : envoi-réception, sans versionnage ici
-    (le serveur garde 30 jours de corbeille), temporaires du moteur ignorés."""
+def configure(st, home: Path, cfg: Config, p: Pairing, *, pause_library: bool = True) -> None:
+    """Le serveur et ses dossiers dans le Syncthing du PC (rejouable) : l'atelier en envoi-réception, sans versionnage
+    ici (le serveur garde 30 jours de corbeille), temporaires du moteur ignorés ; la bibliothèque (homelab#508) en
+    envoi seul et **en pause** : elle ne part qu'à la publication (`publish.py`). `pause_library=False` : la pause
+    déjà en place est gardée telle quelle (appairage relu pendant qu'une publication a pu commencer)."""
     folder = atelier_path(home, cfg)
     folder.mkdir(parents=True, exist_ok=True)
     st.add_device(p.server_device_id, SERVER_NAME, addresses(cfg, p.server_addresses))
     st.add_folder(p.folder_id, p.folder_label, folder, "sendreceive", [p.server_device_id])
     st.set_ignores(p.folder_id, ATELIER_IGNORES)
+    if p.library_id:
+        library = library_path(home, cfg)
+        library.mkdir(parents=True, exist_ok=True)
+        write_library_ignores(library)
+        paused = True
+        if not pause_library:
+            current = next((f for f in st.folders() if f["id"] == p.library_id), None)
+            paused = True if current is None else bool(current.get("paused"))
+        st.add_folder(p.library_id, p.library_label, library, "sendonly", [p.server_device_id], paused=paused)
 
 
 def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, password: str) -> Pairing:
@@ -195,12 +252,7 @@ def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, p
     finally:
         call(opener, json_request(base + "/api/auth/logout", {}))  # la session ne sert qu'à cet appel
     save_secret(home / TOKEN_FILE, body["token"])
-    p = Pairing(
-        body["server_device_id"],
-        body["folder"]["id"],
-        body["folder"]["label"],
-        list(body.get("server_addresses") or ["dynamic"]),
-    )
+    p = from_answer(body)
     p.save(home)
     return p
 
@@ -220,7 +272,7 @@ def refresh(home: Path, cfg: Config, device_id: str) -> Pairing | None:
         return None
     if status != 200:
         raise Refused(status, str(body.get("detail", "")))
-    p = Pairing(body["server_device_id"], body["folder"]["id"], body["folder"]["label"], list(body["server_addresses"]))
+    p = from_answer(body)
     p.save(home)
     return p
 

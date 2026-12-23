@@ -1,0 +1,106 @@
+"""Publication de la bibliothèque vers le serveur, côté moteur local (homelab#508) : aperçu, préparation, fin."""
+
+from __future__ import annotations
+
+import shutil
+
+import pytest
+from conftest import authed, inst, make_instance
+from test_folder_meta import folder_id, jpeg, scan, uid_of
+
+from app.config import Settings
+from app.library import folder_meta
+from app.main import create_app
+
+pytestmark = pytest.mark.skipif(shutil.which("exiftool") is None, reason="exiftool absent")
+
+
+@pytest.fixture
+def pc(tmp_path):
+    settings = Settings(data=tmp_path / "pc", role="editor")
+    make_instance(settings)
+    return create_app(settings)
+
+
+def published(owner) -> dict:
+    """Préparation puis fin, sans Syncthing : ce que GalWin enchaîne autour de l'envoi."""
+    assert owner.post("/api/library/publish/prepare").status_code == 200
+    r = owner.post("/api/library/publish/done")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_first_publication_sends_everything_then_only_what_changed(pc):
+    lib = inst(pc).paths.library
+    jpeg(lib / "2001" / "Noël" / "a.jpg", 1)
+    jpeg(lib / "2001" / "Noël" / "b.jpg", 2)
+    jpeg(lib / "2002" / "Été" / "c.jpg", 3)
+    (lib / "2002" / "Été" / "c.dng").write_bytes(b"raw")
+    (lib / ".galadriel").mkdir()
+    (lib / ".galadriel" / "corbeille.jpg").write_bytes(b"x")  # la corbeille reste sur le PC
+    (lib / "2001" / ".galadriel-ordre.tmp").write_bytes(b"x")
+    scan(pc)
+    owner = authed(pc)
+
+    first = owner.get("/api/library/publish").json()
+    assert first["first"] is True and first["pending"] is True
+    assert (first["added"], first["modified"], first["deleted"]) == (3, 0, 0)  # le RAW suit son JPEG
+    assert first["files"] == 4 and first["renamed"] == []
+    assert not (lib / "2001" / "Noël" / folder_meta.META).exists()  # l'aperçu n'écrit rien
+
+    prepared = owner.post("/api/library/publish/prepare").json()
+    assert (lib / "2001" / "Noël" / folder_meta.META).is_file() and (lib / "2002" / folder_meta.META).is_file()
+    assert prepared["files"] > 4  # les `.galadriel.json` partent avec
+    done = owner.post("/api/library/publish/done").json()
+    assert done["pending"] is False and done["first"] is False and done["published_at"]
+
+    # dans GalWin : un dossier renommé, une photo supprimée, une modifiée, une ajoutée
+    r = owner.post(
+        "/api/library/ops",
+        json={"kind": "rename_folder", "folder": folder_id(owner, "2001/Noël"), "name": "Noël en Bretagne"},
+    )
+    assert r.status_code == 200, r.text
+    r = owner.post("/api/library/ops", json={"kind": "delete_photos", "uids": [uid_of(owner, "c.jpg")]})
+    assert r.status_code == 200, r.text
+    jpeg(lib / "2001" / "Noël en Bretagne" / "b.jpg", 9)
+    jpeg(lib / "2003" / "d.jpg", 4)
+    after = owner.get("/api/library/publish").json()
+    assert after["renamed"] == [{"from": "2001/Noël", "to": "2001/Noël en Bretagne"}]
+    assert (after["added"], after["modified"], after["deleted"], after["moved"]) == (1, 1, 1, 0), after
+    assert after["added_examples"] == ["2003/d.jpg"] and after["deleted_examples"] == ["2002/Été/c.jpg"]
+    assert published(owner)["pending"] is False
+
+
+def test_photos_renamed_with_their_folder_are_neither_added_nor_deleted(pc):
+    lib = inst(pc).paths.library
+    jpeg(lib / "1987" / "Noël" / "Noël - 001.jpg", 1)
+    jpeg(lib / "1987" / "Noël" / "Noël - 002.jpg", 2)
+    scan(pc)
+    owner = authed(pc)
+    published(owner)
+    r = owner.post(
+        "/api/library/ops", json={"kind": "rename_folder", "folder": folder_id(owner, "1987/Noël"), "name": "Été"}
+    )
+    assert r.status_code == 200, r.text
+    assert (lib / "1987" / "Été" / "Été - 001.jpg").is_file()
+    preview = owner.get("/api/library/publish").json()
+    assert (preview["added"], preview["deleted"], preview["moved"]) == (0, 0, 2), preview
+    assert preview["renamed"] == [{"from": "1987/Noël", "to": "1987/Été"}]
+
+
+def test_a_favorite_alone_is_worth_a_publication(pc):
+    lib = inst(pc).paths.library
+    jpeg(lib / "A" / "x.jpg", 1)
+    scan(pc)
+    owner = authed(pc)
+    published(owner)
+    owner.put(f"/api/library/photos/{uid_of(owner, 'x.jpg')}/favorite")
+    preview = owner.get("/api/library/publish").json()
+    assert preview["pending"] is True and preview["files"] == 1 and preview["modified"] == 0
+
+
+def test_done_without_prepare_changes_nothing(pc):
+    jpeg(inst(pc).paths.library / "A" / "x.jpg", 1)
+    scan(pc)
+    owner = authed(pc)
+    assert owner.post("/api/library/publish/done").json()["first"] is True

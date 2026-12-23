@@ -60,6 +60,7 @@ from .requests import (
     MAX_FOLDERS,
     atelier_folder_id,
     clean_label,
+    library_folder_id,
     request_reconcile,
     utcnow,
 )
@@ -76,6 +77,18 @@ TRASH_DAYS = 30  # versionnage du dossier atelier côté serveur : ce que le PC 
 # Motifs ignorés du dossier atelier, des deux côtés (`.stignore` n'est pas synchronisé) : temporaires des écritures
 # atomiques du moteur (`.plan.json.<hasard>.tmp`, `write_json_atomic`) et fichiers que Windows ou macOS déposent.
 ATELIER_IGNORES = ["(?d).*.tmp", "(?d)Thumbs.db", "(?d)desktop.ini", "(?d).DS_Store"]
+# Bibliothèque publiée par GalWin (homelab#508), mêmes motifs des deux côtés : la corbeille et le journal du moteur
+# (`.galadriel/`, à la racine) restent sur le PC, comme ses temporaires (`.galadriel-*`, écritures d'exiftool) ;
+# `.galadriel.json` (identité des dossiers et favoris, homelab#509) est publié.
+LIBRARY_IGNORES = [
+    "/.galadriel",
+    "(?d).galadriel-*",
+    "(?d).*.tmp",
+    "(?d)*_exiftool_tmp",
+    "(?d)Thumbs.db",
+    "(?d)desktop.ini",
+    "(?d).DS_Store",
+]
 _FOLDER = re.compile(r"^galadriel\.([a-z0-9-]{2,32})\.(\d+)$")  # identifiant des dossiers créés avant l'association
 _REMOTE_ID = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,128}$")
 _DIRNAME_BAD = re.compile(r"[\\/\x00-\x1f]")
@@ -100,6 +113,7 @@ class Wanted:
     refused: list[str] = field(default_factory=list)
     station: str | None = None  # ID d'appareil du PC GalWin : pas un téléphone (son e-mail part de l'appairage)
     atelier: bool = False  # le dossier atelier est voulu (il y a un PC)
+    library: bool = False  # la bibliothèque est reçue du PC (homelab#508)
 
 
 class Reconciler:
@@ -160,6 +174,13 @@ class Reconciler:
                 f"Syncthing ne voit pas {self.settings.inbox}/{MOUNT_MARK} : le volume de la boîte d'arrivée "
                 "manque au service syncthing (compose)"
             )
+
+    def _library_seen(self, instance_id: str) -> bool:
+        """Syncthing voit-il la bibliothèque de l'instance (volume `GALADRIEL_DATA/instances`, homelab#508) ?"""
+        self.library_host(instance_id).mkdir(parents=True, exist_ok=True)
+        where = f"{self.settings.instances}/{instance_id}/library"
+        seen = self.client.get("/rest/system/browse", current=where) or []
+        return any(str(p).rstrip("/").endswith(f"/{instance_id}/library") for p in seen)
 
     def _publish(self, *, configured: bool, error: str | None, server: str | None = None, version=None) -> None:
         with self.core.session() as s:
@@ -277,6 +298,28 @@ class Reconciler:
             "paused": False,
             "versioning": {"type": "trashcan", "params": {"cleanoutDays": str(TRASH_DAYS)}},
         }
+        # la bibliothèque, publiée par le PC (homelab#508) : réception seule ici, versionnage pour ne rien perdre d'une
+        # suppression faite par erreur sur le PC ; le PC la tient en pause hors publication
+        lid = library_folder_id(instance_id)
+        if lid in w.folders:
+            w.refused.append(f"{lid} : identifiant déjà pris par un partage de téléphone")
+            return
+        w.library = True
+        w.folders[lid] = {
+            "id": lid,
+            "label": f"{LABEL}{instance_id} · bibliothèque",
+            "path": str(PurePosixPath(self.settings.instances) / instance_id / "library"),
+            "type": "receiveonly",
+            "devices": [{"deviceID": pc}],
+            "fsWatcherEnabled": False,  # rien ne change ici hors des publications
+            "rescanIntervalS": 3600,
+            "ignorePerms": True,
+            "paused": False,
+            "versioning": {"type": "trashcan", "params": {"cleanoutDays": str(TRASH_DAYS)}},
+        }
+
+    def library_host(self, instance_id: str) -> Path:
+        return self.data / "instances" / instance_id / "library"
 
     def refresh_stations(self) -> None:
         """Relève pour chaque PC déclaré s'il est connecté et quand il a été vu ; n'écrit que ce qui change."""
@@ -299,9 +342,8 @@ class Reconciler:
         if m := _FOLDER.match(folder["id"]):
             return m.group(1)
         path = PurePosixPath(folder.get("path") or "")
-        if path.parent.parent == PurePosixPath(self.settings.inbox) and str(folder.get("label") or "").startswith(
-            LABEL
-        ):
+        roots = (PurePosixPath(self.settings.inbox), PurePosixPath(self.settings.instances))
+        if path.parent.parent in roots and str(folder.get("label") or "").startswith(LABEL):
             return path.parent.name
         return None
 
@@ -478,6 +520,14 @@ class Reconciler:
             (self.inbox_host / instance_id / dirname).mkdir(parents=True, exist_ok=True)
         if w.atelier:
             write_ignores(self.inbox_host / instance_id / ATELIER_DIR)
+        if w.library and not self._library_seen(instance_id):
+            w.folders.pop(library_folder_id(instance_id))
+            w.refused.append(
+                f"Syncthing ne voit pas {self.settings.instances}/{instance_id}/library : le volume des instances "
+                "manque au service syncthing (compose)"
+            )
+        elif w.library:
+            write_ignores(self.library_host(instance_id), LIBRARY_IGNORES)
         for fid, body in w.folders.items():
             current = folders.get(fid)
             if current is not None and ours.get(fid) != instance_id:
@@ -643,14 +693,15 @@ def _may_import(user: User, instance_id: str) -> bool:
 
 
 def _reserved(fid: str) -> bool:
-    """Identifiant de la forme de ceux que la console crée elle-même (dossier atelier) : refusé à un téléphone."""
-    return fid.startswith("galadriel.") and fid.endswith(".atelier")
+    """Identifiant de la forme de ceux que la console crée elle-même (atelier, bibliothèque) : refusé à un téléphone."""
+    return fid.startswith("galadriel.") and fid.endswith((".atelier", ".library"))
 
 
-def write_ignores(folder: Path) -> None:
-    """`.stignore` du dossier atelier (`ATELIER_IGNORES`), réécrit seulement s'il diffère ; dossier créé au besoin."""
+def write_ignores(folder: Path, patterns: list[str] = ATELIER_IGNORES) -> None:
+    """`.stignore` d'un dossier partagé avec le PC (`ATELIER_IGNORES`, `LIBRARY_IGNORES`), réécrit seulement s'il
+    diffère ; dossier créé au besoin."""
     folder.mkdir(parents=True, exist_ok=True)
-    wanted = "\n".join(ATELIER_IGNORES) + "\n"
+    wanted = "\n".join(patterns) + "\n"
     target = folder / ".stignore"
     try:
         if target.read_text(encoding="utf-8") == wanted:

@@ -1,0 +1,168 @@
+"""Publication de la bibliothèque vers le serveur (homelab#508), côté moteur local de GalWin (`editor`).
+
+Les fichiers passent par Syncthing (dossier de la bibliothèque, envoi seul sur le PC, en pause hors publication) ;
+le moteur ne fait que préparer et constater :
+
+- `GET /api/library/publish` : l'aperçu, ce qui partira à la prochaine publication, par comparaison avec l'état de la
+  dernière (`state/published.json`) : photos ajoutées, modifiées, supprimées, dossiers renommés (suivis par leur
+  `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté » ;
+- `POST /api/library/publish/prepare` : chaque dossier reçoit son `.galadriel.json` (le serveur doit connaître
+  l'identité d'un dossier avant qu'il soit renommé), puis l'état de la bibliothèque est noté
+  (`state/publishing.json`) ;
+- `POST /api/library/publish/done` : une fois Syncthing à jour, l'état noté devient celui de la dernière publication.
+  Ce qui a changé entre-temps reste dans l'aperçu suivant.
+
+Le reste (reprendre Syncthing, attendre, remettre en pause, demander le scan au serveur) est l'affaire de GalWin
+(`client/galwin/publish.py`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from .. import fsutil
+from ..db import Database
+from ..images import IMAGE_EXTS, RAW_EXTS
+from . import folder_meta, writer
+
+PUBLISHED = "published.json"
+PUBLISHING = "publishing.json"
+EXAMPLES = 8  # noms montrés par catégorie
+# ce que Syncthing ne publie pas (`app/sync/worker.py`, LIBRARY_IGNORES), et ses propres fichiers
+_SKIP_NAMES = {"Thumbs.db", "desktop.ini", ".DS_Store", ".stignore", ".stfolder"}
+
+
+def snapshot(library: Path) -> dict:
+    """Fichiers publiés (`{chemin relatif: [taille, mtime_ns]}`) et dossiers identifiés (`{identité: chemin}`)."""
+    files: dict[str, list[int]] = {}
+    folders: dict[str, str] = {}
+    for root, dirs, names in os.walk(library):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))  # `.galadriel/`, `.stversions/`, dossiers cachés
+        rel_dir = Path(root).relative_to(library).as_posix()
+        rel_dir = "" if rel_dir == "." else rel_dir
+        for name in names:
+            if (name.startswith(".") and name != folder_meta.META) or name in _SKIP_NAMES:
+                continue
+            if name.endswith((".tmp", "_exiftool_tmp")):
+                continue
+            try:
+                st = os.stat(os.path.join(root, name))
+            except OSError:
+                continue
+            files[f"{rel_dir}/{name}" if rel_dir else name] = [st.st_size, st.st_mtime_ns]
+        if folder_meta.META in names and (meta := folder_meta.read(Path(root))) is not None:
+            folders.setdefault(meta.id, rel_dir)
+    return {"files": files, "folders": folders}
+
+
+def _load(path: Path) -> dict | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("files"), dict) or not isinstance(raw.get("folders"), dict):
+        return None
+    return raw
+
+
+def _renames(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, str]]:
+    """Dossiers renommés ou déplacés (même identité, autre chemin), les plus profonds d'abord."""
+    moved = [(old, after[fid]) for fid, old in before.items() if fid in after and after[fid] != old]
+    return sorted(moved, key=lambda m: -len(m[0]))
+
+
+def _rebase(rel: str, renames: list[tuple[str, str]]) -> str:
+    for old, new in renames:
+        if old == "":
+            return f"{new}/{rel}" if new else rel
+        if rel.startswith(old + "/"):
+            return new + rel[len(old) :]
+    return rel
+
+
+def compare(published: dict | None, now: dict) -> dict:
+    """L'aperçu : ce qui change entre la dernière publication et maintenant."""
+    before = published or {"files": {}, "folders": {}}
+    renames = _renames(before["folders"], now["folders"])
+    old = {_rebase(rel, renames): sig for rel, sig in before["files"].items()}
+    cur = now["files"]
+    added = sorted(r for r in cur if r not in old)
+    deleted = sorted(r for r in old if r not in cur)
+    modified = sorted(r for r in cur if r in old and list(old[r]) != list(cur[r]))
+    # renommée ou déplacée par GalWin (lien dur : même taille, même date) : ni ajoutée ni supprimée
+    gone: dict[tuple, list[str]] = {}
+    for rel in deleted:
+        gone.setdefault(tuple(old[rel]), []).append(rel)
+    moved = []
+    for rel in added:
+        if same := gone.get(tuple(cur[rel])):
+            moved.append((same.pop(0), rel))
+    added = [r for r in added if r not in {n for _, n in moved}]
+    deleted = [r for r in deleted if r not in {o for o, _ in moved}]
+    shown = [
+        {"from": o, "to": n}
+        for o, n in sorted(renames)
+        # un sous-dossier qui n'a fait que suivre son parent n'est pas montré
+        if not any(o.startswith(po + "/") and n == pn + o[len(po) :] for po, pn in renames if (po, pn) != (o, n))
+    ]
+
+    def photos(rels: list[str]) -> list[str]:
+        return [r for r in rels if os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]  # un RAW suit son JPEG
+
+    out = {
+        "first": published is None,
+        "published_at": (published or {}).get("published_at"),
+        "renamed": shown,
+        "files": len(added) + len(deleted) + len(modified) + len(moved),
+        "moved": len(photos([n for _, n in moved])),
+    }
+    for key, rels in (("added", added), ("modified", modified), ("deleted", deleted)):
+        out[key] = len(photos(rels))
+        out[f"{key}_examples"] = photos(rels)[:EXAMPLES]
+    out["pending"] = bool(out["files"] or shown)
+    return out
+
+
+def _write(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    fsutil.replace(tmp, path)
+
+
+def create_router(db: Database, library: Path, state: Path) -> APIRouter:
+    router = APIRouter()
+
+    def preview() -> dict:
+        return compare(_load(state / PUBLISHED), snapshot(library))
+
+    @router.get("/api/library/publish")
+    def publish_preview():
+        """Ce que la prochaine publication enverra au serveur."""
+        return preview()
+
+    @router.post("/api/library/publish/prepare")
+    def publish_prepare():
+        """Identité de chaque dossier écrite, état de la bibliothèque noté : Syncthing peut partir."""
+        with writer.write_lock(library), db.session() as s:
+            folder_meta.sync_all(s, library)
+        snap = snapshot(library)
+        _write(state / PUBLISHING, snap)
+        return compare(_load(state / PUBLISHED), snap)
+
+    @router.post("/api/library/publish/done")
+    def publish_done():
+        """Syncthing a tout envoyé : l'état noté à la préparation devient la dernière publication."""
+        snap = _load(state / PUBLISHING)
+        if snap is not None:
+            snap["published_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+            _write(state / PUBLISHED, snap)
+            (state / PUBLISHING).unlink(missing_ok=True)
+        return preview()
+
+    return router

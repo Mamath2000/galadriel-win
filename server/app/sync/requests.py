@@ -58,11 +58,18 @@ _CODE = re.compile(r"^[A-Z2-7]{4,7}$")
 # Poste GalWin (homelab#507) : son jeton nomme l'instance (aiguillage du hub), le secret fait foi.
 TOKEN_PREFIX = "galwin"
 ATELIER_LABEL = "Galadriel · atelier"
+LIBRARY_LABEL = "Galadriel · bibliothèque"
 
 
 def atelier_folder_id(instance_id: str) -> str:
     """Identifiant, dans Syncthing, du dossier atelier de l'instance (le même sur le serveur et le PC)."""
     return f"galadriel.{instance_id}.atelier"
+
+
+def library_folder_id(instance_id: str) -> str:
+    """Identifiant du dossier de la bibliothèque (homelab#508) : publiée par le PC (envoi seul), reçue par le serveur
+    (réception seule)."""
+    return f"galadriel.{instance_id}.library"
 
 
 def station_token(instance_id: str) -> str:
@@ -301,7 +308,8 @@ class SyncSettings:
 
     # --- poste GalWin (homelab#507) ---
     def station(self) -> dict:
-        """Le PC GalWin de l'instance et ce que Syncthing lui partage : le dossier atelier, en envoi-réception."""
+        """Le PC GalWin de l'instance et ce que Syncthing lui partage : le dossier atelier, en envoi-réception, et la
+        bibliothèque, que le PC publie (homelab#508)."""
         state = server_state(self.core)
         with self.core.session() as s:
             row = s.get(SyncInstance, self.instance)
@@ -323,6 +331,7 @@ class SyncSettings:
                 if station is not None
                 else None,
                 "folder": {"id": atelier_folder_id(self.instance), "label": ATELIER_LABEL} if station else None,
+                "library": {"id": library_folder_id(self.instance), "label": LIBRARY_LABEL} if station else None,
             }
 
     def pair(

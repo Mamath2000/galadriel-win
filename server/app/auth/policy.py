@@ -138,6 +138,9 @@ _add(
 
 # Scan de la bibliothèque : le poste GalWin le demande après une publication (homelab#508), le propriétaire aussi.
 _add("station", "POST", "/api/library/scan")
+# Publication de la bibliothèque (homelab#508), dans le moteur local de GalWin : aperçu, préparation, fin.
+_add("owner", "GET", "/api/library/publish")
+_add("owner", "POST", "/api/library/publish/prepare", "/api/library/publish/done")
 
 # Écritures de la bibliothèque et fichiers d'origine : opérateur.
 _add("operator", "GET", "/api/library/photos/{uid}/original")
@@ -212,7 +215,11 @@ _add(
 # Routes du seul moteur local de GalWin (homelab#509) : toute modification de la bibliothèque et l'atelier. Le serveur
 # ne les monte pas. Albums désactivés : ils n'existent qu'en base, et la publication ne transporte que des fichiers.
 EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
-    {key for key in ROUTES if key[1].startswith(("/api/atelier/", "/api/library/ops", "/api/library/albums"))}
+    {
+        key
+        for key in ROUTES
+        if key[1].startswith(("/api/atelier/", "/api/library/ops", "/api/library/albums", "/api/library/publish"))
+    }
     | {
         ("PATCH", "/api/library/photos/{uid}"),
         ("PUT", "/api/library/photos/{uid}/favorite"),

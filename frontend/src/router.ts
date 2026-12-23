@@ -21,6 +21,7 @@ export type Route =
   | { name: "my-shares" }
   | { name: "shared"; id: string } // galerie d'un partage : la suite de l'adresse est lue par la galerie
   | { name: "account" } // mon compte : mot de passe, sessions
+  | { name: "publish" } // publier la bibliothèque vers le serveur (GalWin, homelab#508)
   | { name: "settings"; section: SettingsSection } // paramètres de l'instance (propriétaire)
   | { name: "atelier" }
   | { name: "atelier-lot"; id: string; group?: string } // trier et grouper ; group : groupe affiché
@@ -55,6 +56,8 @@ export function parse(hash: string): Route {
     }
     case "compte":
       return { name: "account" };
+    case "publier":
+      return { name: "publish" };
     case "parametres":
     case "reglages": // ancienne adresse
     case "administration": // ancienne adresse
@@ -147,6 +150,8 @@ export function href(r: Route): string {
       return `#/galerie/${r.id}`;
     case "account":
       return "#/compte";
+    case "publish":
+      return "#/publier";
     case "settings":
       return `#/parametres/${Object.keys(SETTINGS).find((k) => SETTINGS[k] === r.section)}`;
     case "atelier":

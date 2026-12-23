@@ -79,6 +79,9 @@ a.side-item:hover { color: var(--text); }
 .page-head .sub { font-size: 14px; color: var(--muted); }
 .page-head .hint { font-size: 13px; color: var(--muted); max-width: 300px; text-align: right; line-height: 1.4; }
 .notice { padding: 16px 18px; border: 1px dashed var(--line-3); border-radius: 12px; color: var(--text-2); line-height: 1.5; }
+/* Publier (GalWin, homelab#508) : ce qui partira vers le serveur */
+.publish-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.publish-list li { padding: 12px 14px; border: 1px solid var(--line-3); border-radius: 10px; }
 .error { color: #f0a58a; }
 
 /* --- cartes -------------------------------------------------------------- */

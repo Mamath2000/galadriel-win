@@ -26,6 +26,7 @@ from .errors import install_validation_handler
 from .instance import Instance
 from .library.api import create_router as library_router
 from .library.ops_api import create_router as ops_router
+from .library.publish import create_router as publish_router
 from .metadata import exiftool_available
 from .overview import Overview
 from .overview import create_router as overview_router
@@ -107,6 +108,8 @@ def create_instance_app(
         dependencies=[Depends(shares.guard)],
     )
     include(ops_router(instance.ops))
+    # Publication vers le serveur (homelab#508), moteur local seulement : aperçu, préparation, fin.
+    include(publish_router(db, paths.library, paths.state))
     include(
         atelier_router(instance.inbox, instance.previews, paths.library, runner, instance.recent_places, geonames=geo)
     )
@@ -116,7 +119,7 @@ def create_instance_app(
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
     # Le PC GalWin (homelab#507) : appairage, et transfert de la boîte d'arrivée vers l'atelier qu'il partage.
-    include(sync_router(sync, instance.transfer))
+    include(sync_router(sync, instance.transfer, lambda: instance.frozen))
 
     # État et journal de l'instance, pour son propriétaire.
     include(overview_router(Overview(instance, auth.db)))

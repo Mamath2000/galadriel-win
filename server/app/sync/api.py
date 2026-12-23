@@ -5,6 +5,8 @@ L'instance vient de l'application (une par instance), jamais du corps d'une requ
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -33,8 +35,11 @@ class StationSettings(BaseModel):
     transfer_delay: int = Field(ge=0, le=7 * 24 * 3600)  # secondes
 
 
-def create_router(sync: SyncSettings, transfer: Transfer | None = None) -> APIRouter:
-    """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`)."""
+def create_router(
+    sync: SyncSettings, transfer: Transfer | None = None, frozen: Callable[[], bool] = lambda: False
+) -> APIRouter:
+    """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`). `frozen` : une
+    sauvegarde est en cours (homelab#462) ; le PC n'en publie pas la bibliothèque pendant ce temps (homelab#508)."""
     router = APIRouter()
 
     def run(fn) -> None:
@@ -87,11 +92,13 @@ def create_router(sync: SyncSettings, transfer: Transfer | None = None) -> APIRo
     def station_view() -> dict:
         out = sync.station()
         out["transfer"] = transfer.status() if transfer is not None else None
+        out["backup_in_progress"] = frozen()
         return out
 
     @router.get("/api/sync/station")
     def station():
-        """Le PC GalWin de l'instance : connexion, ID du serveur, dossier atelier, dernier transfert."""
+        """Le PC GalWin de l'instance : connexion, ID du serveur, dossiers atelier et bibliothèque, dernier transfert,
+        sauvegarde en cours."""
         return station_view()
 
     @router.post("/api/sync/station/pair")

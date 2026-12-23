@@ -150,6 +150,22 @@ export interface TagInfo {
   count: number;
 }
 
+/** Aperçu de la publication vers le serveur (homelab#508, moteur local de GalWin seulement). */
+export interface PublishPreview {
+  first: boolean; // jamais publiée : tout est « ajouté »
+  published_at: string | null;
+  added: number;
+  modified: number;
+  deleted: number;
+  moved: number; // renommées ou déplacées par GalWin (avec leur dossier, par exemple)
+  added_examples: string[];
+  modified_examples: string[];
+  deleted_examples: string[];
+  renamed: { from: string; to: string }[];
+  files: number; // fichiers à envoyer, `.galadriel.json` et RAW compris
+  pending: boolean;
+}
+
 export interface ScanStatus {
   running: boolean;
   waiting?: boolean; // lancé, mais un autre scan ou une écriture est en cours sur le serveur
@@ -290,6 +306,7 @@ export const library = {
       body: JSON.stringify({ ...target, add, remove }),
     }),
   scan: () => call<ScanStatus>("/api/library/scan", { method: "POST" }),
+  publishPreview: () => call<PublishPreview>("/api/library/publish"),
   // sondage de fond : il ne repousse pas le délai d'inactivité de la session
   scanStatus: () => call<ScanStatus>("/api/library/scan", { headers: { "X-Galadriel-Background": "1" } }),
 };

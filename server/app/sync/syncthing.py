@@ -6,7 +6,9 @@ Réglages lus dans l'environnement de la console (fichier `syncthing.env` à cô
 - `GALADRIEL_SYNCTHING_URL` : adresse de l'API vue de la console, `http://galadriel-syncthing:8384` sur le réseau du
   compose (la clé ne quitte pas l'hôte) ;
 - `GALADRIEL_SYNCTHING_API_KEY` : la clé ; le conteneur syncthing reçoit la même par `STGUIAPIKEY` ;
-- `GALADRIEL_SYNCTHING_INBOX` : où Syncthing voit `GALADRIEL_DATA/inbox`, `/var/syncthing/inbox` par défaut.
+- `GALADRIEL_SYNCTHING_INBOX` : où Syncthing voit `GALADRIEL_DATA/inbox`, `/var/syncthing/inbox` par défaut ;
+- `GALADRIEL_SYNCTHING_INSTANCES` : où Syncthing voit `GALADRIEL_DATA/instances`, `/var/syncthing/instances` par
+  défaut ; il n'y partage que la bibliothèque d'une instance qui a un PC GalWin (homelab#508).
 
 Endpoints utilisés (documentation officielle, `/rest/config/*` depuis 1.12, vérifiés dans le code de la 2.x) : voir
 `docs/syncthing.md`. Bibliothèque standard seulement : pas de dépendance de plus dans l'image.
@@ -41,6 +43,7 @@ class SyncthingSettings:
     url: str
     api_key: str
     inbox: str = "/var/syncthing/inbox"
+    instances: str = "/var/syncthing/instances"
 
     @property
     def configured(self) -> bool:
@@ -53,11 +56,13 @@ class SyncthingSettings:
             api_key=os.environ.get("GALADRIEL_SYNCTHING_API_KEY", "").strip(),
             inbox=os.environ.get("GALADRIEL_SYNCTHING_INBOX", "/var/syncthing/inbox").strip().rstrip("/")
             or "/var/syncthing/inbox",
+            instances=os.environ.get("GALADRIEL_SYNCTHING_INSTANCES", "/var/syncthing/instances").strip().rstrip("/")
+            or "/var/syncthing/instances",
         )
 
     def public(self) -> dict:
         """Ce que la console montre : jamais la clé."""
-        return {"url": self.url, "inbox": self.inbox, "api_key": bool(self.api_key)}
+        return {"url": self.url, "inbox": self.inbox, "instances": self.instances, "api_key": bool(self.api_key)}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

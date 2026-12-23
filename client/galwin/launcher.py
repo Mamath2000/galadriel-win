@@ -1,6 +1,6 @@
 """GalWin (homelab#506, jalon G2) : moteur Galadriel local et son interface dans une fenêtre, pour le propriétaire.
 
-    python client/galwin/launcher.py [--home DOSSIER] [--library DOSSIER] [--browser]
+    python client/galwin/launcher.py [--home DOSSIER] [--library DOSSIER] [--browser | --publish]
 
 - Réglages dans `<home>/config.json` (défaut `%LOCALAPPDATA%\\GalWin`) ; `--library` les met à jour.
 - La bibliothèque est celle de `config.json` (variable `GALADRIEL_LIBRARY_GALWIN`, lue par `InstancePaths`), sinon
@@ -13,6 +13,8 @@
   avec le serveur (`GALADRIEL_ATELIER_GALWIN` si `atelier` est réglé), relit l'appairage avec le jeton du poste, demande
   au serveur de transférer la boîte d'arrivée (`process_on_start`) et envoie l'archive selon `archive_mode`. Jeton
   illisible ou révoqué, serveur injoignable : GalWin démarre quand même, l'archive et le transfert attendent.
+- G4 (homelab#508) : le dossier de la bibliothèque est partagé avec le serveur en envoi seul et en pause ; le bouton
+  « Publier » de la fenêtre l'envoie (`publish.py`). `--publish` : publie sans fenêtre, puis s'arrête.
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ from common import (
 from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
+from publish import Publisher
 
 # --- moteur ----------------------------------------------------------------------------------------------------------
 
@@ -108,24 +111,33 @@ class Api:
 
 
 class LocalEngine:
-    """Le moteur local vu du lanceur : une exécution du plan est-elle en cours ? (l'archive attend qu'elle finisse)"""
+    """Le moteur local vu du lanceur, avec sa propre session : une exécution du plan est-elle en cours ? (l'archive
+    attend qu'elle finisse) ; préparation et fin d'une publication (homelab#508)."""
 
     def __init__(self, base: str, owner: str, password: str) -> None:
         self.api, self.owner, self.password = Api(base), owner, password
         self.logged = False
+        self._lock = threading.Lock()
+
+    def _call(self, fn):
+        with self._lock:
+            for _ in range(2):
+                if not self.logged:
+                    self.api.post("/api/auth/login", {"username": self.owner, "password": self.password})
+                    self.logged = True
+                try:
+                    return fn()
+                except urllib.error.HTTPError as e:
+                    if e.code != 401:
+                        raise
+                    self.logged = False  # session expirée : reconnexion
+        raise RuntimeError("connexion au moteur local refusée")
 
     def running(self) -> bool:
-        for _ in range(2):
-            if not self.logged:
-                self.api.post("/api/auth/login", {"username": self.owner, "password": self.password})
-                self.logged = True
-            try:
-                return bool(self.api.get("/api/atelier/execute").get("running"))
-            except urllib.error.HTTPError as e:
-                if e.code != 401:
-                    raise
-                self.logged = False  # session expirée : reconnexion
-        raise RuntimeError("connexion au moteur local refusée")
+        return bool(self._call(lambda: self.api.get("/api/atelier/execute")).get("running"))
+
+    def post(self, path: str) -> dict:
+        return self._call(lambda: self.api.post(path, {}))
 
 
 def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str | None) -> str:
@@ -216,7 +228,7 @@ def start_station(home: Path, cfg: Config):
     return st
 
 
-def station_start(home: Path, cfg: Config, st) -> None:
+def station_start(home: Path, cfg: Config, st, process: bool = True) -> None:
     """En tâche de fond, au lancement : appairage relu avec le jeton (ID du serveur, dossier), puis « traiter
     maintenant ». Rien de bloquant : un serveur injoignable ou un jeton révoqué est seulement signalé."""
     if not cfg.remote_url:
@@ -228,10 +240,10 @@ def station_start(home: Path, cfg: Config, st) -> None:
         if st is not None:
             pairing = station_mod.refresh(home, cfg, st.my_id())
             if pairing is not None:
-                station_mod.configure(st, home, cfg, pairing)
+                station_mod.configure(st, home, cfg, pairing, pause_library=False)  # la pause vient du lancement
                 if station_mod.forget_old_secret(home):  # appairage relu : l'ancien mot de passe gardé ne sert plus
                     print("Serveur : remote.secret, qui ne sert plus, est supprimé", flush=True)
-        if cfg.process_on_start and (api := station_mod.station_api(home, cfg)) is not None:
+        if process and cfg.process_on_start and (api := station_mod.station_api(home, cfg)) is not None:
             api.process()
             print("Serveur : transfert de la boîte d'arrivée vers l'atelier demandé", flush=True)
     except station_mod.Revoked as e:
@@ -242,7 +254,7 @@ def station_start(home: Path, cfg: Config, st) -> None:
         print(f"Serveur : erreur ({type(e).__name__}: {e})", flush=True)
 
 
-def open_window(url: str, home: Path, cfg: Config, script: str) -> None:
+def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publisher) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
     class Bridge:
@@ -261,6 +273,13 @@ def open_window(url: str, home: Path, cfg: Config, script: str) -> None:
             """Bouton « Traiter maintenant » de l'écran Lots (homelab#507)."""
             return station_mod.process_now(home, cfg)
 
+        def publish(self) -> dict:
+            """Bouton « Publier » (homelab#508) : la publication part en tâche de fond ; suivie par `publish_status`."""
+            return publisher.start()
+
+        def publish_status(self) -> dict:
+            return publisher.status()
+
     win = webview.create_window("GalWin", url, width=1500, height=950, js_api=Bridge())
 
     def on_loaded() -> None:  # pywebview exige un retour hachable : ne rien renvoyer
@@ -278,6 +297,7 @@ def main() -> int:
     ap.add_argument("--library", help="dossier de la bibliothèque : enregistré dans config.json")
     ap.add_argument("--browser", action="store_true", help="navigateur par défaut au lieu de la fenêtre WebView2")
     ap.add_argument("--headless", action="store_true", help="ni fenêtre ni navigateur (smoke.py) : attend Ctrl-C")
+    ap.add_argument("--publish", action="store_true", help="publie la bibliothèque vers le serveur, puis s'arrête")
     a = ap.parse_args()
     utf8_console()
     # `finally` arrête alors le moteur (Ctrl+Break : c'est ainsi que `stop()` demande l'arrêt sous Windows)
@@ -339,8 +359,14 @@ def main() -> int:
             password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary)
             script = login_script(cfg.owner, password)
             print(f"GalWin : {url}", flush=True)
-            threading.Thread(target=station_start, args=(home, cfg, st), daemon=True).start()
             engine = LocalEngine(url.rstrip("/"), cfg.owner, password)
+            publisher = Publisher(home, cfg, st, engine.post)
+            if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
+                station_start(home, cfg, st, process=False)
+                answer = publisher.run()
+                print(f"Publication : {answer['message']}", flush=True)
+                return 0 if answer["ok"] else 1
+            threading.Thread(target=station_start, args=(home, cfg, st), daemon=True).start()
             sync = build_archive_sync(home, cfg, data / "instances" / INSTANCE / "archive", busy=engine.running)
             if sync:
                 threading.Thread(target=archive_loop, args=(sync, done), daemon=True).start()
@@ -351,7 +377,7 @@ def main() -> int:
                 else:
                     if a.browser:
                         raise ImportError
-                    open_window(url, home, cfg, script)
+                    open_window(url, home, cfg, script, publisher)
             except ImportError:
                 print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
                 webbrowser.open(url)

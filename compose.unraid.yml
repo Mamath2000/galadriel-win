@@ -27,8 +27,8 @@
 # Mot de passe perdu : docker compose exec console python -m app.console reset-manager <identifiant> (gestionnaire), ou
 # « Réinitialiser » dans la console (propriétaire d'une instance).
 #
-# ATTENTION : l'application écrit dans la bibliothèque (tags, dates, renommages, exports). N'y déposer qu'une COPIE de
-# la base de photos tant que l'on teste, jamais l'original.
+# Le serveur est un visualiseur (homelab#509) : il n'écrit pas dans la bibliothèque, qu'il reçoit de GalWin par la
+# publication (Syncthing, réception seule, homelab#508). Tant que l'on teste, publier une COPIE, jamais l'original.
 #
 # Première indexation, une fois le conteneur démarré :
 #   docker compose exec galadriel python -m app.library scan --instance <id>
@@ -71,8 +71,8 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/api/health', timeout=4)"]
 
-  # Réception des scans du téléphone (docs/syncthing.md, homelab#401, #471). Ne voit que les boîtes d'arrivée (un seul
-  # volume, GALADRIEL_DATA/inbox), jamais une bibliothèque ; la console le pilote par son API. Interface d'administration (8384) : réseau local / VPN seulement ; le
+  # Réception des scans du téléphone (docs/syncthing.md, homelab#401, #471) et de la bibliothèque publiée par GalWin
+  # (homelab#508, réception seule) ; la console le pilote par son API et ne partage rien d'autre. Interface d'administration (8384) : réseau local / VPN seulement ; le
   # protocole de synchronisation (22000) n'est pas du HTTP, il ne passe pas par NPM. Mettre un mot de passe à la
   # première connexion à l'interface.
   syncthing:
@@ -94,5 +94,7 @@ services:
       - "22000:22000/udp"
     volumes:
       - ${SYNCTHING_CONFIG_DIR:-/mnt/user/appdata/galadriel/syncthing}:/var/syncthing/config
-      # les boîtes d'arrivée de toutes les instances (GALADRIEL_DATA/inbox/<id>), et rien d'autre (homelab#471)
+      # les boîtes d'arrivée de toutes les instances (GALADRIEL_DATA/inbox/<id>, homelab#471)
       - ${GALADRIEL_DATA_DIR:-/mnt/user/galadriel}/inbox:/var/syncthing/inbox
+      # les instances : seule la bibliothèque d'une instance qui a un PC GalWin y est partagée (homelab#508)
+      - ${GALADRIEL_DATA_DIR:-/mnt/user/galadriel}/instances:/var/syncthing/instances

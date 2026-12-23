@@ -8,8 +8,11 @@ Le PC s'appaire (mot de passe donné une fois, jamais écrit), puis GalWin est l
 Syncthing, demande le transfert de la boîte d'arrivée (« traiter maintenant »). Les scans déposés dans l'arrivée du
 serveur arrivent dans l'atelier du PC (noms accentués) ; le plan écrit par le PC remonte au serveur ; l'export du PC
 déplace les originaux dans son archive : la suppression se propage à l'atelier du serveur (gardée dans `.stversions`)
-et l'archive part au serveur avec le jeton du poste. Enfin, PC réinstallé (nouvel identifiant) : refusé sans
-remplacement explicite, accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est révoqué.
+et l'archive part au serveur avec le jeton du poste. G4 (homelab#508) : la bibliothèque du PC est publiée vers le
+serveur vide (tout est ajouté), un dossier partagé sur le serveur est renommé dans GalWin puis republié : le partage
+tient ; pendant une sauvegarde du serveur, la publication est reportée. Enfin, PC réinstallé (nouvel identifiant) :
+refusé sans remplacement explicite, accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est
+révoqué.
 
 Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé sous Windows) : ils sont vérifiés par
 `server/tests/test_transfer.py` sous Linux (`make check`).
@@ -101,6 +104,48 @@ def start_launcher(home: Path) -> tuple[subprocess.Popen, str, list[str]]:
     raise SystemExit("le lanceur s'est arrêté :\n" + "".join(lines)[-2000:])
 
 
+def publish_now(home: Path, ok: bool = True) -> str:
+    """`launcher.py --publish` : la publication sans fenêtre, comme le bouton « Publier »."""
+    r = subprocess.run(
+        [sys.executable, str(HERE / "launcher.py"), "--home", str(home), "--publish"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+        timeout=900,
+        creationflags=POPEN_GROUP,
+    )
+    line = next((x for x in r.stdout.splitlines() if x.startswith("Publication :")), "")
+    assert line and (r.returncode == 0) == ok, r.stdout[-3000:]
+    return line
+
+
+def scanned(owner: Client, total: int) -> None:
+    """Le scan demandé par la publication est fini et le serveur montre `total` photos."""
+    wait(
+        f"scan du serveur ({total} photos)",
+        lambda: (
+            not owner.ok("GET", "/api/library/scan")["running"]
+            and owner.ok("GET", "/api/library/summary")["total"] == total
+        ),
+        180,
+    )
+
+
+def console_command(env: dict, *args: str) -> None:
+    r = subprocess.run(
+        [sys.executable, "-m", "app.console", *args],
+        cwd=SERVER,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def no_password_on_disk(root: Path) -> None:
     needle = PASSWORD.encode("utf-8")
     for p in root.rglob("*"):
@@ -168,9 +213,12 @@ def run(tmp: Path) -> int:
         console = Reconciler(
             core,
             settings.data,
-            SyncthingSettings(f"http://127.0.0.1:{sst.port}", sst.key, inbox=str(data / "inbox")),
+            SyncthingSettings(
+                f"http://127.0.0.1:{sst.port}", sst.key, inbox=str(data / "inbox"), instances=str(data / "instances")
+            ),
         )
         console._check_mount = lambda: None  # chemins Windows dans /rest/system/browse ; vérifié par test_sync.py
+        console._library_seen = lambda _instance: True
         console.check()
         owner.ok("PUT", "/api/settings/sync", {"enabled": True})
         print("OK serveur : instance, propriétaire, console reliée à Syncthing, synchro activée")
@@ -258,6 +306,58 @@ def run(tmp: Path) -> int:
         no_password_on_disk(home)
         print("OK aucun mot de passe du serveur sur le disque du PC")
 
+        # G4 : publication de la bibliothèque (homelab#508), vers un serveur qui n'a encore rien
+        lid = f"galadriel.{INSTANCE}.library"
+        assert station.Pairing.load(home).library_id == lid  # type: ignore[union-attr]
+        folder = {f["id"]: f for f in sst.folders()}[lid]
+        assert folder["type"] == "receiveonly" and {d["deviceID"] for d in folder["devices"]} == {server_id, pc_id}
+        srv_library = data / "instances" / INSTANCE / "library"
+        assert owner.ok("GET", "/api/library/summary")["total"] == 0
+        said = publish_now(home)
+        scanned(owner, 2)
+        assert list(srv_library.rglob(".galadriel.json")), "l'identité des dossiers est publiée"
+        assert not (srv_library / ".galadriel").exists(), "la corbeille du moteur reste sur le PC"
+        pcs = Syncthing(home)
+        pcs.start()
+        paused = {f["id"]: f for f in pcs.folders()}[lid]
+        pcs.stop()
+        assert paused["paused"] is True and paused["type"] == "sendonly", paused
+        print(f"OK première publication : 2 photos sur le serveur, dossier du PC en pause ({said})")
+
+        # un dossier partagé sur le serveur, renommé dans GalWin, puis republié : le partage tient
+        group = next(f for f in owner.ok("GET", "/api/library/folders") if f["rel_path"].endswith("Essai"))
+        share = owner.ok("POST", "/api/shares", {"name": "Essai", "folders": [group["id"]]})
+        launcher, local, _ = start_launcher(home)
+        engine = Client(local)
+        engine.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": local_password})
+        mine = next(f for f in engine.ok("GET", "/api/library/folders") if f["rel_path"].endswith("Essai"))
+        engine.ok("POST", "/api/library/ops", {"kind": "rename_folder", "folder": mine["id"], "name": "Essai à Noël"})
+        preview = engine.ok("GET", "/api/library/publish")
+        assert [r["to"].rsplit("/", 1)[-1] for r in preview["renamed"]] == ["Essai à Noël"], preview
+        # les photos nommées d'après le dossier sont renommées avec lui : ni ajoutées ni supprimées
+        assert (preview["added"], preview["deleted"], preview["moved"]) == (0, 0, 2), preview
+        stop(launcher)
+        launcher = None
+        publish_now(home)
+        wait(
+            "renommage vu par le serveur",
+            lambda: owner.ok("GET", f"/api/shares/{share['id']}")["folders"][0]["rel_path"].endswith("Essai à Noël"),
+            180,
+        )
+        scanned(owner, 2)
+        seen = owner.ok("GET", f"/api/shared/{share['id']}/photos")["items"]
+        assert len(seen) == 2, seen
+        print("OK dossier partagé renommé dans GalWin et republié : le partage du serveur le suit (accents compris)")
+
+        # sauvegarde du serveur en cours : la publication est reportée, rien ne part
+        console_command(env, "backup-prepare", "--instance", INSTANCE, "--wait", "60")
+        try:
+            said = publish_now(home, ok=False)
+            assert "sauvegarde" in said, said
+        finally:
+            console_command(env, "backup-release", "--instance", INSTANCE)
+        print(f"OK sauvegarde en cours : {said}")
+
         # PC réinstallé : nouveau Syncthing, nouvel identifiant
         home2 = tmp / "pc-reinstalle"
         home2.mkdir()
@@ -301,7 +401,7 @@ def run(tmp: Path) -> int:
         log.close()
         if core is not None:
             core.dispose()
-    print("\nG3 bout en bout : OK")
+    print("\nG3 et G4 bout en bout : OK")
     return 0
 
 

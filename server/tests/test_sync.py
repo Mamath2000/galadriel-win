@@ -47,6 +47,7 @@ class FakeSyncthing:
 
     def __init__(self, data: Path, mounted: bool = True):
         self.data, self.mounted = data, mounted
+        self.instances_mounted = True  # volume GALADRIEL_DATA/instances (bibliothèques publiées, homelab#508)
         self.folders: dict[str, dict] = {}
         self.devices: dict[str, dict] = {SERVER: {"deviceID": SERVER, "name": "serveur"}}
         self.options = {"natEnabled": True}
@@ -74,8 +75,10 @@ class FakeSyncthing:
             return {"version": "v2.2.0"}
         if path == "/rest/system/browse":
             current = params["current"]
-            host = self.data / "inbox" / Path(current).relative_to("/var/syncthing/inbox")
-            return [current + "/"] if self.mounted and host.is_dir() else []
+            root = "inbox" if current.startswith("/var/syncthing/inbox") else "instances"
+            host = self.data / root / Path(current).relative_to(f"/var/syncthing/{root}")
+            mounted = self.mounted and (root == "inbox" or self.instances_mounted)
+            return [current + "/"] if mounted and host.is_dir() else []
         if path == "/rest/cluster/pending/devices":
             return {d: i for d, i in self.seen.items() if d not in self.devices}
         if path == "/rest/cluster/pending/folders":
@@ -481,7 +484,12 @@ def test_console_screen_shows_numbers_only(world, settings):
     r = client.post("/api/syncthing/test")
     assert r.status_code == 200 and r.json()["server_device_id"] == SERVER
     body = client.get("/api/syncthing").json()
-    assert body["settings"] == {"url": "http://syncthing:8384", "inbox": "/var/syncthing/inbox", "api_key": True}
+    assert body["settings"] == {
+        "url": "http://syncthing:8384",
+        "inbox": "/var/syncthing/inbox",
+        "instances": "/var/syncthing/instances",
+        "api_key": True,
+    }
     assert "clé" not in str(body)
 
 
@@ -490,6 +498,7 @@ def test_console_screen_shows_numbers_only(world, settings):
 PC = from_bytes(bytes(range(32)))
 PC2 = from_bytes(bytes(range(1, 33)))
 ATELIER = "galadriel.test.atelier"
+LIBRARY = "galadriel.test.library"
 
 
 def declare(client, device=PC, **more):
@@ -548,6 +557,8 @@ def test_pairing_answers_the_server_id_the_atelier_folder_and_a_token(world):
     body = r.json()
     assert body["server_device_id"] == SERVER and body["server_addresses"] == ["dynamic"]
     assert body["folder"] == {"id": ATELIER, "label": "Galadriel · atelier"}
+    assert body["library"] == {"id": LIBRARY, "label": "Galadriel · bibliothèque"}
+    assert body["backup_in_progress"] is False
     assert body["token"].startswith("galwin.test.") and len(body["token"]) > 50
     assert body["station"]["transfer_delay"] == 3600
     with app.state.core.session() as s:  # seule l'empreinte du jeton est gardée
@@ -564,6 +575,13 @@ def test_pairing_answers_the_server_id_the_atelier_folder_and_a_token(world):
     assert st.devices[PC]["introducer"] is False and st.devices[PC]["autoAcceptFolders"] is False
     ignores = (app.state.hub.settings.data / "inbox" / "test" / ".atelier" / ".stignore").read_text(encoding="utf-8")
     assert "(?d).*.tmp" in ignores.splitlines()
+    # la bibliothèque, publiée par le PC (homelab#508) : réception seule, versionnage, corbeille du moteur ignorée
+    library = st.folders[LIBRARY]
+    assert library["type"] == "receiveonly" and library["path"] == "/var/syncthing/instances/test/library"
+    assert library["versioning"] == {"type": "trashcan", "params": {"cleanoutDays": "30"}}
+    assert shared_with(st, LIBRARY) == {SERVER, PC} and library["paused"] is False
+    lines = (inst(app).paths.library / ".stignore").read_text(encoding="utf-8").splitlines()
+    assert "/.galadriel" in lines and "(?d).galadriel-*" in lines and not any("json" in line for line in lines)
     with app.state.core.session() as s:  # l'e-mail du téléphone, pas un second pour le PC depuis la console
         assert [m.params["short"] for m in s.scalars(select(Mail).where(Mail.kind == SYNC_DEVICE))] == [PHONE[:7]]
 
@@ -643,7 +661,7 @@ def test_removing_the_station_revokes_its_token_and_its_folder(world):
     assert owner.delete("/api/sync/station").json()["station"] is None
     assert pc.get("/api/sync/station").status_code == 401
     sync.run_once()
-    assert ATELIER not in st.folders and PC not in st.devices
+    assert ATELIER not in st.folders and LIBRARY not in st.folders and PC not in st.devices
     assert shared_with(st, "abc-123") == {SERVER, PHONE} and PHONE in st.devices
 
 
@@ -651,8 +669,9 @@ def test_a_phone_cannot_take_the_id_of_the_atelier_folder(world):
     app, st, sync, owner, operator, _ = world
     phone_with_a_share(world)
     st.offers[PHONE][ATELIER] = offer("Piège")
+    st.offers[PHONE][LIBRARY] = offer("Piège")
     sync.run_once()
-    assert ATELIER not in st.folders
+    assert ATELIER not in st.folders and LIBRARY not in st.folders
     assert "identifiant déjà pris ou invalide" in operator.get("/api/sync").json()["devices"][0]["error"]
 
 
@@ -716,3 +735,19 @@ def test_a_backup_freezes_the_declaration(world):
     assert declare(owner).status_code == 503
     assert pc.post("/api/sync/station/process").status_code == 503
     assert owner.get("/api/sync/station").status_code == 200
+    # le PC le lit avant de publier la bibliothèque (homelab#508)
+    assert pc.get("/api/sync/station").json()["backup_in_progress"] is True
+
+
+def test_without_the_instances_volume_the_library_is_not_shared(world):
+    """Compose sans le volume `GALADRIEL_DATA/instances` : l'atelier marche, la bibliothèque est signalée."""
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    paired(world)
+    st.instances_mounted = False
+    sync.run_once()
+    assert ATELIER in st.folders and LIBRARY not in st.folders
+    assert "volume des instances" in owner.get("/api/sync/station").json()["error"]
+    st.instances_mounted = True
+    sync.run_once(full=True)
+    assert st.folders[LIBRARY]["type"] == "receiveonly"
