@@ -16,9 +16,10 @@ Document de cadrage (décembre 2026), révisé après le POC Windows (voir [Rés
 ## Architecture
 
 ```
-téléphone ──Syncthing──► serveur (inbox) ──Syncthing──► PC (GalWin : inbox, atelier, bibliothèque)
-                           ▲   bibliothèque, archive, partages     │
-                           └──────────── publication (après aperçu des changements) ┘
+téléphone ──Syncthing──► serveur : arrivée ──transfert──► atelier ◄──Syncthing (deux sens)──► PC (GalWin)
+                           ▲   bibliothèque, archive, partages                                  │
+                           ├──────────── archive (API, jeton du poste, ajout seulement) ────────┤
+                           └──────────── publication (après aperçu des changements, G4) ────────┘
 ```
 
 - **Moteur Python local** : le même code que le serveur (`server/app`), lancé en processus local sur `127.0.0.1`. Il sert
@@ -26,8 +27,9 @@ téléphone ──Syncthing──► serveur (inbox) ──Syncthing──► PC
 - **Fenêtre WebView2** (pywebview) qui charge le **même front React** que le site : même visuel, même navigation, un seul
   code à maintenir. Les rares fonctions natives (plein écran) passent par un pont `window.pywebview.api` isolé dans
   `frontend/src/library/hostWindow.ts` ; en navigateur, le pont est absent et le front retombe sur les API web.
-- **Syncthing embarqué** : téléphone ► boîte d'arrivée du serveur (le PC peut être éteint) ; le PC récupère l'arrivée
-  depuis sa dernière synchro, fait l'atelier en local, puis **publie** vers le serveur.
+- **Syncthing embarqué** : téléphone ► boîte d'arrivée du serveur (le PC peut être éteint) ; le serveur déplace les scans
+  dans l'**atelier**, partagé dans les deux sens avec le PC, qui fait l'atelier en local, puis **publie** vers le
+  serveur (G4). Voir [Atelier partagé](#atelier-partagé).
 
 ## Décisions
 
@@ -42,18 +44,44 @@ téléphone ──Syncthing──► serveur (inbox) ──Syncthing──► PC
 | Albums | Désactivés au début (les albums sont surtout des dossiers). Favoris et albums n'existent qu'en base, par chemin : à terme, favoris dans des fichiers de `.galadriel/`. |
 | Miniatures | Générées sur le PC (hors bibliothèque, `state/thumbs`), à envoyer au serveur plutôt que de les recalculer : à décider. |
 | Serveur allégé | Mode « serveur léger » dans le même dépôt (classement de `auth/policy.py`) : consultation, partages, comptes. Pas de fork. |
-| Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). La suppression de l'inbox sur le PC ne doit pas se propager avant que les originaux soient dans l'archive du serveur. |
+| Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). `remote` est accepté sans condition de sauvegarde du PC (le serveur est en RAID). |
 | Nom de lot | Jamais de `:` (interdit sous Windows) ; une date et heure s'écrit `AAAA-MM-JJ HHhMM`. Le serveur nomme ses lots par mois de prise de vue (`AAAA-MM - <dossier>`, homelab#480) et lit toujours les anciens lots `AAAA-MM-JJ HH:MM`, sans les renommer. |
 | Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
-| Appairage | Avec le compte du propriétaire, puis échange des identifiants Syncthing par l'API : rien à saisir. Voir [Syncthing](syncthing.md#le-pc-galwin). |
-| Boîte d'arrivée | Téléphone ► serveur, qui ne fait que stocker ► PC. Le PC envoie les originaux à l'archive, puis demande la purge de l'arrivée. |
+| Appairage | Mot de passe du propriétaire saisi une fois, jamais gardé ; le serveur rend son ID Syncthing, le dossier atelier et un **jeton de poste** révocable (archive, transfert, appairage seulement), chiffré par DPAPI sur le PC. PC réinstallé : remplacement explicite, mot de passe redonné, e-mail aux propriétaires. Voir [Syncthing](syncthing.md#le-pc-galwin). |
+| Boîte d'arrivée | Téléphone ► arrivée du serveur ► **transfert** (délai d'une heure, ou « traiter maintenant ») ► atelier partagé avec le PC. Le PC ne reçoit plus l'arrivée ; pas de purge : l'atelier se vide par l'export. |
+| Atelier | Un dossier Syncthing par instance, en envoi-réception entre serveur et PC, corbeille de 30 jours côté serveur. Le PC est le seul à écrire `plan.json` et les JSON ; le serveur n'y ajoute que des fichiers nouveaux. |
+| Précalcul | Aucun sur le serveur en V1 (miniatures, aperçus) : le PC les calcule. |
 | Hors-ligne | Pas au début ; accès distant par le reverse proxy. |
 | Reporté | Recadrage d'une photo déjà exportée (lien photo ↔ original, voir [Photo et original](#photo-et-original)). |
 
+## Atelier partagé
+
+Une fois le PC appairé, l'atelier du moteur local **est** le dossier atelier de l'instance, que Syncthing tient à jour
+dans les deux sens (`inbox/<id>/.atelier/` sur le serveur, `<home>/data/inbox/galwin/.atelier` sur le PC, ou le
+dossier `atelier` de `config.json`, passé au moteur par `GALADRIEL_ATELIER_GALWIN`).
+
+```powershell
+python client\galwin\launcher.py                 # une première fois : instance locale et compte du propriétaire
+python client\galwin\station.py pair             # mot de passe du serveur demandé, jamais gardé
+python client\galwin\station.py pair --replace   # PC réinstallé (nouvel identifiant Syncthing)
+python client\galwin\station.py process          # « traiter maintenant »
+```
+
+`config.json` : `remote_url`, `remote_user` (pour l'appairage), et au besoin `atelier`, `station_name`,
+`server_addresses` (adresses Syncthing du serveur, ex. `["tcp://serveur:22000"]`, sinon la découverte) et
+`process_on_start` (vrai par défaut : « traiter maintenant » au lancement). Le lanceur démarre alors Syncthing (journal
+`syncthing/syncthing.log`, renommé en `.1` au-delà de 5 Mo), remet le serveur et le dossier d'équerre, relit
+l'appairage avec le jeton et l'arrête proprement à la fermeture. Jeton illisible (autre session Windows) ou révoqué,
+serveur injoignable : GalWin démarre quand même ; l'archive et le transfert attendent un nouvel appairage.
+
+Côté serveur, le transfert ne tourne que pour une instance qui a un poste. Sans poste, l'atelier du serveur reste celui
+du site ([Atelier](atelier.md)).
+
 ## Archive
 
-`archive/<lot>/` reçoit, à l'export, les originaux, les RAW et les JSON de l'atelier. Où elle vit est un réglage du
-propriétaire, dans `config.json` :
+`archive/<lot>/<AAAA-MM-JJ HHhMMmSS>/` reçoit, à chaque export, les originaux, les RAW et les JSON de l'atelier : un
+sous-dossier par exécution, donc jamais deux fois le même nom, même quand l'archive précédente a déjà été envoyée puis
+retirée du PC. Où elle vit est un réglage du propriétaire, dans `config.json` :
 
 | `archive_mode` | Effet |
 |---|---|
@@ -65,27 +93,26 @@ propriétaire, dans `config.json` :
 {"archive_mode": "both", "remote_url": "https://photos.example.org", "remote_user": "proprietaire"}
 ```
 
-Le mot de passe du serveur se range chiffré (DPAPI) avec `python client/galwin/archive_sync.py --login`.
+L'envoi utilise le jeton du poste ([Atelier partagé](#atelier-partagé)) : plus de mot de passe du serveur sur le PC
+(`remote.secret` n'est plus lu ; le lanceur signale qu'il peut être supprimé).
 
 - **Additif, sans aperçu** : à la différence de la bibliothèque, l'archive n'est jamais écrasée ni vidée côté serveur ;
   l'envoi part donc sans confirmation, en tâche de fond (une passe par minute).
 - **Vérifié** : le serveur confirme taille et SHA-256 avant qu'un fichier soit considéré comme sauvegardé. En mode
   `remote`, un fichier modifié depuis l'envoi reste sur le PC.
+- **Avec le moteur local** : pas de passe pendant une exécution du plan ; un fichier ou un dossier modifié depuis moins
+  de 30 s n'est ni lu ni retiré ; le moteur recrée un dossier d'exécution retiré entre-temps.
 - **Conflit** : un nom déjà présent sur le serveur avec un autre contenu est signalé dans le journal, laissé en place
   des deux côtés.
-- **Serveur injoignable** : la passe s'arrête, la suivante reprend ; rien n'est supprimé du PC entre-temps.
-- **Purge de l'arrivée** : `POST /api/archive/release` reçoit `{"files": [{"path", "archive_path", "size", "sha256"}]}`
-  (200 au plus ; `path` dans la boîte d'arrivée, `archive_path` dans l'archive) et rend `{"released": [...], "kept":
-  [{"path", "reason"}]}`. Un fichier n'est supprimé que si l'arrivée et la copie désignée ont tous deux cette taille et
-  ce SHA-256 ; les dossiers restent. Raisons : `invalid_path`, `not_in_inbox`, `inbox_differs`, `not_archived`,
-  `archive_differs`, `delete_failed`. Sans la purge, un PC qui perd sa base Syncthing reprend toute l'arrivée.
-- **Contrat du serveur** (`app/archive.py`, routes réservées au propriétaire) :
+- **Serveur injoignable, jeton absent ou révoqué** : la passe s'arrête, la suivante reprend ; rien n'est supprimé du PC
+  entre-temps.
+- **Contrat du serveur** (`app/archive.py`, niveau `station` : jeton du poste ou session du propriétaire) :
   `POST /api/archive/check` reçoit `{"files": [{"path", "size", "sha256"}]}` et rend `{"missing": [...], "conflict": [...]}` ;
-  `PUT /api/archive/files?path=<lot/fichier>` (en-tête `X-Sha256`, corps = le fichier) rend `201` créé, `200` déjà là,
-  `409` contenu différent, `422` empreinte fausse, `400` chemin ou en-tête invalide. 200 fichiers au plus par
+  `PUT /api/archive/files?path=<lot/exécution/fichier>` (en-tête `X-Sha256`, corps = le fichier) rend `201` créé, `200`
+  déjà là, `409` contenu différent, `422` empreinte fausse, `400` chemin ou en-tête invalide. 200 fichiers au plus par
   vérification ; pas de limite de taille par fichier. Pendant une sauvegarde, l'envoi répond `503
   backup_in_progress` (la vérification reste ouverte). Côté client, le comportement est vérifié contre un faux
-  serveur par `client/galwin/archive_selftest.py`.
+  serveur par `client/galwin/archive_selftest.py`, et de bout en bout par `client/galwin/station_e2e.py`.
 
 ## Résultat du POC
 
@@ -136,7 +163,7 @@ vignettes non montées.
 | G0 | POC Windows | **Fait** : moteur, front, Syncthing, 26 000 photos, plein écran. |
 | G1 | Dépôt unique | **Fait** : `server/`, `client/`, `frontend/`, historique conservé. |
 | G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
-| G3 | Syncthing intégré | Appairage PC ↔ serveur, dossiers boîte d'arrivée et bibliothèque, serveur en réception seule pour la bibliothèque. **Fait** : archive (client et serveur), appairage, partage de la boîte d'arrivée et purge côté serveur. **Reste** : côté client, et la bibliothèque. |
+| G3 | Syncthing intégré | **Fait** (homelab#507) : archive par exécution (client et serveur), appairage par jeton de poste, transfert de l'arrivée vers l'atelier partagé en envoi-réception, Syncthing lancé par GalWin, « traiter maintenant ». Vérifié par `archive_selftest.py`, `syncthing_selftest.py` et `station_e2e.py` (vrai serveur, deux Syncthing). La bibliothèque passe à G4. |
 | G4 | Publication avec aperçu | Bibliothèque en pause, écran de diff (journal des opérations, fichiers nouveaux et supprimés), « Publier », scan du serveur après synchro. |
 | G5 | Serveur léger | Mode du serveur sans atelier ni écriture de fichiers (classement dans `policy.py`), albums désactivés, favoris en fichiers. |
 | G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |
@@ -156,4 +183,9 @@ sur le PC.
 ## Questions ouvertes
 
 - Miniatures : générées sur le PC et envoyées, ou recalculées par le serveur ?
-- Sauvegarde du serveur : une écriture est refusée pendant la sauvegarde (`503 backup_in_progress`) ; GalWin doit le gérer.
+- Sauvegarde du serveur : une écriture est refusée pendant la sauvegarde (`503 backup_in_progress`) ; l'archive la
+  traite comme un serveur injoignable (passe suivante).
+- Atelier du site et PC appairé : rien n'empêche encore d'utiliser l'atelier du site en même temps que GalWin (deux
+  écrivains de `plan.json`) ; le serveur sans atelier est G5.
+- Ordre des nouvelles photos d'un lot transféré : le serveur n'écrit pas le plan ; elles prennent l'ordre des noms, pas
+  celui de leur date, tant que GalWin ne le recalcule pas.

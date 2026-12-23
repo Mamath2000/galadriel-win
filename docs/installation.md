@@ -31,12 +31,12 @@ Un seul volume, `./data:/data`, la racine des données (`GALADRIEL_DATA`) :
 | `console/` | Base commune `core.db` : registre des instances, comptes, sessions, gestionnaires et journal de la console |
 | `shared/geonames/` | Lieux GeoNames, communs à toutes les instances |
 | `inbox/<id>/` | Boîte d'arrivée : scans reçus par Syncthing. Les fichiers en sont déplacés vers l'atelier à l'ouverture d'un lot, jamais modifiés |
+| `inbox/<id>/.atelier/` | [Atelier d'import](atelier.md) : lots ouverts, JSON par photo, `plan.json` ; partagé avec le PC [GalWin](galwin.md) s'il y en a un (homelab#507) |
 | `instances/<id>/library/` | Bibliothèque de photos ; destination des JPEG exportés et référence de la consultation |
-| `instances/<id>/atelier/` | [Atelier d'import](atelier.md) : lots ouverts, JSON par photo, `plan.json` |
-| `instances/<id>/archive/` | Originaux, RAW et JSON après export |
+| `instances/<id>/archive/` | Originaux, RAW et JSON après export, un sous-dossier par exécution |
 | `instances/<id>/state/` | Base de l'instance (`galadriel.db`), miniatures (`thumbs/`, ~4 Go pour 48 000 photos), aperçus, sauvegardes JSON (`backups/`) |
 
-Syncthing ne voit que les boîtes d'arrivée (un seul volume, `./data/inbox`), jamais une bibliothèque. La synchro du
+Syncthing ne voit que les boîtes d'arrivée et les ateliers (un seul volume, `./data/inbox`), jamais une bibliothèque. La synchro du
 téléphone se règle avec `syncthing.env` ([Syncthing et téléphone](syncthing.md)).
 
 Pour que les proches reçoivent une invitation et puissent remplacer un mot de passe oublié, régler l'envoi des

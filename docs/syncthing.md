@@ -33,7 +33,8 @@ arrête la réception ; la boîte d'arrivée ne change pas.
 
 Le service `syncthing` est dans `docker-compose.yml` et `compose.unraid.yml` (`galadriel-syncthing`, image
 `syncthing/syncthing:2`). Il monte **un seul** dossier de données, `GALADRIEL_DATA/inbox`, sous `/var/syncthing/inbox` :
-plus de ligne de volume à ajouter par instance.
+plus de ligne de volume à ajouter par instance. L'atelier de chaque instance y est aussi (`inbox/<id>/.atelier/`), pour
+le [PC GalWin](#le-pc-galwin).
 
 | Port | Rôle | Exposition |
 |---|---|---|
@@ -81,29 +82,48 @@ la boîte d'arrivée ; avec un partage dans les deux sens, cette suppression rem
 
 ## Le PC GalWin
 
-Le propriétaire peut ajouter **son PC** ([GalWin](galwin.md)) : il reçoit la boîte d'arrivée de l'instance, pour faire
-l'atelier en local. Rien à saisir côté Syncthing : GalWin, connecté avec le compte du propriétaire, envoie l'identifiant
-de son Syncthing, et le serveur répond avec le sien.
+Le propriétaire peut ajouter **son PC** ([GalWin](galwin.md), homelab#507) : il fait l'atelier en local. Il ne reçoit
+**pas** la boîte d'arrivée : le serveur déplace les scans dans l'**atelier** de l'instance, et c'est ce dossier que
+Syncthing partage avec le PC, dans les deux sens.
 
 ```text
-Téléphone (Envoi seul) ──► serveur (Réception seule) ──► PC (Réception seule)
+Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──transfert──► atelier (Envoi et réception) ◄──► PC
 ```
 
-La console ajoute le PC à **chaque dossier de téléphone** de l'instance, sans changer le type de ces dossiers côté
-serveur : il n'y a pas de dossier commun à toute la boîte d'arrivée. Elle le retire quand le poste est retiré ou la
-synchro coupée. Un seul PC par instance ; le remplacer est une demande explicite. Aucun e-mail n'est envoyé : la
-déclaration est inscrite au journal de l'instance.
+- **Transfert** : un fichier de l'arrivée stable depuis le délai du poste (une heure par défaut) est déplacé dans
+  l'atelier (`inbox/<id>/.atelier/`), dans le lot habituel (`<AAAA-MM> - <compte> - <dossier>`, RAW et JPEG d'un même
+  compte réunis), sous un nom que Windows accepte. Le serveur n'y crée que des fichiers nouveaux ; il n'écrit ni
+  `plan.json` ni JSON de photo, que seul le PC écrit. « Traiter maintenant » (GalWin) le fait tout de suite ; les 30 s
+  de stabilité restent.
+- **Dossier atelier** : un par instance, `galadriel.<id>.atelier`, « Galadriel · atelier » sur le PC, partagé avec ce
+  seul appareil, avec un **versionnage « corbeille » de 30 jours** côté serveur : l'export du PC déplace les originaux
+  vers son archive, la suppression se propage et le serveur en garde la copie 30 jours dans `.atelier/.stversions/`.
+  Motifs ignorés des deux côtés : `(?d).*.tmp` (écritures atomiques du moteur), `Thumbs.db`, `desktop.ini`,
+  `.DS_Store`.
+- **Nettoyage** : aucun autre. La boîte d'arrivée se vide par le transfert ; l'atelier, par l'export.
 
-La synchro mobile doit être activée. Les fichiers posés hors d'un dossier de téléphone ne sont pas envoyés au PC.
+**Appairage** (une fois, et à la réinstallation du PC) : le propriétaire lance `station.py pair` sur le PC et donne son
+mot de passe, qui sert à une connexion et n'est jamais gardé. GalWin envoie l'identifiant de son Syncthing et un nom ;
+le serveur répond avec le sien, le dossier atelier et un **jeton de poste**, gardé chiffré sur le PC. Ce jeton n'ouvre
+que l'archive, le transfert et l'appairage (niveau `station` de `auth/policy.py`) ; retirer ou remplacer le poste le
+révoque. Un seul PC par instance. Un PC réinstallé a un nouvel identifiant : il ne remplace l'ancien que sur demande
+explicite (`--replace`), mot de passe redonné ; le remplacement est inscrit au journal de l'instance. Chaque nouveau PC
+est signalé par e-mail à tous les propriétaires.
 
-| Route (propriétaire) | Effet |
-|---|---|
-| `GET /api/sync/station` | poste déclaré (connecté, dernier vu), ID et adresses du serveur, dossiers à accepter |
-| `PUT /api/sync/station` | `{"device_id", "name", "replace"}` : déclare le PC. Même ID : même poste ; autre ID : `409 station_exists` sans `replace` |
-| `DELETE /api/sync/station` | retire le PC |
+| Route | Niveau | Effet |
+|---|---|---|
+| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossier atelier, dernier transfert |
+| `POST /api/sync/station/pair` | poste | `{"device_id", "name", "replace", "password"}` : appairage ; rend aussi `token` (nouveau jeton, une fois) |
+| `POST /api/sync/station/process` | poste | « traiter maintenant » : `202`, suivi dans `transfer` de `GET` |
+| `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |
+| `DELETE /api/sync/station` | propriétaire | retire le PC et révoque son jeton |
 
-Erreurs de la déclaration : `409 sync_unavailable` (la console n'a pas encore joint Syncthing), `409 sync_disabled`,
-`409 device_taken`, `422 invalid_device_id`. L'adresse du serveur est toujours `dynamic`.
+« Poste » : le jeton (`Authorization: Bearer galwin.<id>.<secret>`) ou la session du propriétaire. Avec le jeton,
+l'appairage ne vaut que pour le même PC et ne rend pas de nouveau jeton ; avec la session, le même PC reçoit un nouveau
+jeton (l'ancien est révoqué). Erreurs : `409 sync_unavailable` (la console n'a pas encore joint Syncthing),
+`409 sync_disabled` (synchro à activer dans Paramètres), `409 station_exists` (autre PC déclaré, sans `replace`),
+`403 invalid_password`, `403 password_required` (autre PC demandé avec le jeton), `409 device_taken`,
+`422 invalid_device_id`, `401 invalid_station_token`.
 
 ## Réseau
 
@@ -159,6 +179,7 @@ Documentation officielle, `/rest/config/*` depuis Syncthing 1.12, vérifié dans
 | Pas d'UPnP | `PATCH /rest/config/options` `{"natEnabled": false}` |
 | Appareils | `GET` / `POST /rest/config/devices`, `DELETE /rest/config/devices/{id}` |
 | Dossiers | `GET` / `POST /rest/config/folders`, `DELETE /rest/config/folders/{id}` |
+| Motifs ignorés (côté PC) | `POST /rest/db/ignores?folder=<id>` ; côté serveur, la console écrit `.stignore` |
 
 Deux comportements de Syncthing guident l'ordre des appels : un appareil non déclaré est retiré d'un dossier **sans
 erreur** (d'où l'appareil d'abord, puis une relecture du dossier) ; un `POST` de dossier part des valeurs par défaut et

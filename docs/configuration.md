@@ -15,6 +15,7 @@ la racine des données à `/data`.
 |---|---|---|---|
 | `GALADRIEL_DATA` | `./data` | `/data` | Racine des données : base commune, lieux GeoNames et instances, voir [Répertoires](#répertoires) |
 | `GALADRIEL_LIBRARY_<ID>` | non défini | idem | Dossier de la bibliothèque de l'instance `<ID>` (identifiant en majuscules) à la place de `instances/<id>/library` ; les autres dossiers de l'instance restent sous `GALADRIEL_DATA`. Utilisé par [GalWin](galwin.md) (homelab#506) |
+| `GALADRIEL_ATELIER_<ID>` | non défini | idem | Dossier de l'atelier de l'instance `<ID>` à la place de `inbox/<id>/.atelier`. Utilisé par [GalWin](galwin.md) pour le dossier atelier que Syncthing partage avec le serveur (homelab#507) |
 | `GALADRIEL_MAX_SCANS` | `1` | idem | Scans de bibliothèque menés en même temps, toutes instances confondues ; les autres attendent leur tour |
 | `GALADRIEL_SESSION_IDLE_HOURS` / `GALADRIEL_SESSION_DAYS` | `12` / `7` | idem | Fin d'une session sans utilisation / fin absolue, voir [Comptes](comptes.md#sessions) |
 | `GALADRIEL_COOKIE_SECURE` | vide | vide | `true` / `false` forcent l'attribut `Secure` du cookie de session ; vide = selon la requête |
@@ -91,12 +92,18 @@ GALADRIEL_DATA/
   console/core.db              base commune : registre des instances, comptes, sessions, e-mails, gestionnaires et journal de la console
   shared/geonames/             lieux GeoNames : fichiers téléchargés et geonames.db, communs à toutes les instances
   inbox/<id>/                  boîte d'arrivée de chaque instance (scans bruts : DNG, JPG…), le seul dossier que voit Syncthing
+    .atelier/                  atelier d'import : lots en cours, JSON à côté de chaque photo, plan.json (homelab#507)
   instances/<id>/
     library/                   bibliothèque de photos, destination des JPEG exportés, indexée par la base
-    atelier/                   atelier d'import : lots en cours, JSON à côté de chaque photo, plan.json
-    archive/                   originaux, RAW et JSON des photos exportées ou écartées, jamais modifiés
+    archive/<lot>/<exécution>/ originaux, RAW et JSON des photos exportées ou écartées, jamais modifiés
     state/                     galadriel.db (index de l'instance), miniatures (thumbs/), aperçus, places.json, backups/
 ```
+
+L'atelier est dans la boîte d'arrivée (homelab#507) pour que Syncthing puisse le partager avec le PC GalWin sans voir de
+bibliothèque ; caché, il n'est jamais pris pour un lot à analyser. Au premier démarrage, l'ancien `instances/<id>/atelier/`
+y est renommé d'un bloc ; s'il ne peut pas l'être (autre disque, ou les deux ont un contenu), il reste utilisé, avec une
+erreur au journal, et la sauvegarde l'emporte toujours. Chaque exécution du plan archive dans son propre sous-dossier,
+`archive/<lot>/<AAAA-MM-JJ HHhMMmSS>/`.
 
 Les trois bases sont en SQLite, voir [Base de données](base-de-donnees.md).
 

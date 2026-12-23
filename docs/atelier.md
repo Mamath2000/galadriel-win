@@ -21,7 +21,7 @@ groupes. La base reste un index reconstructible de la bibliothèque.
 ## Arborescence
 
 ```
-instances/<id>/atelier/
+inbox/<id>/.atelier/            # dans la boîte d'arrivée, cachée : Syncthing la partage avec le PC GalWin (homelab#507)
   plan.json                     # les groupes, leurs options et l'ordre de leurs photos
   2026-11 - Pixel/              # un lot : photos de novembre 2026 du dossier « Pixel » de la boîte d'arrivée
     20261128_140512.jpg
@@ -30,7 +30,12 @@ instances/<id>/atelier/
 ```
 
 Une photo est identifiée par sa clé `<lot>/<nom de base>` (`2026-11 - Pixel/20261128_140512`). Les fichiers et
-dossiers cachés (`.stfolder`, fichiers temporaires) sont ignorés.
+dossiers cachés (`.stfolder`, `.stversions`, fichiers temporaires) sont ignorés.
+
+Les noms qui entrent dans l'atelier sont **portables sous Windows** (homelab#507) : un nom refusé (`:`, `?`, `*`, `"`,
+`<`, `>`, `|`, espace ou point final, nom réservé comme `CON` ou `COM1`) est remplacé (`12:30.jpg` → `12_30.jpg`,
+`CON.jpg` → `_CON.jpg`), et un nom qui ne diffère d'un autre que par la casse est un conflit : toute la photo prend
+`(2)`. Avec un PC GalWin, le serveur ne fait plus l'analyse lui-même : voir [GalWin](galwin.md#atelier-partagé).
 
 ## Analyse de la boîte d'arrivée
 
@@ -135,7 +140,7 @@ photo n'est encore validée, sinon Retoucher, au choix du groupe. Un lot entièr
 reprend plus tard.
 
 **Archiver** un lot sans intérêt : tant qu'aucune de ses photos n'est validée, le bouton **Archiver** envoie tout le lot
-(originaux, RAW et JSON) dans `archive/<lot>/`, sans l'exporter, après confirmation. Les photos quittent leurs groupes
+(originaux, RAW et JSON) dans `archive/<lot>/<exécution>/`, sans l'exporter, après confirmation. Les photos quittent leurs groupes
 et le lot disparaît de l'atelier. L'interface ne permet pas d'annuler : les fichiers se récupèrent à la main dans
 l'archive.
 
@@ -314,7 +319,7 @@ l'archive avec l'export ; s'il ne reste qu'elles, le bouton les archive.
 
 L'exécution produit les JPEG dans `library/<YYYY>/<YYYY-MM-DD - Label>/`, garde ou
 efface l'EXIF d'origine selon l'option de chaque photo, écrit puis relit les métadonnées saisies, met à jour l'index et les miniatures sans rescan, et déplace les originaux
-(RAW compris) et JSON vers `archive/<lot>/`. Le suivi montre les fichiers réussis, les échecs et les
+(RAW compris) et JSON vers `archive/<lot>/<AAAA-MM-JJ HHhMMmSS>/`, un dossier par exécution. Le suivi montre les fichiers réussis, les échecs et les
 avertissements. Une photo en échec reste dans l'atelier avec son original. Les exports ne remplacent jamais un
 fichier existant ; la numérotation continue après le plus grand rang du dossier. Une date héritée est inscrite dans le
 groupe au début de son export : les photos qui restent dans l'atelier garderont le même dossier.
@@ -530,7 +535,7 @@ Un groupe devient un dossier de la bibliothèque, calculé à partir de sa date 
 
 ## Répertoires
 
-`instances/<id>/atelier/` (atelier) et `instances/<id>/archive/` (originaux, RAW et JSON après export, jamais
+`inbox/<id>/.atelier/` (atelier) et `instances/<id>/archive/` (originaux, RAW et JSON après export, jamais
 modifiés) : voir [Configuration](configuration.md#répertoires).
 
 ## Lieux GeoNames

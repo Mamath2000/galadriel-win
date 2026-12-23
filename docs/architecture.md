@@ -67,11 +67,11 @@ GALADRIEL_DATA/
     geonames/                  lieux GeoNames : données de référence communes, en lecture seule
   inbox/                       boîtes d'arrivée de toutes les instances : le seul dossier que voit Syncthing
     <id>/                      boîte d'arrivée d'une instance ; un sous-dossier = un lot
+      .atelier/                lots en cours, JSON par photo, plan.json ; partagé avec le PC GalWin (homelab#507)
   instances/                   les instances, et seulement elles
     <id>/
       library/                 bibliothèque (référence de la consultation)
-      atelier/                 lots en cours, JSON par photo, plan.json
-      archive/                 originaux, RAW et JSON après export
+      archive/                 originaux, RAW et JSON après export, un sous-dossier par exécution
       state/                   galadriel.db (index de l'instance), miniatures, aperçus, lieux récents
 ```
 
