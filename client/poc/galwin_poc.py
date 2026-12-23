@@ -89,7 +89,7 @@ def link_library(data: Path, target: Path) -> None:
         raise SystemExit(f"{lib} contient déjà des fichiers : déplacez-les vers {target} puis relancez.")
     lib.parent.mkdir(parents=True, exist_ok=True)
     if IS_WIN:
-        # A junction only reaches local volumes; a mapped network drive (W:) needs a symbolic link, which Windows
+        # A junction only reaches local volumes; a network share needs a symbolic link, which Windows
         # allows without admin rights once Developer Mode is on (Settings > System > For developers).
         r = subprocess.run(["cmd", "/c", "mklink", "/J", str(lib), str(target)], capture_output=True, text=True)
         if r.returncode:

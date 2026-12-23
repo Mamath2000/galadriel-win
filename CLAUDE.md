@@ -16,6 +16,28 @@ label `GALW`. Cadrage de GalWin : [docs/galwin.md](docs/galwin.md).
   fichiers texte avec `encoding="utf-8"` ; noms de fichiers donnés à exiftool en UTF-8 ; noms de groupe validés par
   `service.safe_group` (noms réservés Windows refusés). `client/poc/selftest.py` doit rester sans échec sous Windows.
 
+## Environnements de développement
+
+Un seul dépôt (GitHub, `main`), **deux clones**, un par machine ; ils ne se synchronisent que par `git pull` / `git push`,
+jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` / `$env:OS`) et rester dans sa zone.
+
+| | dev-hub (Debian) | Poste Windows (`W:\galadriel-win`, NVMe local) |
+|---|---|---|
+| Zone | `server/`, `frontend/`, `docs/`, Docker, releases | `client/` (GalWin), tests de portabilité Windows |
+| Vérifier | `make check` (lint + tests + build), exiftool installé | `client\poc\selftest.ps1` ; ruff, pytest, `npx tsc --noEmit` et `npm run build` lancés directement (pas de `make`) |
+| Interdit | Rien de Windows à valider ici | `make docker-*`, `make publish` (Docker et ssh Unraid sont sur dev-hub) |
+
+- `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander (pas de merge ni de rebase décidé seul).
+- Un changement hors de sa zone passe par une **branche** (`feat/...`), à récupérer sur l'autre machine avant d'y toucher.
+- Avant de livrer un changement dans `server/` ou `frontend/` : `make check` sur dev-hub, **puis** `selftest.ps1` sur Windows
+  (il détecte les régressions de portabilité). Ne pas déclarer terminé sans les deux.
+- Les sessions cloud (sans exiftool ni Windows) ne remplacent ni l'un ni l'autre : 3 échecs et 39 erreurs d'exiftool y sont
+  attendus, à signaler comme non vérifié, pas à corriger.
+- Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin`,
+  `tools/`, `.venv/`). Le front construit (`frontend/dist`) n'est pas versionné : le construire avant `client\poc\run.ps1`.
+- `W:\Nos Photos` est la bibliothèque réelle de l'utilisateur : ne jamais y écrire depuis un test ou un script ; les tests
+  utilisent un dossier temporaire.
+
 ## Principes
 
 - **Non destructif** : les originaux ne sont jamais modifiés ni écrasés. L'ouverture d'un lot les **déplace** de la boîte
