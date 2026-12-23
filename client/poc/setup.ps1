@@ -13,6 +13,6 @@ Write-Host "Python $py"
 & py $py -m venv "$root\.venv"
 $venv = "$root\.venv\Scripts\python.exe"
 & $venv -m pip install --upgrade pip
-& $venv -m pip install "$root\server" pywebview
+& $venv -m pip install -e "$root\server" pywebview
 & $venv "$here\fetch_tools.py"
 Write-Host "`nTerminé. Test de compatibilité : poc\selftest.ps1   Lancement : poc\run.ps1"
