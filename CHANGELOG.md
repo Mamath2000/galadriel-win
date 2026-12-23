@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, mode local (client)** : `client/galwin/launcher.py` lance le moteur local et la fenêtre, crée le compte du propriétaire, garde son mot de passe chiffré (DPAPI) et se connecte tout seul, y compris après expiration de la session. Réglages dans `%LOCALAPPDATA%\GalWin\config.json`. (homelab#506)
+- **Bibliothèque redirigeable par instance (serveur)** : `GALADRIEL_LIBRARY_<ID>` remplace `instances/<id>/library` pour cette seule instance (`InstancePaths`). (homelab#506)
+
 ### Modifié
 
 - Dépôt unique serveur + client Windows : `backend/` devient `server/`, `galwin/` devient `client/` (homelab#505).

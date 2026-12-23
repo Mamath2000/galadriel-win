@@ -77,7 +77,7 @@ class InstancePaths:
         de `instances/` (même racine de données, même système de fichiers : l'ouverture d'un lot reste un lien dur)."""
         base = instances / instance_id
         return cls(
-            library=base / "library",
+            library=library_override(instance_id) or base / "library",
             inbox=inbox_root(instances) / instance_id,
             atelier=base / "atelier",
             archive=base / "archive",
@@ -106,6 +106,15 @@ class InstancePaths:
             moved += 1
         old.rmdir()
         return moved
+
+
+def library_override(instance_id: str) -> Path | None:
+    """Dossier de bibliothèque imposé à UNE instance par `GALADRIEL_LIBRARY_<ID>` (identifiant en majuscules, `-`
+    devient `_`), à la place de `instances/<id>/library` (homelab#506 : réplique locale de GalWin, sans jonction).
+    Par instance et jamais global : deux instances d'un même processus ne doivent pas partager une bibliothèque."""
+    name = "GALADRIEL_LIBRARY_" + instance_id.upper().replace("-", "_")
+    value = os.environ.get(name, "").strip()
+    return Path(value).resolve() if value else None
 
 
 def inbox_root(instances: Path) -> Path:

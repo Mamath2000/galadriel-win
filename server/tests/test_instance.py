@@ -6,7 +6,7 @@ import threading
 
 from PIL import Image
 
-from app.instance import Instance
+from app.instance import Instance, InstancePaths
 from app.library.ops import Request
 from app.library.writer import write_lock
 from app.main import create_app
@@ -90,3 +90,20 @@ def test_the_old_inbox_is_taken_over_without_overwriting(paths, settings):
     assert (paths.inbox / "b.jpg").read_bytes() == b"nouveau"
     assert (paths.inbox / "b (2).jpg").read_bytes() == b"ancien"
     assert paths.migrate_inbox() == 0  # rejouable
+
+
+def test_the_library_of_one_instance_can_be_redirected(settings, tmp_path, monkeypatch):
+    """GALADRIEL_LIBRARY_<ID> (homelab#506) ne vaut que pour l'instance nommée : les autres gardent leur dossier."""
+    elsewhere = tmp_path / "Nos Photos"
+    monkeypatch.setenv("GALADRIEL_LIBRARY_MA_FAMILLE", str(elsewhere))
+    mine = InstancePaths.under(settings.instances, "ma-famille")
+    other = InstancePaths.under(settings.instances, "voisins")
+    assert mine.library == elsewhere.resolve()
+    assert other.library == settings.instances / "voisins" / "library"
+    assert mine.atelier == settings.instances / "ma-famille" / "atelier"  # le reste de l'arborescence ne bouge pas
+    mine.create()
+    assert elsewhere.is_dir()
+    monkeypatch.setenv("GALADRIEL_LIBRARY_MA_FAMILLE", "  ")
+    assert (
+        InstancePaths.under(settings.instances, "ma-famille").library == settings.instances / "ma-famille" / "library"
+    )

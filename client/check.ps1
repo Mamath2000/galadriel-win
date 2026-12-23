@@ -29,4 +29,5 @@ try {
 } finally { Pop-Location }
 
 Step "selftest GalWin" { & "$root\client\poc\selftest.ps1" }
+Step "smoke GalWin (G2)" { & $py "$root\client\galwin\smoke.py" }
 Write-Host "`nTout est passé." -ForegroundColor Green
