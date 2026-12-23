@@ -6,7 +6,7 @@ choix des dossiers et sens de synchro sont l'affaire de l'appelant.
 
     with Syncthing(home) as st:
         st.add_device(server_id, "serveur")
-        st.add_folder("galwin-inbox", "Arrivée", path, "receiveonly", [server_id])
+        st.add_folder("galadriel.<instance>.atelier", "Galadriel · atelier", path, "sendreceive", [server_id])
         st.set_paused("galwin-library", True)
 """
 
@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from common import POPEN_GROUP, env_with_tools, find_syncthing, free_port, stop
+from common import POPEN_GROUP, env_with_tools, find_syncthing, free_port, rotate, stop
 
 FOLDER_TYPES = ("sendreceive", "sendonly", "receiveonly")
 
@@ -72,6 +72,7 @@ class Syncthing:
                 "STNODEFAULTFOLDER": "1",  # pas de dossier « Default Folder » dans le profil de l'utilisateur
             }
         )
+        rotate(self.home / "syncthing.log")
         log = (self.home / "syncthing.log").open("ab")
         self.proc = subprocess.Popen(
             [self.binary, "serve", "--home", str(self.home), "--no-browser", "--gui-address", f"127.0.0.1:{self.port}"],
@@ -187,6 +188,13 @@ class Syncthing:
         if trash_days:
             cfg["versioning"] = {"type": "trashcan", "params": {"cleanoutDays": str(trash_days)}}
         self.call("PUT", "/rest/config/folders/" + urllib.parse.quote(folder_id), cfg)
+
+    def set_ignores(self, folder_id: str, patterns: list[str]) -> None:
+        """Remplace les motifs ignorés du dossier (`.stignore`, jamais synchronisé : à poser de chaque côté)."""
+        self.call("POST", "/rest/db/ignores?folder=" + urllib.parse.quote(folder_id), {"ignore": patterns})
+
+    def ignores(self, folder_id: str) -> list[str]:
+        return self.call("GET", "/rest/db/ignores?folder=" + urllib.parse.quote(folder_id)).get("ignore") or []  # type: ignore[union-attr]
 
     def remove_folder(self, folder_id: str) -> None:
         """Retire le dossier de Syncthing ; les fichiers du disque ne sont pas touchés."""

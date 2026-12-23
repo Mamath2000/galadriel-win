@@ -9,6 +9,10 @@
   remplacé par un secret aléatoire, gardé chiffré (DPAPI) ; la fenêtre se connecte seule, y compris quand la session
   a expiré. Le serveur n'a aucun mode « sans mot de passe » : c'est le lanceur qui se connecte.
 - Fermer la fenêtre, Ctrl-C ou SIGTERM arrête le moteur proprement.
+- G3 (homelab#507) : une fois le PC appairé (`station.py pair`), le lanceur démarre Syncthing, qui partage l'atelier
+  avec le serveur (`GALADRIEL_ATELIER_GALWIN` si `atelier` est réglé), relit l'appairage avec le jeton du poste, demande
+  au serveur de transférer la boîte d'arrivée (`process_on_start`) et envoie l'archive selon `archive_mode`. Jeton
+  illisible ou révoqué, serveur injoignable : GalWin démarre quand même, l'archive et le transfert attendent.
 """
 
 from __future__ import annotations
@@ -29,9 +33,21 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import station as station_mod
 from archive_sync import build as build_archive_sync
 from archive_sync import describe
-from common import POPEN_GROUP, SERVER, env_with_tools, find_exiftool, free_port, static_dir, stop, utf8_console
+from common import (
+    POPEN_GROUP,
+    SERVER,
+    env_with_tools,
+    find_exiftool,
+    find_syncthing,
+    free_port,
+    rotate,
+    static_dir,
+    stop,
+    utf8_console,
+)
 from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
@@ -86,6 +102,31 @@ class Api:
         with self.opener.open(req, timeout=15) as r:
             return json.loads(r.read() or b"{}")
 
+    def get(self, path: str) -> dict:
+        with self.opener.open(self.base + path, timeout=15) as r:
+            return json.loads(r.read() or b"{}")
+
+
+class LocalEngine:
+    """Le moteur local vu du lanceur : une exécution du plan est-elle en cours ? (l'archive attend qu'elle finisse)"""
+
+    def __init__(self, base: str, owner: str, password: str) -> None:
+        self.api, self.owner, self.password = Api(base), owner, password
+        self.logged = False
+
+    def running(self) -> bool:
+        for _ in range(2):
+            if not self.logged:
+                self.api.post("/api/auth/login", {"username": self.owner, "password": self.password})
+                self.logged = True
+            try:
+                return bool(self.api.get("/api/atelier/execute").get("running"))
+            except urllib.error.HTTPError as e:
+                if e.code != 401:
+                    raise
+                self.logged = False  # session expirée : reconnexion
+        raise RuntimeError("connexion au moteur local refusée")
+
 
 def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str | None) -> str:
     """Le mot de passe définitif du propriétaire : relu, ou fabriqué en remplaçant le mot de passe temporaire."""
@@ -137,15 +178,66 @@ def wait_ready(server: subprocess.Popen, url: str, log: Path) -> None:
 
 
 def archive_loop(sync, stop_event: threading.Event, every: float = 60) -> None:
-    """Passes d'envoi de l'archive (homelab#507) tant que le lanceur tourne ; une erreur ne tue jamais la boucle."""
+    """Passes d'envoi de l'archive (homelab#507) tant que le lanceur tourne ; une erreur ne tue jamais la boucle. Un
+    même avertissement n'est affiché qu'une fois de suite."""
+    said: tuple = ()
     while not stop_event.is_set():
         try:
             rep = sync.sync_once()
-            if rep.uploaded or rep.removed or rep.warnings:
+            if rep.uploaded or rep.removed or (rep.warnings and tuple(rep.warnings) != said):
                 print("archive :", describe(rep), *rep.warnings, sep="\n  ", flush=True)
+            said = tuple(rep.warnings)
         except Exception as e:  # noqa: BLE001
             print(f"archive : passe interrompue ({e})", flush=True)
         stop_event.wait(every)
+
+
+def start_station(home: Path, cfg: Config):
+    """Syncthing du PC, s'il est appairé (`station.json`) : serveur et dossier atelier remis d'équerre. Rend le
+    Syncthing lancé, ou None (pas appairé, binaire absent, échec : GalWin démarre quand même)."""
+    pairing = station_mod.Pairing.load(home)
+    if pairing is None:
+        print("Synchro : PC non appairé (python client/galwin/station.py pair)")
+        return None
+    if not find_syncthing():
+        print("Synchro : Syncthing introuvable (python client/poc/fetch_tools.py), l'atelier n'est pas partagé")
+        return None
+    from syncthing import Syncthing, SyncthingError
+
+    st = Syncthing(home)
+    try:
+        st.start()
+        station_mod.configure(st, home, cfg, pairing)
+    except (SyncthingError, OSError) as e:
+        print(f"Synchro : Syncthing n'a pas démarré ({e})")
+        st.stop()
+        return None
+    print(f"Synchro : atelier partagé avec le serveur ({station_mod.atelier_path(home, cfg)})")
+    return st
+
+
+def station_start(home: Path, cfg: Config, st) -> None:
+    """En tâche de fond, au lancement : appairage relu avec le jeton (ID du serveur, dossier), puis « traiter
+    maintenant ». Rien de bloquant : un serveur injoignable ou un jeton révoqué est seulement signalé."""
+    if not cfg.remote_url:
+        return
+    if station_mod.load_token(home) is None:
+        print("Serveur : jeton du poste absent ou illisible, archive et transfert en attente (station.py pair)")
+        return
+    try:
+        if st is not None:
+            pairing = station_mod.refresh(home, cfg, st.my_id())
+            if pairing is not None:
+                station_mod.configure(st, home, cfg, pairing)
+        if cfg.process_on_start and (api := station_mod.station_api(home, cfg)) is not None:
+            api.process()
+            print("Serveur : transfert de la boîte d'arrivée vers l'atelier demandé", flush=True)
+    except station_mod.Revoked as e:
+        print(f"Serveur : {e}", flush=True)
+    except (station_mod.Unreachable, station_mod.Refused) as e:
+        print(f"Serveur : {e}", flush=True)
+    except Exception as e:  # noqa: BLE001 - jamais d'arrêt de GalWin pour la synchro
+        print(f"Serveur : erreur ({type(e).__name__}: {e})", flush=True)
 
 
 def open_window(url: str, home: Path, script: str) -> None:
@@ -206,17 +298,22 @@ def main() -> int:
     extra = {"GALADRIEL_DATA": str(data), "GALADRIEL_STATIC": str(web), "GALADRIEL_COOKIE_SECURE": "false"}
     if library:
         extra["GALADRIEL_LIBRARY_" + INSTANCE.upper()] = str(library)
+    if cfg.atelier_path():  # le dossier que Syncthing partage avec le serveur (homelab#507)
+        extra["GALADRIEL_ATELIER_" + INSTANCE.upper()] = str(cfg.atelier_path())
     env = env_with_tools(extra)
     print(f"GalWin : {home}\nBibliothèque : {library or data / 'instances' / INSTANCE / 'library'}")
     print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
+    if (home / "remote.secret").is_file():
+        print(f"remote.secret n'est plus utilisé (jeton de poste depuis homelab#507) : à supprimer ({home})")
     temporary = ensure_instance(env, cfg.owner)
-    sync = build_archive_sync(home, cfg, data / "instances" / INSTANCE / "archive")
-    print(f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if sync else " (PC seul)"))
+    print(f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if cfg.archive_mode != "local" else " (PC seul)"))
     done = threading.Event()
 
     port = cfg.port or free_port(18765)
     log = home / "galwin.log"
+    rotate(log)
     url = f"http://127.0.0.1:{port}/"
+    st = start_station(home, cfg)
     with log.open("ab") as logf:
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
@@ -232,6 +329,9 @@ def main() -> int:
             password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary)
             script = login_script(cfg.owner, password)
             print(f"GalWin : {url}", flush=True)
+            threading.Thread(target=station_start, args=(home, cfg, st), daemon=True).start()
+            engine = LocalEngine(url.rstrip("/"), cfg.owner, password)
+            sync = build_archive_sync(home, cfg, data / "instances" / INSTANCE / "archive", busy=engine.running)
             if sync:
                 threading.Thread(target=archive_loop, args=(sync, done), daemon=True).start()
             try:
@@ -243,9 +343,7 @@ def main() -> int:
                         raise ImportError
                     open_window(url, home, script)
             except ImportError:
-                print(
-                    "Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter."
-                )
+                print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
                 webbrowser.open(url)
                 while server.poll() is None:
                     time.sleep(1)
@@ -254,6 +352,8 @@ def main() -> int:
         finally:
             done.set()
             stop(server)
+            if st is not None:
+                st.stop()
     return 0
 
 

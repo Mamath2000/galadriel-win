@@ -4,10 +4,12 @@
 
 A joue le PC, B le serveur. Contrôle : démarrage et arrêt propres, appairage par ID, dossier envoyé de A vers B,
 mise en pause (rien ne part), reprise, et surtout qu'une suppression sur B (réception seule) ne revient pas
-effacer le fichier de A."""
+effacer le fichier de A. Puis `chain` (téléphone, arrivée, atelier, PC) et `atelier` (envoi-réception, versionnage,
+motifs ignorés, PC réinstallé)."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import socket
 import sys
@@ -16,6 +18,7 @@ import time
 from pathlib import Path
 
 from common import find_syncthing, utf8_console
+from station import ATELIER_IGNORES
 from syncthing import Syncthing
 
 
@@ -35,7 +38,8 @@ def wait(what: str, cond, timeout: float = 90) -> None:
 
 
 def chain(tmp: Path) -> None:
-    """Téléphone (envoi seul) -> serveur (réception seule) -> PC (réception seule), le PC pouvant être éteint."""
+    """Téléphone (envoi seul) -> arrivée du serveur (réception seule) ; le serveur déplace dans l'atelier
+    (envoi-réception avec le PC, qui peut être éteint). Le téléphone garde ses photos ; rien ne revient."""
     pp, ps, pc = free_tcp(), free_tcp(), free_tcp()
     phone, srv, pcs = Syncthing(tmp / "p"), Syncthing(tmp / "s"), Syncthing(tmp / "c")
     try:
@@ -46,44 +50,37 @@ def chain(tmp: Path) -> None:
         srv.add_device(idp, "tel", [f"tcp://127.0.0.1:{pp}"])
         srv.add_device(idc, "pc", [f"tcp://127.0.0.1:{pc}"])
         pcs.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
-        dp, ds, dc = tmp / "tel", tmp / "srv-inbox", tmp / "pc-inbox"
-        for d in (dp, ds, dc):
+        dp, ds, da, dc = tmp / "tel", tmp / "srv-inbox", tmp / "c-srv-atelier", tmp / "c-pc-atelier"
+        for d in (dp, ds, da, dc):
             d.mkdir(parents=True)
-        phone.add_folder("c-inbox", "Arrivée", dp, "sendonly", [ids])
-        srv.add_folder("c-inbox", "Arrivée", ds, "receiveonly", [idp, idc])
-        pcs.add_folder("c-inbox", "Arrivée", dc, "receiveonly", [ids])
+        phone.add_folder("c-tel", "Scans", dp, "sendonly", [ids])
+        srv.add_folder("c-tel", "Scans", ds, "receiveonly", [idp])  # le PC n'en fait pas partie
+        srv.add_folder("c-atelier", "Atelier", da, "sendreceive", [idc], trash_days=30)
+        pcs.add_folder("c-atelier", "Atelier", dc, "sendreceive", [ids])
 
         pcs.stop()  # PC éteint
         (dp / "a.jpg").write_bytes(b"a" * 3000)
         wait("tel -> serveur, PC éteint", lambda: (ds / "a.jpg").is_file())
         print("OK chaîne : le téléphone se synchronise avec le serveur PC éteint")
+
+        (da / "lot").mkdir()
+        os.link(ds / "a.jpg", da / "lot" / "a.jpg")  # le transfert du serveur : lien dur puis suppression
+        (ds / "a.jpg").unlink()
+        srv.rescan("c-tel")
+        srv.rescan("c-atelier")
         pcs.start()
-        wait("serveur -> PC", lambda: (dc / "a.jpg").is_file(), 120)
-        print("OK chaîne : le PC rallumé récupère ce que le serveur stocke (dossier serveur en réception seule)")
+        wait("serveur -> PC (atelier)", lambda: (dc / "lot" / "a.jpg").is_file(), 120)
+        print("OK chaîne : le PC rallumé reçoit l'atelier où le serveur a déplacé la photo")
 
-        (dc / "a.jpg").unlink()  # le PC « déplace vers l'atelier »
-        pcs.rescan("c-inbox")
-        time.sleep(10)
-        assert not (dc / "a.jpg").exists(), "le fichier déplacé ne doit pas être retéléchargé"
-        assert (ds / "a.jpg").is_file() and (dp / "a.jpg").is_file()
-        print("OK chaîne : fichier déplacé par le PC, non retéléchargé ; serveur et téléphone intacts")
-
-        pcs.stop()
-        pcs.start()
-        time.sleep(10)
-        assert not (dc / "a.jpg").exists(), "après redémarrage du PC, toujours pas retéléchargé"
-        print("OK chaîne : redémarrage du PC sans retéléchargement")
-
-        (ds / "a.jpg").unlink()  # purge de l'arrivée du serveur, une fois l'original archivé
-        srv.rescan("c-inbox")
-        time.sleep(10)
-        assert (dp / "a.jpg").is_file(), "la purge du serveur ne doit pas effacer le téléphone"
-        assert not (ds / "a.jpg").exists(), "le serveur ne doit pas le recevoir de nouveau"
-        print("OK chaîne : purge côté serveur, le téléphone garde sa photo, rien ne revient")
+        time.sleep(8)
+        assert (dp / "a.jpg").is_file(), "le déplacement côté serveur ne doit pas effacer le téléphone"
+        assert not (ds / "a.jpg").exists(), "la photo déplacée ne doit pas revenir dans l'arrivée"
+        print("OK chaîne : le téléphone garde sa photo, rien ne revient dans l'arrivée")
 
         (dp / "b.jpg").write_bytes(b"b" * 3000)
-        wait("photo suivante", lambda: (dc / "b.jpg").is_file(), 120)
-        print("OK chaîne : les photos suivantes passent toujours jusqu'au PC")
+        wait("photo suivante", lambda: (ds / "b.jpg").is_file(), 120)
+        assert not (dc / "b.jpg").exists() and not list(dc.rglob("b.jpg")), "l'arrivée n'est pas partagée avec le PC"
+        print("OK chaîne : les photos suivantes arrivent au serveur, pas au PC tant qu'elles n'ont pas été transférées")
     finally:
         for st in (phone, srv, pcs):
             st.stop()
@@ -105,13 +102,19 @@ def atelier(tmp: Path) -> None:
         dc.mkdir()
         srv.add_folder("a-atelier", "Atelier", da, "sendreceive", [idc], trash_days=30)
         pcs.add_folder("a-atelier", "Atelier", dc, "sendreceive", [ids])
+        for st in (srv, pcs):
+            st.set_ignores("a-atelier", ATELIER_IGNORES)
+        assert pcs.ignores("a-atelier") == ATELIER_IGNORES
 
         (da / "lot" / "x.jpg").write_bytes(b"x" * 3000)  # le serveur dépose un lot
         wait("serveur -> PC (lot)", lambda: (dc / "lot" / "x.jpg").is_file())
         (dc / "plan.json").write_text('{"groups": 1}', encoding="utf-8")  # le PC travaille
         (dc / "lot" / "x.json").write_text("{}", encoding="utf-8")
+        (dc / ".plan.json.ab12cd.tmp").write_text("{}", encoding="utf-8")  # écriture atomique en cours du moteur
         wait("PC -> serveur (plan, json)", lambda: (da / "plan.json").is_file() and (da / "lot" / "x.json").is_file())
-        print("OK atelier : le serveur dépose un lot, le PC y écrit son plan, tout est répliqué des deux côtés")
+        time.sleep(3)
+        assert not (da / ".plan.json.ab12cd.tmp").exists(), "les temporaires du moteur ne partent pas"
+        print("OK atelier : le serveur dépose un lot, le PC y écrit son plan, tout est répliqué ; temporaires ignorés")
 
         (dc / "lot" / "x.jpg").unlink()  # l'export déplace l'original vers l'archive
         wait("suppression propagée", lambda: not (da / "lot" / "x.jpg").exists())

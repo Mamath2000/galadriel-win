@@ -1,0 +1,303 @@
+"""Essai de bout en bout de G3 (homelab#507) : le vrai serveur, sa console et deux vrais Syncthing, dans des dossiers
+temporaires (jamais la vraie bibliothèque), sans réseau.
+
+    python client/galwin/station_e2e.py
+
+Déroulé : instance créée par la console, serveur lancé sur un port libre ; la console pilote le Syncthing « serveur ».
+Le PC s'appaire (mot de passe donné une fois, jamais écrit), puis GalWin est lancé sans fenêtre : il démarre son
+Syncthing, demande le transfert de la boîte d'arrivée (« traiter maintenant »). Les scans déposés dans l'arrivée du
+serveur arrivent dans l'atelier du PC (noms accentués) ; le plan écrit par le PC remonte au serveur ; l'export du PC
+déplace les originaux dans son archive : la suppression se propage à l'atelier du serveur (gardée dans `.stversions`)
+et l'archive part au serveur avec le jeton du poste. Enfin, PC réinstallé (nouvel identifiant) : refusé sans
+remplacement explicite, accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est révoqué.
+
+Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé sous Windows) : ils sont vérifiés par
+`server/tests/test_transfer.py` sous Linux (`make check`).
+"""
+
+from __future__ import annotations
+
+import http.cookiejar
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import station
+from common import POPEN_GROUP, SERVER, env_with_tools, find_syncthing, free_port, stop, utf8_console
+from config import Config
+from credentials import load as load_secret
+from syncthing import Syncthing
+
+HERE = Path(__file__).resolve().parent
+PASSWORD = "mot de passe d'essai, jamais écrit"
+INSTANCE = "famille"
+
+
+def free_tcp() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait(what: str, cond, timeout: float = 120) -> None:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if cond():
+                return
+        except OSError:
+            pass
+        time.sleep(0.5)
+    raise SystemExit(f"Délai dépassé : {what}")
+
+
+class Client:
+    """Un navigateur minimal : JSON et cookie de session."""
+
+    def __init__(self, base: str) -> None:
+        self.base = base.rstrip("/")
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(self, method: str, path: str, body: object | None = None) -> tuple[int, dict]:
+        return station.call(self.opener, station.json_request(self.base + path, body, method), timeout=60)
+
+    def ok(self, method: str, path: str, body: object | None = None) -> dict:
+        status, out = self.call(method, path, body)
+        assert status < 300, (method, path, status, out)
+        return out
+
+
+def jpeg(path: Path, shade: int) -> None:
+    from PIL import Image  # celui du venv du moteur
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (640, 480), (shade, 120, 60)).save(path, "JPEG")
+
+
+def start_launcher(home: Path) -> tuple[subprocess.Popen, str, list[str]]:
+    p = subprocess.Popen(
+        [sys.executable, str(HERE / "launcher.py"), "--home", str(home), "--headless"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+        creationflags=POPEN_GROUP,
+    )
+    lines: list[str] = []
+    for line in p.stdout:  # type: ignore[union-attr]
+        lines.append(line)
+        if found := re.search(r"GalWin : (http://\S+)", line):
+            return p, found.group(1), lines
+    raise SystemExit("le lanceur s'est arrêté :\n" + "".join(lines)[-2000:])
+
+
+def no_password_on_disk(root: Path) -> None:
+    needle = PASSWORD.encode("utf-8")
+    for p in root.rglob("*"):
+        if p.is_file() and p.stat().st_size < 50_000_000:
+            assert needle not in p.read_bytes(), f"mot de passe en clair dans {p}"
+
+
+def main() -> int:
+    utf8_console()
+    if not find_syncthing():
+        print("Syncthing absent (python client/poc/fetch_tools.py) : essai ignoré.")
+        return 0
+    with tempfile.TemporaryDirectory(prefix="galwin-e2e-", ignore_cleanup_errors=True) as tmp:
+        return run(Path(tmp))
+
+
+def run(tmp: Path) -> int:
+    data = tmp / "serveur"
+    env = env_with_tools({"GALADRIEL_DATA": str(data), "GALADRIEL_COOKIE_SECURE": "false"})
+    made = subprocess.run(
+        [sys.executable, "-m", "app.console", "create-instance", INSTANCE, "--owner", "proprietaire"],
+        cwd=SERVER,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert made.returncode == 0, made.stderr
+    temporary = re.search(r"^\s*Mot de passe\s*:\s*(\S+)", made.stdout, re.M).group(1)  # type: ignore[union-attr]
+
+    port, ps, pp, pp2 = free_port(18900), free_tcp(), free_tcp(), free_tcp()
+    base = f"http://127.0.0.1:{port}"
+    log = (tmp / "serveur.log").open("ab")
+    server = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
+        + ["--port", str(port)],
+        cwd=SERVER,
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        creationflags=POPEN_GROUP,
+    )
+    sst = Syncthing(tmp / "serveur-syncthing")
+    launcher = None
+    pcs2 = None
+    core = None
+    try:
+        wait("serveur", lambda: urllib.request.urlopen(base + "/api/health", timeout=2).status == 200, 60)
+        owner = Client(base)
+        owner.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": temporary})
+        owner.ok("POST", "/api/account/password", {"current_password": temporary, "new_password": PASSWORD})
+
+        # la console, dans ce processus, avec le Syncthing du serveur
+        server_id = sst.start()
+        sst.isolate(ps)
+        os.environ.update(env)
+        sys.path.insert(0, str(SERVER))
+        from app.config import Settings
+        from app.registry import open_core
+        from app.sync.syncthing import SyncthingSettings
+        from app.sync.worker import Reconciler
+
+        settings = Settings.from_env()
+        core = open_core(settings)
+        console = Reconciler(
+            core,
+            settings.data,
+            SyncthingSettings(f"http://127.0.0.1:{sst.port}", sst.key, inbox=str(data / "inbox")),
+        )
+        console._check_mount = lambda: None  # chemins Windows dans /rest/system/browse ; vérifié par test_sync.py
+        console.check()
+        owner.ok("PUT", "/api/settings/sync", {"enabled": True})
+        print("OK serveur : instance, propriétaire, console reliée à Syncthing, synchro activée")
+
+        # appairage du PC
+        home = tmp / "pc"
+        home.mkdir()
+        conf = {
+            "remote_url": base,
+            "remote_user": "proprietaire",
+            "archive_mode": "both",
+            "server_addresses": [f"tcp://127.0.0.1:{ps}"],
+            "station_name": "PC d'essai",
+        }
+        (home / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        cfg = Config.load(home)
+        first, _, _ = start_launcher(home)  # premier lancement : l'instance locale et son propriétaire
+        stop(first)
+        pcs = Syncthing(home)
+        pc_id = pcs.start()
+        pcs.isolate(pp)
+        pairing = station.pair(home, cfg, pc_id, name="PC d'essai", replace=False, password=PASSWORD)
+        assert pairing.server_device_id == server_id and pairing.folder_id == f"galadriel.{INSTANCE}.atelier"
+        station.configure(pcs, home, cfg, pairing)
+        pcs.stop()
+        first_token = station.load_token(home)
+        assert first_token and first_token.startswith(f"galwin.{INSTANCE}.")
+        console.run_once(full=True)
+        folder = {f["id"]: f for f in sst.folders()}[pairing.folder_id]
+        assert folder["type"] == "sendreceive" and folder["versioning"]["type"] == "trashcan"
+        assert {d["deviceID"] for d in folder["devices"]} == {server_id, pc_id}
+        print("OK appairage : ID du serveur reçu, dossier atelier en envoi-réception (corbeille 30 j), jeton gardé")
+
+        # les scans du téléphone, arrivés dans la boîte d'arrivée du serveur
+        lot_in = data / "inbox" / INSTANCE / "proprietaire - Scans"
+        jpeg(lot_in / "Été à Noël.jpg", 10)
+        jpeg(lot_in / "b.jpg", 90)
+        time.sleep(31)  # délai de stabilité, qui reste même avec « traiter maintenant »
+
+        launcher, local, out = start_launcher(home)
+        pc_atelier = station.atelier_path(home, cfg)
+        server_atelier = data / "inbox" / INSTANCE / ".atelier"
+        wait("arrivée -> atelier du PC", lambda: len(list(pc_atelier.glob("*/*.jpg"))) == 2, 180)
+        (lot,) = [d for d in pc_atelier.iterdir() if not d.name.startswith(".")]
+        assert lot.name.endswith(" - proprietaire - Scans") and (lot / "Été à Noël.jpg").is_file()
+        assert not list(lot_in.glob("*.jpg")), "la boîte d'arrivée est vidée par le transfert"
+        print(f"OK « traiter maintenant » : arrivée -> atelier du serveur -> PC ({lot.name}, accents compris)")
+
+        # le PC travaille et exporte, avec son moteur local
+        engine = Client(local)
+        local_password = load_secret(home / "owner.secret")
+        engine.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": local_password})
+        (row,) = engine.ok("GET", "/api/atelier/lots")["lots"]
+        pids = [p["id"] for p in engine.ok("GET", f"/api/atelier/lots/{row['id']}")["photos"]]
+        for pid in pids:
+            engine.ok("PATCH", f"/api/atelier/photos/{pid}", {"state": "checked"})
+        engine.ok("POST", "/api/atelier/groups", {"date": "1987", "label": "Essai", "options": {}, "photos": pids})
+        wait("plan du PC -> serveur", lambda: (server_atelier / "plan.json").is_file(), 120)
+        print("OK le plan écrit par le PC remonte à l'atelier du serveur")
+
+        engine.ok("POST", "/api/atelier/execute", {})
+        wait("export", lambda: not engine.ok("GET", "/api/atelier/execute")["running"], 120)
+        status = engine.ok("GET", "/api/atelier/execute")["status"]
+        assert status["error"] is None and sum(len(g["exported"]) for g in status["groups"]) == 2, status
+        assert not lot.exists(), "lot vidé et retiré de l'atelier du PC"
+        wait("suppression -> serveur", lambda: not (server_atelier / lot.name).exists(), 120)
+        kept = list((server_atelier / ".stversions").rglob("*.jpg"))
+        assert len(kept) == 2, f"originaux dans la corbeille du serveur : {kept}"
+        print("OK export : la suppression se propage à l'atelier du serveur, originaux gardés dans .stversions")
+
+        archive = data / "instances" / INSTANCE / "archive" / lot.name
+        wait("archive -> serveur", lambda: len(list(archive.glob("*/*.jpg"))) == 2, 240)
+        (run_dir,) = archive.iterdir()
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}h\d{2}m\d{2}", run_dir.name), run_dir.name
+        print(f"OK archive : envoyée au serveur avec le jeton du poste, dans {lot.name}/{run_dir.name}/")
+
+        stop(launcher)
+        launcher = None
+        no_password_on_disk(home)
+        print("OK aucun mot de passe du serveur sur le disque du PC")
+
+        # PC réinstallé : nouveau Syncthing, nouvel identifiant
+        home2 = tmp / "pc-reinstalle"
+        home2.mkdir()
+        (home2 / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        cfg2 = Config.load(home2)
+        first, _, _ = start_launcher(home2)
+        stop(first)
+        pcs2 = Syncthing(home2)
+        pc2_id = pcs2.start()
+        pcs2.isolate(pp2)
+        assert pc2_id != pc_id
+        try:
+            station.pair(home2, cfg2, pc2_id, name="PC réinstallé", replace=False, password=PASSWORD)
+            raise AssertionError("un autre PC ne doit pas remplacer le poste sans demande explicite")
+        except station.Refused as e:
+            assert e.code == "station_exists", e
+        pairing2 = station.pair(home2, cfg2, pc2_id, name="PC réinstallé", replace=True, password=PASSWORD)
+        station.configure(pcs2, home2, cfg2, pairing2)
+        console.run_once(full=True)
+        wait("atelier -> PC réinstallé", lambda: (station.atelier_path(home2, cfg2) / "plan.json").is_file(), 180)
+        print("OK PC réinstallé : refusé sans --replace, accepté avec le mot de passe ; il retrouve l'atelier")
+        try:
+            station.StationApi(base, first_token).get("/api/sync/station")
+            raise AssertionError("l'ancien jeton doit être révoqué")
+        except station.Revoked:
+            pass
+        assert station.StationApi(base, station.load_token(home2)).get("/api/sync/station")["station"]["device_id"]
+        print("OK jeton révoqué : l'ancien PC n'a plus accès, le nouveau oui")
+    except BaseException:
+        log.flush()
+        text = (tmp / "serveur.log").read_text(encoding="utf-8", errors="replace")
+        print("--- journal du serveur ---\n" + text[-3000:])
+        raise
+    finally:
+        if launcher is not None:
+            stop(launcher)
+        if pcs2 is not None:
+            pcs2.stop()
+        sst.stop()
+        stop(server)
+        log.close()
+        if core is not None:
+            core.dispose()
+    print("\nG3 bout en bout : OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

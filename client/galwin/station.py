@@ -1,0 +1,282 @@
+"""Poste GalWin et serveur (homelab#507, G3) : appairage, jeton de poste, dossier atelier, « traiter maintenant ».
+
+    python client/galwin/station.py pair    [--home DOSSIER] [--name NOM] [--replace]
+    python client/galwin/station.py process [--home DOSSIER]
+    python client/galwin/station.py status  [--home DOSSIER]
+
+**Appairage** (une fois, et après une réinstallation du PC) : le mot de passe du propriétaire est demandé, sert à se
+connecter au serveur le temps d'un appel, puis est oublié ; il n'est **jamais** écrit. Le PC envoie l'identifiant de son
+Syncthing et un nom ; le serveur répond avec le sien, le dossier atelier à partager et un **jeton de poste**, gardé
+chiffré (DPAPI, `station.token`). Ce jeton n'ouvre que l'archive, le transfert et l'appairage ; il est révoqué quand le
+poste est retiré ou remplacé. Un PC réinstallé a un nouvel identifiant Syncthing : `--replace` (mot de passe redonné).
+
+**Dossier atelier** : le Syncthing du PC le partage avec le serveur, en envoi-réception ; c'est l'atelier du moteur
+local (`GALADRIEL_ATELIER_GALWIN`). Ce qu'il faut pour le refaire à chaque lancement est dans `station.json` (rien de
+secret). « Traiter maintenant » demande au serveur de déplacer la boîte d'arrivée dans l'atelier sans attendre le délai.
+
+Jeton illisible (autre session Windows, profil restauré) ou révoqué : GalWin démarre quand même, l'archive et le
+transfert attendent un nouvel appairage.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import http.cookiejar
+import json
+import os
+import socket
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+from common import utf8_console
+from config import INSTANCE, Config, default_home
+from credentials import load as load_secret
+from credentials import save as save_secret
+
+TOKEN_FILE = "station.token"
+STATE_FILE = "station.json"
+# Motifs ignorés du dossier atelier : les mêmes que la console côté serveur (`app/sync/worker.py`, ATELIER_IGNORES).
+ATELIER_IGNORES = ["(?d).*.tmp", "(?d)Thumbs.db", "(?d)desktop.ini", "(?d).DS_Store"]
+SERVER_NAME = "Galadriel (serveur)"
+
+
+class Unreachable(Exception):
+    """Serveur injoignable ou en erreur : réessayer plus tard."""
+
+
+class Revoked(Unreachable):
+    """Jeton refusé (401) : le poste a été retiré ou remplacé, il faut refaire l'appairage."""
+
+
+class Refused(Exception):
+    """Le serveur refuse la demande (4xx) ; `code` : sa raison (`station_exists`, `invalid_password`…)."""
+
+    def __init__(self, status: int, code: str) -> None:
+        super().__init__(f"HTTP {status} {code}")
+        self.status, self.code = status, code
+
+
+def call(opener, req: urllib.request.Request, timeout: float = 60) -> tuple[int, dict]:
+    """Un appel JSON ; rend le code et le corps, lève `Unreachable` si le serveur ne répond pas."""
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        try:
+            return e.code, json.loads(body or b"{}")
+        except ValueError:
+            return e.code, {}
+    except (urllib.error.URLError, OSError) as e:
+        raise Unreachable(str(e)) from None
+
+
+def json_request(url: str, body: object | None = None, method: str | None = None, headers: dict | None = None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    return urllib.request.Request(
+        url, data, {"Content-Type": "application/json", **(headers or {})}, method=method or ("POST" if data else "GET")
+    )
+
+
+class StationApi:
+    """Les routes du niveau `station`, avec le jeton du poste : aucune session, aucun mot de passe."""
+
+    def __init__(self, base: str, token: str) -> None:
+        self.base, self.token = base.rstrip("/"), token
+        self.opener = urllib.request.build_opener()
+
+    def send(self, make) -> tuple[int, dict]:
+        """`make(en-têtes)` construit la requête ; 401 lève `Revoked`, 5xx `Unreachable`."""
+        status, body = call(self.opener, make({"Authorization": f"Bearer {self.token}"}))
+        if status == 401:
+            raise Revoked("jeton du poste refusé : refaire l'appairage (station.py pair)")
+        if status >= 500:
+            raise Unreachable(f"HTTP {status} {body.get('detail', '')}".strip())
+        return status, body
+
+    def get(self, path: str) -> dict:
+        status, body = self.send(lambda h: json_request(self.base + path, headers=h))
+        if status != 200:
+            raise Refused(status, str(body.get("detail", "")))
+        return body
+
+    def post(self, path: str, body: object) -> tuple[int, dict]:
+        return self.send(lambda h: json_request(self.base + path, body, "POST", h))
+
+    def process(self) -> dict:
+        """« Traiter maintenant » : 202, le transfert part en tâche de fond sur le serveur."""
+        status, body = self.post("/api/sync/station/process", {})
+        if status != 202:
+            raise Refused(status, str(body.get("detail", "")))
+        return body
+
+
+@dataclass
+class Pairing:
+    """Ce que l'appairage a appris du serveur : de quoi refaire la configuration de Syncthing à chaque lancement."""
+
+    server_device_id: str
+    folder_id: str
+    folder_label: str
+    server_addresses: list[str]
+
+    @staticmethod
+    def file(home: Path) -> Path:
+        return home / STATE_FILE
+
+    @classmethod
+    def load(cls, home: Path) -> Pairing | None:
+        try:
+            raw = json.loads(cls.file(home).read_text(encoding="utf-8"))
+            return cls(**{k: raw[k] for k in cls.__dataclass_fields__})
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def save(self, home: Path) -> None:
+        tmp = self.file(home).with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.__dict__, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, self.file(home))
+
+
+def atelier_path(home: Path, cfg: Config) -> Path:
+    """L'atelier du moteur local, qui est le dossier partagé avec le serveur ; même règle que `InstancePaths`."""
+    return cfg.atelier_path() or home / "data" / "inbox" / INSTANCE / ".atelier"
+
+
+def load_token(home: Path) -> str | None:
+    return load_secret(home / TOKEN_FILE)
+
+
+def station_api(home: Path, cfg: Config) -> StationApi | None:
+    """Le client du serveur avec le jeton du poste ; None sans serveur réglé ou sans jeton lisible."""
+    token = load_token(home)
+    if not cfg.remote_url or not token:
+        return None
+    return StationApi(cfg.remote_url, token)
+
+
+def addresses(cfg: Config, answer: list[str]) -> list[str]:
+    """Adresses du serveur pour Syncthing : celles de `config.json` (`server_addresses`), sinon la découverte."""
+    return list(cfg.server_addresses or answer or ["dynamic"])
+
+
+def configure(st, home: Path, cfg: Config, p: Pairing) -> None:
+    """Le serveur et le dossier atelier dans le Syncthing du PC (rejouable) : envoi-réception, sans versionnage ici
+    (le serveur garde 30 jours de corbeille), temporaires du moteur ignorés."""
+    folder = atelier_path(home, cfg)
+    folder.mkdir(parents=True, exist_ok=True)
+    st.add_device(p.server_device_id, SERVER_NAME, addresses(cfg, p.server_addresses))
+    st.add_folder(p.folder_id, p.folder_label, folder, "sendreceive", [p.server_device_id])
+    st.set_ignores(p.folder_id, ATELIER_IGNORES)
+
+
+def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, password: str) -> Pairing:
+    """Appairage : connexion du propriétaire le temps de l'appel, puis jeton gardé chiffré. `password` n'est ni gardé
+    ni écrit ; il n'est envoyé une seconde fois que pour un remplacement (`replace`). Lève `Refused`, `Unreachable`."""
+    if not cfg.remote_url or not cfg.remote_user:
+        raise SystemExit("Renseigner `remote_url` et `remote_user` dans config.json d'abord.")
+    base = cfg.remote_url.rstrip("/")
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    login = {"username": cfg.remote_user, "password": password}
+    status, body = call(opener, json_request(base + "/api/auth/login", login))
+    if status != 200:
+        raise Refused(status, str(body.get("detail", "")))
+    try:
+        payload = {"device_id": device_id, "name": name, "replace": replace}
+        if replace:
+            payload["password"] = password
+        status, body = call(opener, json_request(base + "/api/sync/station/pair", payload))
+        if status != 200:
+            raise Refused(status, str(body.get("detail", "")))
+    finally:
+        call(opener, json_request(base + "/api/auth/logout", {}))  # la session ne sert qu'à cet appel
+    save_secret(home / TOKEN_FILE, body["token"])
+    p = Pairing(
+        body["server_device_id"],
+        body["folder"]["id"],
+        body["folder"]["label"],
+        list(body.get("server_addresses") or ["dynamic"]),
+    )
+    p.save(home)
+    return p
+
+
+def refresh(home: Path, cfg: Config, device_id: str) -> Pairing | None:
+    """Au lancement, avec le jeton : relit l'ID du serveur et le dossier (idempotent, aucun nouveau jeton). None si le
+    serveur est injoignable (on garde `station.json`). Lève `Revoked` si le jeton ne vaut plus, `Refused` si ce n'est
+    plus le poste déclaré (PC réinstallé : refaire l'appairage)."""
+    api = station_api(home, cfg)
+    if api is None:
+        return None
+    try:
+        status, body = api.post("/api/sync/station/pair", {"device_id": device_id, "name": station_name(cfg)})
+    except Revoked:
+        raise
+    except Unreachable:
+        return None
+    if status != 200:
+        raise Refused(status, str(body.get("detail", "")))
+    p = Pairing(body["server_device_id"], body["folder"]["id"], body["folder"]["label"], list(body["server_addresses"]))
+    p.save(home)
+    return p
+
+
+def station_name(cfg: Config) -> str:
+    return (cfg.station_name or socket.gethostname() or "PC")[:60]
+
+
+def main() -> int:
+    utf8_console()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("command", choices=["pair", "process", "status"])
+    ap.add_argument("--home", type=Path, default=default_home())
+    ap.add_argument("--name", help="nom du PC vu du serveur (défaut : station_name de config.json, sinon l'hôte)")
+    ap.add_argument("--replace", action="store_true", help="remplace un autre PC déjà déclaré (PC réinstallé)")
+    a = ap.parse_args()
+    home = a.home.resolve()
+    cfg = Config.load(home)
+    if a.command == "pair":
+        from syncthing import Syncthing
+
+        if not (home / "data" / "instances" / INSTANCE).is_dir():
+            # l'atelier est dans la boîte d'arrivée de l'instance : créé avant elle, il ferait refuser sa création
+            raise SystemExit(f"Lancer GalWin une première fois (launcher.py --home {home}), puis l'appairage.")
+
+        with Syncthing(home) as st:
+            device = st.my_id()
+            password = getpass.getpass(f"Mot de passe de « {cfg.remote_user} » sur {cfg.remote_url} (non gardé) : ")
+            try:
+                p = pair(home, cfg, device, name=a.name or station_name(cfg), replace=a.replace, password=password)
+            except Refused as e:
+                hint = {
+                    "station_exists": "un autre PC est déclaré : relancer avec --replace (PC réinstallé)",
+                    "invalid_password": "mot de passe refusé",
+                    "sync_disabled": "activer d'abord la synchro dans Paramètres de Galadriel",
+                    "sync_unavailable": "la console du serveur n'a pas encore joint Syncthing",
+                }.get(e.code, "")
+                raise SystemExit(f"Appairage refusé : {e}" + (f" ({hint})" if hint else "")) from None
+            finally:
+                password = ""
+            configure(st, home, cfg, p)
+        print(f"Appairé : serveur {p.server_device_id[:7]}…, dossier {p.folder_id} -> {atelier_path(home, cfg)}")
+        return 0
+    api = station_api(home, cfg)
+    if api is None:
+        raise SystemExit("Pas de jeton de poste lisible : python client/galwin/station.py pair")
+    try:
+        if a.command == "process":
+            body = api.process()
+            print("Transfert lancé sur le serveur." if body.get("started") else "Un transfert est déjà en cours.")
+        else:
+            print(json.dumps(api.get("/api/sync/station"), ensure_ascii=False, indent=2))
+    except (Unreachable, Refused) as e:
+        raise SystemExit(f"Serveur : {e}") from None
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

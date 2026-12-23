@@ -1,9 +1,14 @@
 """Réglages de GalWin (homelab#506) : `<home>/config.json`, `<home>` = `%LOCALAPPDATA%\\GalWin` par défaut.
 
     {"library": "W:\\\\Nos Photos", "owner": "proprietaire", "port": 0,
-     "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire"}
+     "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire",
+     "atelier": null, "station_name": null, "server_addresses": null, "process_on_start": true}
 
-`library` absent : la bibliothèque est `<home>/data/instances/galwin/library`. `port` 0 : un port libre."""
+`library` absent : la bibliothèque est `<home>/data/instances/galwin/library`. `port` 0 : un port libre.
+`atelier` absent : `<home>/data/inbox/galwin/.atelier`, le dossier que Syncthing partage avec le serveur (homelab#507).
+`remote_user` ne sert qu'à l'appairage (`station.py pair`) : aucun mot de passe n'est gardé, juste un jeton de poste.
+`server_addresses` : adresses Syncthing du serveur (ex. `["tcp://serveur:22000"]`), sinon la découverte de Syncthing.
+`process_on_start` : au lancement, demande au serveur de transférer tout de suite la boîte d'arrivée vers l'atelier."""
 
 from __future__ import annotations
 
@@ -35,8 +40,12 @@ class Config:
     owner: str = "proprietaire"
     port: int = 0
     archive_mode: str = "local"  # local | remote | both (homelab#507) : où vit l'archive (originaux, RAW)
-    remote_url: str | None = None  # serveur de l'archive, ex. https://photos.example.org
-    remote_user: str | None = None
+    remote_url: str | None = None  # le serveur Galadriel, ex. https://photos.example.org
+    remote_user: str | None = None  # compte propriétaire, pour l'appairage seulement
+    atelier: str | None = None  # dossier atelier partagé avec le serveur (homelab#507)
+    station_name: str | None = None  # nom du PC vu du serveur ; défaut : nom de l'hôte
+    server_addresses: list[str] | None = None  # adresses Syncthing du serveur ; défaut : découverte
+    process_on_start: bool = True  # « traiter maintenant » au lancement
 
     @staticmethod
     def file(home: Path) -> Path:
@@ -67,3 +76,6 @@ class Config:
 
     def library_path(self) -> Path | None:
         return clean_path(self.library).resolve() if self.library else None
+
+    def atelier_path(self) -> Path | None:
+        return clean_path(self.atelier).resolve() if self.atelier else None

@@ -32,4 +32,5 @@ Step "selftest GalWin" { & "$root\client\poc\selftest.ps1" }
 Step "smoke GalWin (G2)" { & $py "$root\client\galwin\smoke.py" }
 Step "archive GalWin (G3)" { & $py "$root\client\galwin\archive_selftest.py" }
 Step "Syncthing GalWin (G3)" { & $py "$root\client\galwin\syncthing_selftest.py" }
+Step "bout en bout GalWin (G3)" { & $py "$root\client\galwin\station_e2e.py" }
 Write-Host "`nTout est passé." -ForegroundColor Green

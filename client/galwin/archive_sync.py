@@ -1,4 +1,5 @@
-"""Copie de l'archive vers le serveur (homelab#507, G3) : originaux, RAW et JSON rangés dans `archive/<lot>/`.
+"""Copie de l'archive vers le serveur (homelab#507, G3) : originaux, RAW et JSON rangés dans
+`archive/<lot>/<exécution>/` (un sous-dossier par exécution du plan : jamais deux fois le même nom).
 
 Réglage `archive_mode` de `config.json` :
 
@@ -12,38 +13,42 @@ déjà présent sous un contenu différent est signalé et laissé en place. Pas
 l'archive, ignore ce que le serveur a déjà confirmé (`archive-sync.json`) et reprend où elle s'est arrêtée si le
 serveur est injoignable.
 
-Contrat attendu du serveur (compte propriétaire, classé dans `auth/policy.py`) :
+Avec le moteur local, qui écrit dans la même archive : pas de passe pendant une exécution du plan (`busy`), aucun
+fichier ni dossier modifié depuis moins de `MIN_AGE` secondes n'est lu ni retiré (le moteur, lui, recrée un dossier qui
+aurait disparu entre-temps).
+
+Authentification : le **jeton du poste** (`station.py`), relu à chaque passe ; absent, illisible ou révoqué, la passe
+attend sans rien retirer du PC, jusqu'au prochain appairage.
+
+Contrat attendu du serveur (niveau `station` de `auth/policy.py` : jeton du poste) :
 
     POST /api/archive/check   {"files": [{"path": "lot/a.jpg", "size": 12, "sha256": "…"}]}
                               -> {"missing": ["lot/a.jpg"], "conflict": []}
     PUT  /api/archive/files?path=lot/a.jpg   en-tête X-Sha256, corps = le fichier
                               -> 201 créé, 200 déjà là (même contenu), 409 contenu différent, 422 empreinte fausse
 
-Commande : `python archive_sync.py --home DOSSIER [--login] [--once]`."""
+Commande : `python archive_sync.py --home DOSSIER` (une passe)."""
 
 from __future__ import annotations
 
 import argparse
-import getpass
 import hashlib
-import http.cookiejar
 import json
 import os
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from config import INSTANCE, Config, default_home
-from credentials import load as load_secret
-from credentials import save as save_secret
+from station import Revoked, StationApi, Unreachable, station_api
 
 BATCH = 200
-SECRET_FILE = "remote.secret"
 STATE_FILE = "archive-sync.json"
+MIN_AGE = 30.0  # secondes : un fichier ou un dossier plus récent est peut-être en cours d'écriture par le moteur
 
 
 def sha256_of(path: Path) -> str:
@@ -54,76 +59,28 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-class Unreachable(Exception):
-    """Serveur injoignable ou en erreur : la passe s'arrête, la suivante reprendra."""
-
-
 class Remote:
-    """Appels au serveur avec la session du propriétaire ; se reconnecte une fois si la session a expiré."""
+    """Vérification et envoi des fichiers de l'archive, avec le jeton du poste."""
 
-    def __init__(self, base: str, user: str, password: str) -> None:
-        self.base, self.user, self.password = base.rstrip("/"), user, password
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        self.logged = False
-
-    def _call(self, req: urllib.request.Request) -> tuple[int, dict]:
-        try:
-            with self.opener.open(req, timeout=60) as r:
-                return r.status, json.loads(r.read() or b"{}")
-        except urllib.error.HTTPError as e:
-            body = e.read()
-            try:
-                return e.code, json.loads(body or b"{}")
-            except ValueError:
-                return e.code, {}
-        except (urllib.error.URLError, OSError) as e:
-            raise Unreachable(str(e)) from None
-
-    def login(self) -> None:
-        payload = json.dumps({"username": self.user, "password": self.password}).encode("utf-8")
-        req = urllib.request.Request(
-            self.base + "/api/auth/login",
-            payload,
-            {"Content-Type": "application/json"},
-            method="POST",
-        )
-        status, _ = self._call(req)
-        if status != 200:
-            raise Unreachable(f"connexion refusée (HTTP {status})")
-        self.logged = True
-
-    def request(self, make) -> tuple[int, dict]:
-        """`make()` construit la requête (un corps fichier se relit à chaque essai)."""
-        if not self.logged:
-            self.login()
-        status, body = self._call(make())
-        if status == 401:
-            self.login()
-            status, body = self._call(make())
-        return status, body
+    def __init__(self, api: StationApi) -> None:
+        self.api = api
 
     def check(self, files: list[dict]) -> dict:
-        def make():
-            return urllib.request.Request(
-                self.base + "/api/archive/check",
-                json.dumps({"files": files}).encode("utf-8"),
-                {"Content-Type": "application/json"},
-                method="POST",
-            )
-
-        status, body = self.request(make)
+        status, body = self.api.post("/api/archive/check", {"files": files})
         if status != 200:
             raise Unreachable(f"vérification refusée (HTTP {status})")
         return body
 
     def put(self, rel: str, path: Path, sha: str) -> int:
         size = path.stat().st_size
+        url = self.api.base + "/api/archive/files?" + urllib.parse.urlencode({"path": rel})
 
-        def make():
+        def make(headers: dict) -> urllib.request.Request:
             return urllib.request.Request(
-                self.base + "/api/archive/files?" + urllib.parse.urlencode({"path": rel}),
+                url,
                 path.open("rb"),
                 {
+                    **headers,
                     "Content-Type": "application/octet-stream",
                     "Content-Length": str(size),
                     "X-Sha256": sha,
@@ -131,8 +88,8 @@ class Remote:
                 method="PUT",
             )
 
-        status, _ = self.request(make)
-        if status >= 500 or status in (401, 403):
+        status, _ = self.api.send(make)
+        if status == 403:
             raise Unreachable(f"envoi refusé (HTTP {status})")
         return status
 
@@ -147,17 +104,27 @@ class Report:
 
 
 class ArchiveSync:
-    def __init__(self, archive: Path, state_file: Path, mode: str, remote: Remote | None) -> None:
+    """`remote` : le serveur, ou une fonction qui le rend à chaque passe (None : jeton absent ou illisible, la passe
+    attend). `busy()` vrai : le moteur local exécute le plan, la passe est remise à plus tard."""
+
+    def __init__(
+        self,
+        archive: Path,
+        state_file: Path,
+        mode: str,
+        remote: Remote | Callable[[], Remote | None] | None,
+        *,
+        busy: Callable[[], bool] = lambda: False,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         if mode not in ("local", "remote", "both"):
             raise ValueError(f"archive_mode inconnu : {mode!r}")
         if mode != "local" and remote is None:
             raise ValueError("archive_mode demande un serveur (remote_url)")
-        self.archive, self.state_file, self.mode, self.remote = (
-            archive,
-            state_file,
-            mode,
-            remote,
-        )
+        self.archive, self.state_file, self.mode = archive, state_file, mode
+        self._remote = remote
+        self.remote: Remote | None = None
+        self.busy, self.clock = busy, clock
         self.state = self._load()
 
     def _load(self) -> dict:
@@ -173,10 +140,21 @@ class ArchiveSync:
         tmp.write_text(json.dumps(self.state, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.state_file)
 
+    def _settled(self, path: Path) -> bool:
+        """Ni écrit ni déplacé depuis `MIN_AGE` secondes (le moteur peut être en train d'archiver)."""
+        st = path.stat()
+        return self.clock() - max(st.st_mtime, st.st_ctime) >= MIN_AGE
+
     def _files(self) -> list[tuple[str, Path]]:
         if not self.archive.is_dir():
             return []
-        found = [(p.relative_to(self.archive).as_posix(), p) for p in self.archive.rglob("*") if p.is_file()]
+        found = []
+        for p in self.archive.rglob("*"):
+            try:
+                if p.is_file() and not p.name.startswith(".") and self._settled(p):
+                    found.append((p.relative_to(self.archive).as_posix(), p))
+            except OSError:  # déplacé pendant le parcours
+                continue
         return sorted(found)
 
     def _entry(self, rel: str, path: Path) -> dict:
@@ -198,11 +176,26 @@ class ArchiveSync:
         rep = Report()
         if self.mode == "local":
             return rep
-        assert self.remote is not None
+        self.remote = self._remote() if callable(self._remote) else self._remote
+        if self.remote is None:
+            rep.pending = True
+            rep.warnings.append("jeton du poste absent ou illisible : l'archive attend (station.py pair)")
+            return rep
+        try:
+            if self.busy():
+                rep.pending = True
+                return rep
+        except Exception as e:  # noqa: BLE001 - moteur injoignable : prudence, pas de passe
+            rep.pending = True
+            rep.warnings.append(f"moteur local injoignable ({e}) : passe remise")
+            return rep
         try:
             self._upload(rep)
             if self.mode == "remote":
                 self._release(rep)
+        except Revoked as e:
+            rep.pending = True
+            rep.warnings.append(str(e))
         except Unreachable as e:
             rep.pending = True
             rep.warnings.append(f"serveur injoignable : {e}")
@@ -273,7 +266,8 @@ class ArchiveSync:
             rep.removed.append(rel)
         for d in sorted((p for p in self.archive.rglob("*") if p.is_dir()), reverse=True):
             try:
-                d.rmdir()  # seulement s'il est vide
+                if self._settled(d):  # un dossier tout juste créé par le moteur va recevoir des fichiers
+                    d.rmdir()  # seulement s'il est vide
             except OSError:
                 pass
 
@@ -289,17 +283,19 @@ def unlink_retry(path: Path) -> None:
     path.unlink()
 
 
-def build(home: Path, cfg: Config, archive: Path) -> ArchiveSync | None:
-    """`None` en mode `local`. Lève `SystemExit` si le réglage est incomplet."""
+def build(home: Path, cfg: Config, archive: Path, busy: Callable[[], bool] = lambda: False) -> ArchiveSync | None:
+    """`None` en mode `local`. Lève `SystemExit` si `remote_url` manque. Le jeton du poste est relu à chaque passe : un
+    jeton absent ou illisible ne bloque pas GalWin, l'archive attend l'appairage."""
     if cfg.archive_mode == "local":
         return None
-    if not cfg.remote_url or not cfg.remote_user:
-        raise SystemExit("archive_mode demande `remote_url` et `remote_user` dans config.json.")
-    password = load_secret(home / SECRET_FILE)
-    if not password:
-        raise SystemExit(f"Mot de passe du serveur absent : python client/galwin/archive_sync.py --home {home} --login")
-    remote = Remote(cfg.remote_url, cfg.remote_user, password)
-    return ArchiveSync(archive, home / STATE_FILE, cfg.archive_mode, remote)
+    if not cfg.remote_url:
+        raise SystemExit("archive_mode demande `remote_url` dans config.json.")
+
+    def remote() -> Remote | None:
+        api = station_api(home, cfg)
+        return Remote(api) if api is not None else None
+
+    return ArchiveSync(archive, home / STATE_FILE, cfg.archive_mode, remote, busy=busy)
 
 
 def local_archive(home: Path) -> Path:
@@ -316,24 +312,9 @@ def describe(rep: Report) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--home", type=Path, default=default_home())
-    ap.add_argument(
-        "--login",
-        action="store_true",
-        help="enregistre (chiffré) le mot de passe du serveur",
-    )
-    ap.add_argument("--once", action="store_true", help="une passe puis sortie")
     a = ap.parse_args()
     home = a.home.resolve()
     cfg = Config.load(home)
-    if a.login:
-        if not cfg.remote_user:
-            raise SystemExit("Renseigner `remote_user` dans config.json d'abord.")
-        save_secret(
-            home / SECRET_FILE,
-            getpass.getpass(f"Mot de passe de « {cfg.remote_user} » sur le serveur : "),
-        )
-        print("Enregistré.")
-        return 0
     sync = build(home, cfg, local_archive(home))
     if sync is None:
         print("archive_mode = local : rien à envoyer.")

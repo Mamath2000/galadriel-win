@@ -51,6 +51,18 @@ def stop(proc: subprocess.Popen | None, timeout: float = 15) -> None:
         proc.wait(10)
 
 
+LOG_LIMIT = 5 * 1024 * 1024  # au-delà, un journal est renommé en `.1` au lancement suivant (un seul ancien gardé)
+
+
+def rotate(log: Path, limit: int = LOG_LIMIT) -> None:
+    """Rotation simple d'un journal ouvert en ajout : trop gros, il devient `<nom>.1` (l'ancien `.1` est remplacé)."""
+    try:
+        if log.stat().st_size > limit:
+            os.replace(log, log.with_name(log.name + ".1"))
+    except OSError:
+        pass  # absent, ou ouvert par un autre processus : on continue à écrire dedans
+
+
 def static_dir() -> Path | None:
     """Front construit : `frontend/dist` (dépôt) ou `frontend-dist` (zip du POC)."""
     for p in (ROOT / "frontend" / "dist", ROOT / "frontend-dist"):
