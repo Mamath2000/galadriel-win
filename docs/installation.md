@@ -60,8 +60,9 @@ Hub (`mathmath350/galadriel`) au lieu de la construire.
 1. Sur Unraid, créer le dossier du compose (par défaut `/mnt/user/appdata/galadriel`) et y copier `compose.unraid.yml`
    sous le nom `docker-compose.yml` (**pas** le `docker-compose.yml` du dépôt, qui construit l'image sur place).
 2. À côté, créer en partant des modèles `*.example` du dépôt :
-   - `.env` : `GALADRIEL_DATA_DIR`, `SYNCTHING_CONFIG_DIR`, `PUID`, `PGID`, ports, `GALADRIEL_PUBLIC_URL` (voir les
-     commentaires du compose) ;
+   - `.env` (facultatif : sans lui, les valeurs par défaut du compose s'appliquent, données dans `/mnt/user/galadriel`) :
+     `GALADRIEL_DATA_DIR`, `SYNCTHING_CONFIG_DIR`, `PUID`, `PGID`, ports, `GALADRIEL_PUBLIC_URL` (voir les commentaires
+     du compose) ;
    - `smtp.env` pour les [e-mails](configuration.md#e-mails) et `syncthing.env` pour la
      [synchro du téléphone](configuration.md#syncthing), tous deux en `chmod 600`.
 3. Créer les dossiers de données **avant le premier démarrage** et les donner à `PUID:PGID`, sinon Docker les crée pour
@@ -82,6 +83,23 @@ Hub (`mathmath350/galadriel`) au lieu de la construire.
 Le conteneur tourne avec l'utilisateur d'Unraid (`99:100`, `nobody:users`), sans capacité Linux et avec un système de
 fichiers en lecture seule : les fichiers créés dans les partages restent à l'utilisateur d'Unraid. La racine des données
 (`GALADRIEL_DATA_DIR`) doit être **accessible en écriture** à cet utilisateur.
+
+### Mettre à jour un serveur déjà installé
+
+`make publish` récupère l'image et relance la stack, mais **ne recopie pas le compose** : le `docker-compose.yml` du
+dossier d'Unraid reste celui copié à l'installation. Quand `compose.unraid.yml` change, reporter le changement à la main
+dans ce fichier, puis lancer `make publish`.
+
+Publication de la bibliothèque (homelab#508) : le service `syncthing` doit voir les instances. Repérer, dans le service
+`galadriel`, le chemin monté sur `/data` (la racine des données, `/mnt/user/galadriel` par défaut), et ajouter sous la
+ligne `…/inbox:/var/syncthing/inbox` du service `syncthing` le même chemin suivi de `/instances` :
+
+```yaml
+      - /mnt/user/galadriel/instances:/var/syncthing/instances   # même racine que /data et /inbox
+```
+
+Sans ce volume, rien ne casse : la console refuse de partager la bibliothèque et le signale (« volume des instances »).
+Ensuite, dans la console, « Tester et appliquer ».
 
 ## Proxy inverse
 

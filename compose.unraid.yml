@@ -97,4 +97,6 @@ services:
       # les boîtes d'arrivée de toutes les instances (GALADRIEL_DATA/inbox/<id>, homelab#471)
       - ${GALADRIEL_DATA_DIR:-/mnt/user/galadriel}/inbox:/var/syncthing/inbox
       # les instances : seule la bibliothèque d'une instance qui a un PC GalWin y est partagée (homelab#508)
+      # serveur déjà installé : `make publish` ne recopie pas ce fichier, ajouter cette ligne à la main dans le compose
+      # d'Unraid, même racine que /data (docs/installation.md#mettre-à-jour-un-serveur-déjà-installé)
       - ${GALADRIEL_DATA_DIR:-/mnt/user/galadriel}/instances:/var/syncthing/instances
