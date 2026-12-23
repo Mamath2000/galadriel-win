@@ -181,9 +181,12 @@ build: ## Build du front : Galadriel (frontend/dist) et la console (frontend/dis
 
 check: lint test build ## Tout ce que lance la CI : lint + tests + build
 
+# CVE-2026-137940 (Pillow, module ImageMath, que Galadriel n'utilise pas) : aucune version corrigée au 2026-12-23.
+# Retirer l'exception dès que Pillow en publie une.
+AUDIT_IGNORE = --ignore-vuln CVE-2026-137940
 audit: ## Vulnérabilités connues : npm audit (dépendances livrées du front, bloquant en sévérité élevée), pip-audit (back)
 	cd frontend && npm audit --omit=dev --audit-level=high
-	cd server && $(PY) -m pip_audit --skip-editable
+	cd server && $(PY) -m pip_audit --skip-editable $(AUDIT_IGNORE)
 
 clean: ## Supprime les artefacts de build
 	rm -rf frontend/dist frontend/dist-console server/.pytest_cache server/.ruff_cache
