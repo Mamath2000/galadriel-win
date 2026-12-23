@@ -62,14 +62,25 @@ Une fois le PC appairé, l'atelier du moteur local **est** le dossier atelier de
 dans les deux sens (`inbox/<id>/.atelier/` sur le serveur, `<home>/data/inbox/galwin/.atelier` sur le PC, ou le
 dossier `atelier` de `config.json`, passé au moteur par `GALADRIEL_ATELIER_GALWIN`).
 
+**Relier le PC au serveur se fait dans la fenêtre**, sans rien écrire à la main : *Paramètres › Serveur* (la roue
+dentée) demande l'adresse du serveur, l'identifiant et le mot de passe du propriétaire, puis « Relier ce PC ». Le mot de
+passe ne sert que le temps de l'appel, jamais gardé ; l'adresse et l'identifiant sont enregistrés dans `config.json`.
+Tant que le PC n'est pas relié, un bandeau le rappelle sur chaque écran. Si le serveur connaît déjà un autre PC (PC
+réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent que Serveur,
+État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
+
+Le compte du propriétaire **local** (celui du moteur du PC, pas celui du serveur) ne demande jamais de mot de passe :
+s'il est perdu (`owner.secret` effacé, ou illisible depuis une autre session Windows), le lanceur en refait un tout seul.
+
+En ligne de commande, pour les essais et le dépannage :
+
 ```powershell
-python client\galwin\launcher.py                 # une première fois : instance locale et compte du propriétaire
-python client\galwin\station.py pair             # mot de passe du serveur demandé, jamais gardé
+python client\galwin\station.py pair             # comme « Relier ce PC » (remote_url et remote_user de config.json)
 python client\galwin\station.py pair --replace   # PC réinstallé (nouvel identifiant Syncthing)
 python client\galwin\station.py process          # « traiter maintenant »
 ```
 
-`config.json` : `remote_url`, `remote_user` (pour l'appairage), et au besoin `atelier`, `station_name`,
+`config.json` : `remote_url`, `remote_user` (écrits par l'appairage), et au besoin `atelier`, `station_name`,
 `server_addresses` (adresses Syncthing du serveur, ex. `["tcp://serveur:22000"]`, sinon la découverte) et
 `process_on_start` (vrai par défaut : « traiter maintenant » au lancement). Le lanceur démarre alors Syncthing (journal
 `syncthing/syncthing.log`, renommé en `.1` au-delà de 5 Mo), remet le serveur et le dossier d'équerre, relit

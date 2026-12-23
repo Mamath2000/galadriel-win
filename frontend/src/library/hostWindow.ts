@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 // When the page runs inside the GalWin desktop shell (pywebview), full screen is a state of the native window:
 // the HTML Fullscreen API is unreliable in an embedded WebView2. In a browser, `pywebview` is absent and the
 // slideshow keeps using the Fullscreen API.
@@ -6,6 +8,24 @@ interface HostApi {
   process_inbox?: () => Promise<HostAnswer>;
   publish?: () => Promise<PublishStatus>;
   publish_status?: () => Promise<PublishStatus>;
+  server_status?: () => Promise<ServerLink>;
+  server_pair?: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+}
+
+/** Ce PC et le serveur (Paramètres › Serveur) : appairé ou non, avec quelle adresse et quel compte. */
+export interface ServerLink {
+  paired: boolean;
+  remote_url: string;
+  remote_user: string;
+  station_name: string;
+  connected: boolean | null; // Syncthing voit le serveur ; null : inconnu
+}
+
+/** Réponse à un appairage ; `code` = `station_exists` : un autre PC est relié, on peut le remplacer. */
+export interface PairAnswer {
+  ok: boolean;
+  message: string;
+  code: string;
 }
 
 /** Publication en cours ou terminée (homelab#508) : `ok` et `message` une fois finie. */
@@ -21,6 +41,17 @@ export interface PublishStatus {
 export interface HostAnswer {
   ok: boolean;
   message: string;
+}
+
+/** Re-render when the GalWin window announces its bridge (`pywebviewready`, which can come after the first render). */
+export function useHostReady(): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const on = () => setN((x) => x + 1);
+    window.addEventListener("pywebviewready", on);
+    return () => window.removeEventListener("pywebviewready", on);
+  }, []);
+  return n;
 }
 
 function hostApi(): HostApi | null {
@@ -41,6 +72,21 @@ export function hostPublisher(): { start: () => Promise<PublishStatus>; status: 
   const api = hostApi();
   if (!api || typeof api.publish !== "function" || typeof api.publish_status !== "function") return null;
   return { start: () => api.publish!(), status: () => api.publish_status!() };
+}
+
+/** Relier ce PC au serveur (Paramètres › Serveur) : le mot de passe ne sert que le temps de l'appairage, GalWin ne le
+ * garde pas. Null hors de GalWin. */
+export function hostServer(): {
+  status: () => Promise<ServerLink>;
+  pair: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+} | null {
+  const api = hostApi();
+  if (!api || typeof api.server_status !== "function" || typeof api.server_pair !== "function") return null;
+  return {
+    status: () => api.server_status!(),
+    pair: (url, user, password, replace) =>
+      api.server_pair!(url, user, password, replace).catch((e: unknown) => ({ ok: false, message: String(e), code: "" })),
+  };
 }
 
 /** True when the native window handles full screen (the call is then already made). */

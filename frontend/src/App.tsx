@@ -13,7 +13,7 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
-import { hostPublisher } from "./library/hostWindow";
+import { hostPublisher, hostServer, useHostReady } from "./library/hostWindow";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
 import { Timeline } from "./library/Timeline";
@@ -62,12 +62,9 @@ export default function App() {
   const { user, canEdit, isOwner, editor, instance, logout } = useAuth();
   // selon le rôle : l'Atelier demande de pouvoir éditer, Partages et les paramètres sont au propriétaire (le serveur vérifie aussi)
   // la fenêtre de GalWin peut s'annoncer après le premier rendu (`pywebviewready`)
-  const [publisher, setPublisher] = useState(() => hostPublisher() !== null);
-  useEffect(() => {
-    const on = () => setPublisher(hostPublisher() !== null);
-    window.addEventListener("pywebviewready", on);
-    return () => window.removeEventListener("pywebviewready", on);
-  }, []);
+  useHostReady();
+  const publisher = hostPublisher() !== null;
+  const unpaired = useUnpaired(isOwner && editor && hostServer() !== null);
   const views = [
     ...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW),
     ...(isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),
@@ -193,6 +190,12 @@ export default function App() {
         <div className="notice" role="status">
           Sauvegarde de la photothèque en cours : la consultation continue, les modifications reprennent dans quelques minutes.
           <button className="btn small" onClick={() => setBackup(false)}>Fermer</button>
+        </div>
+      )}
+      {unpaired && route.name !== "settings" && (
+        <div className="notice" role="status">
+          Ce PC n'est pas encore relié au serveur : les photos des téléphones n'arrivent pas, et la publication attend.
+          <a className="btn small" href={href({ name: "settings", section: "server" })}>Relier ce PC</a>
         </div>
       )}
       {closed ? (
@@ -327,4 +330,30 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
       </div>
     </aside>
   );
+}
+
+/** GalWin : ce PC n'est pas encore relié au serveur (Paramètres › Serveur). Relu de temps en temps. */
+function useUnpaired(on: boolean): boolean {
+  const [unpaired, setUnpaired] = useState(false);
+  useEffect(() => {
+    const server = hostServer();
+    if (!on || !server) {
+      setUnpaired(false);
+      return;
+    }
+    let stop = false;
+    const check = () => {
+      server
+        .status()
+        .then((l) => !stop && setUnpaired(!l.paired))
+        .catch(() => {});
+    };
+    check();
+    const t = window.setInterval(check, 15_000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [on]);
+  return unpaired;
 }

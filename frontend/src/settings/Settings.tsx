@@ -1,8 +1,10 @@
 import { Accounts } from "../auth/Accounts";
 import { useAuth } from "../auth/AuthProvider";
+import { hostServer, useHostReady } from "../library/hostWindow";
 import { href, type SettingsSection } from "../router";
 import { InstanceSync } from "./InstanceSync";
 import { Log } from "./Log";
+import { Server } from "./Server";
 import { Status } from "./Status";
 import "./settings.css";
 
@@ -12,12 +14,18 @@ const SECTIONS: { name: SettingsSection; label: string; what: string; screen: ()
   { name: "status", label: "État", what: "Photos, partages, espace", screen: Status },
   { name: "log", label: "Journal", what: "Notifications et erreurs", screen: Log },
 ];
+// Dans GalWin, l'instance est celle du PC : ses comptes et sa synchro mobile ne servent pas (c'est le serveur qui les
+// a) ; à la place, relier ce PC au serveur.
+const SERVER: (typeof SECTIONS)[number] = { name: "server", label: "Serveur", what: "Relier ce PC au serveur", screen: Server };
+const ON_THIS_PC: SettingsSection[] = ["status", "log"];
 
 /** Paramètres de l'instance (propriétaire) : les sections à gauche, l'écran à droite. Ce qui est propre à un utilisateur
  *  est dans Mon compte. */
 export function Settings({ section }: { section: SettingsSection }) {
   const { instance } = useAuth();
-  const current = SECTIONS.find((s) => s.name === section)!;
+  useHostReady();
+  const sections = hostServer() ? [SERVER, ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
+  const current = sections.find((s) => s.name === section) ?? sections[0];
   const Screen = current.screen;
   return (
     <main className="page">
@@ -29,7 +37,7 @@ export function Settings({ section }: { section: SettingsSection }) {
       </div>
       <div className="st-layout">
         <nav className="st-nav" aria-label="Sections des paramètres">
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <a key={s.name} href={href({ name: "settings", section: s.name })} aria-current={s.name === section ? "page" : undefined}>
               <strong>{s.label}</strong>
               <span>{s.what}</span>

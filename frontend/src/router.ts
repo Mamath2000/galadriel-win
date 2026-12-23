@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
 /** Routage par le fragment d'URL : pas de configuration serveur, liens partageables, retour arrière du navigateur. */
-export type SettingsSection = "users" | "sync" | "status" | "log";
-const SETTINGS: Record<string, SettingsSection> = { utilisateurs: "users", synchro: "sync", etat: "status", journal: "log" };
+export type SettingsSection = "users" | "sync" | "status" | "log" | "server";
+const SETTINGS: Record<string, SettingsSection> = {
+  utilisateurs: "users",
+  synchro: "sync",
+  etat: "status",
+  journal: "log",
+  serveur: "server", // GalWin : relier ce PC au serveur
+};
 
 export type Route =
   | { name: "years" }

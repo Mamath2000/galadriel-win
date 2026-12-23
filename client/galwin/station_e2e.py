@@ -37,6 +37,7 @@ import station
 from common import POPEN_GROUP, SERVER, env_with_tools, find_syncthing, free_port, stop, utf8_console
 from config import Config
 from credentials import load as load_secret
+from link import Link
 from syncthing import Syncthing
 
 HERE = Path(__file__).resolve().parent
@@ -240,9 +241,19 @@ def run(tmp: Path) -> int:
         pcs = Syncthing(home)
         pc_id = pcs.start()
         pcs.isolate(pp)
-        pairing = station.pair(home, cfg, pc_id, name="PC d'essai", replace=False, password=PASSWORD)
+        # comme le bouton « Relier ce PC » de Paramètres › Serveur (link.py) : erreurs dites, puis appairage
+        link = Link(home, cfg, pcs)
+        assert not link.status()["paired"]
+        bad = link.pair("pas une adresse", "proprietaire", PASSWORD)
+        assert not bad["ok"] and "Adresse" in bad["message"], bad
+        bad = link.pair(base, "proprietaire", "mauvais mot de passe")
+        assert not bad["ok"] and "refusé" in bad["message"], bad
+        assert not station.Pairing.load(home), "un appairage refusé n'écrit rien"
+        answer = link.pair(base + "/", "proprietaire", PASSWORD)
+        assert answer["ok"], answer
+        assert link.status()["paired"] and Config.load(home).remote_url == base
+        pairing = station.Pairing.load(home)
         assert pairing.server_device_id == server_id and pairing.folder_id == f"galadriel.{INSTANCE}.atelier"
-        station.configure(pcs, home, cfg, pairing)
         pcs.stop()
         first_token = station.load_token(home)
         assert first_token and first_token.startswith(f"galwin.{INSTANCE}.")
@@ -250,7 +261,8 @@ def run(tmp: Path) -> int:
         folder = {f["id"]: f for f in sst.folders()}[pairing.folder_id]
         assert folder["type"] == "sendreceive" and folder["versioning"]["type"] == "trashcan"
         assert {d["deviceID"] for d in folder["devices"]} == {server_id, pc_id}
-        print("OK appairage : ID du serveur reçu, dossier atelier en envoi-réception (corbeille 30 j), jeton gardé")
+        print("OK appairage par Paramètres › Serveur : adresse et mot de passe refusés dits, ID du serveur reçu,")
+        print("   dossier atelier en envoi-réception (corbeille 30 j), jeton gardé, adresse enregistrée")
 
         # les scans du téléphone, arrivés dans la boîte d'arrivée du serveur
         lot_in = data / "inbox" / INSTANCE / "proprietaire - Scans"

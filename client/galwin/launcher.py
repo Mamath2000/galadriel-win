@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import http.cookiejar
 import json
 import re
@@ -53,6 +52,7 @@ from common import (
 from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
+from link import Link
 from publish import Publisher
 
 # --- moteur ----------------------------------------------------------------------------------------------------------
@@ -140,13 +140,24 @@ class LocalEngine:
         return self._call(lambda: self.api.post(path, {}))
 
 
-def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str | None) -> str:
-    """Le mot de passe définitif du propriétaire : relu, ou fabriqué en remplaçant le mot de passe temporaire."""
+def reset_local_password(env: dict, owner: str) -> str:
+    """Nouveau mot de passe temporaire du propriétaire **local** (console du moteur) : `owner.secret` perdu ou illisible
+    (autre session Windows) se répare seul, sans rien demander. Ce compte n'existe que sur ce PC."""
+    r = backend(["app.console", "reset-password", owner], env)
+    found = re.search(r"^\s*Mot de passe\s*:\s*(\S+)", r.stdout, re.M)
+    if r.returncode or not found:
+        raise SystemExit("Compte local du propriétaire introuvable :\n" + (r.stderr or r.stdout)[-800:])
+    return found.group(1)
+
+
+def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str | None, env: dict) -> str:
+    """Le mot de passe définitif du propriétaire local : relu, ou fabriqué en remplaçant un mot de passe temporaire
+    (celui de la création de l'instance, sinon un nouveau, `reset_local_password`)."""
     stored = load_secret(secret_file)
     if stored:
         return stored
     api = Api(base)
-    password = temporary or getpass.getpass(f"Mot de passe actuel du compte « {owner} » (gardé chiffré) : ")
+    password = temporary or reset_local_password(env, owner)
     try:
         user = api.post("/api/auth/login", {"username": owner, "password": password})
         if user.get("must_change_password"):
@@ -154,7 +165,7 @@ def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str 
             api.post("/api/account/password", {"current_password": password, "new_password": fresh})
             password = fresh
     except urllib.error.HTTPError as e:
-        raise SystemExit(f"Connexion refusée pour « {owner} » (HTTP {e.code}) : mot de passe incorrect ?") from None
+        raise SystemExit(f"Connexion refusée pour le compte local « {owner} » (HTTP {e.code})") from None
     save_secret(secret_file, password)
     return password
 
@@ -209,7 +220,7 @@ def start_station(home: Path, cfg: Config):
     Syncthing lancé, ou None (pas appairé, binaire absent, échec : GalWin démarre quand même)."""
     pairing = station_mod.Pairing.load(home)
     if pairing is None:
-        print("Synchro : PC non appairé (python client/galwin/station.py pair)")
+        print("Synchro : PC non appairé (Paramètres › Serveur, dans la fenêtre)")
         return None
     if not find_syncthing():
         print("Synchro : Syncthing introuvable (python client/poc/fetch_tools.py), l'atelier n'est pas partagé")
@@ -254,7 +265,7 @@ def station_start(home: Path, cfg: Config, st, process: bool = True) -> None:
         print(f"Serveur : erreur ({type(e).__name__}: {e})", flush=True)
 
 
-def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publisher) -> None:
+def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publisher, link: Link) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
     class Bridge:
@@ -279,6 +290,14 @@ def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publi
 
         def publish_status(self) -> dict:
             return publisher.status()
+
+        def server_status(self) -> dict:
+            """Paramètres › Serveur : ce PC est-il relié au serveur ?"""
+            return link.status()
+
+        def server_pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
+            """Paramètres › Serveur : appairage par un bouton (le mot de passe n'est pas gardé)."""
+            return link.pair(url, user, password, bool(replace))
 
     win = webview.create_window("GalWin", url, width=1500, height=950, js_api=Bridge())
 
@@ -344,6 +363,7 @@ def main() -> int:
     rotate(log)
     url = f"http://127.0.0.1:{port}/"
     st = start_station(home, cfg)
+    link: Link | None = None  # tient aussi le Syncthing lancé par un appairage fait dans la fenêtre
     with log.open("ab") as logf:
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
@@ -356,11 +376,12 @@ def main() -> int:
         )
         try:
             wait_ready(server, url, log)
-            password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary)
+            password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary, env)
             script = login_script(cfg.owner, password)
             print(f"GalWin : {url}", flush=True)
             engine = LocalEngine(url.rstrip("/"), cfg.owner, password)
             publisher = Publisher(home, cfg, st, engine.post)
+            link = Link(home, cfg, st, on_started=lambda started: setattr(publisher, "st", started))
             if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
                 station_start(home, cfg, st, process=False)
                 answer = publisher.run()
@@ -377,7 +398,7 @@ def main() -> int:
                 else:
                     if a.browser:
                         raise ImportError
-                    open_window(url, home, cfg, script, publisher)
+                    open_window(url, home, cfg, script, publisher, link)
             except ImportError:
                 print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
                 webbrowser.open(url)
@@ -388,6 +409,8 @@ def main() -> int:
         finally:
             done.set()
             stop(server)
+            if link is not None and link.st is not None and link.st is not st:
+                link.st.stop()
             if st is not None:
                 st.stop()
     return 0

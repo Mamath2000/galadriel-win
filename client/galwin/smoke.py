@@ -86,6 +86,13 @@ def main() -> int:
             print("OK relance : connexion avec le secret gardé, sans question")
         finally:
             stop(p)
+        (home / "owner.secret").unlink()  # perdu (ou illisible : autre session Windows)
+        p, url = start(home)
+        try:
+            login(url, home)
+            print("OK owner.secret perdu : mot de passe local refait et gardé, sans question")
+        finally:
+            stop(p)
     print("\nG2 : smoke OK" + ("" if IS_WIN else " (hors Windows : DPAPI non exercé)"))
     return 0
 

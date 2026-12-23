@@ -53,6 +53,14 @@ LIBRARY_IGNORES = [
     "(?d).DS_Store",
 ]
 SERVER_NAME = "Galadriel (serveur)"
+# Raisons d'un appairage refusé, dites à l'utilisateur (ligne de commande et écran Paramètres › Serveur)
+PAIR_HINTS = {
+    "station_exists": "un autre PC est déjà relié à ce serveur",
+    "invalid_password": "identifiant ou mot de passe refusé",
+    "invalid_credentials": "identifiant ou mot de passe refusé",
+    "sync_disabled": "activer d'abord la synchro dans les Paramètres du serveur",
+    "sync_unavailable": "la console du serveur n'a pas encore joint Syncthing",
+}
 
 
 class Unreachable(Exception):
@@ -333,12 +341,9 @@ def main() -> int:
             try:
                 p = pair(home, cfg, device, name=a.name or station_name(cfg), replace=a.replace, password=password)
             except Refused as e:
-                hint = {
-                    "station_exists": "un autre PC est déclaré : relancer avec --replace (PC réinstallé)",
-                    "invalid_password": "mot de passe refusé",
-                    "sync_disabled": "activer d'abord la synchro dans Paramètres de Galadriel",
-                    "sync_unavailable": "la console du serveur n'a pas encore joint Syncthing",
-                }.get(e.code, "")
+                hint = PAIR_HINTS.get(e.code, "")
+                if e.code == "station_exists":
+                    hint += " : relancer avec --replace (PC réinstallé)"
                 raise SystemExit(f"Appairage refusé : {e}" + (f" ({hint})" if hint else "")) from None
             finally:
                 password = ""
