@@ -14,6 +14,7 @@ la racine des données à `/data`.
 | Variable | Défaut | Image Docker | Rôle |
 |---|---|---|---|
 | `GALADRIEL_DATA` | `./data` | `/data` | Racine des données : base commune, lieux GeoNames et instances, voir [Répertoires](#répertoires) |
+| `GALADRIEL_LIBRARY_<ID>` | non défini | idem | Dossier de la bibliothèque de l'instance `<ID>` (identifiant en majuscules) à la place de `instances/<id>/library` ; les autres dossiers de l'instance restent sous `GALADRIEL_DATA`. Utilisé par [GalWin](galwin.md) (homelab#506) |
 | `GALADRIEL_MAX_SCANS` | `1` | idem | Scans de bibliothèque menés en même temps, toutes instances confondues ; les autres attendent leur tour |
 | `GALADRIEL_SESSION_IDLE_HOURS` / `GALADRIEL_SESSION_DAYS` | `12` / `7` | idem | Fin d'une session sans utilisation / fin absolue, voir [Comptes](comptes.md#sessions) |
 | `GALADRIEL_COOKIE_SECURE` | vide | vide | `true` / `false` forcent l'attribut `Secure` du cookie de session ; vide = selon la requête |

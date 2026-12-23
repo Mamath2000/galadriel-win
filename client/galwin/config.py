@@ -1,6 +1,7 @@
 """Réglages de GalWin (homelab#506) : `<home>/config.json`, `<home>` = `%LOCALAPPDATA%\\GalWin` par défaut.
 
-    {"library": "W:\\\\Nos Photos", "owner": "proprietaire", "port": 0}
+    {"library": "W:\\\\Nos Photos", "owner": "proprietaire", "port": 0,
+     "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire"}
 
 `library` absent : la bibliothèque est `<home>/data/instances/galwin/library`. `port` 0 : un port libre."""
 
@@ -12,6 +13,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from common import IS_WIN
+
+INSTANCE = "galwin"
+ARCHIVE_MODES = ("local", "remote", "both")
 
 
 def default_home() -> Path:
@@ -30,6 +34,9 @@ class Config:
     library: str | None = None
     owner: str = "proprietaire"
     port: int = 0
+    archive_mode: str = "local"  # local | remote | both (homelab#507) : où vit l'archive (originaux, RAW)
+    remote_url: str | None = None  # serveur de l'archive, ex. https://photos.example.org
+    remote_user: str | None = None
 
     @staticmethod
     def file(home: Path) -> Path:
@@ -47,7 +54,10 @@ class Config:
         if not isinstance(raw, dict):
             raise SystemExit(f"{f} : un objet JSON est attendu.")
         known = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
-        return cls(**known)
+        cfg = cls(**known)
+        if cfg.archive_mode not in ARCHIVE_MODES:
+            raise SystemExit(f"{f} : archive_mode doit valoir {' | '.join(ARCHIVE_MODES)}.")
+        return cfg
 
     def save(self, home: Path) -> None:
         home.mkdir(parents=True, exist_ok=True)

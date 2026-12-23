@@ -7,6 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **GalWin, mode local (client)** : `client/galwin/launcher.py` lance le moteur local et la fenêtre, crée le compte du propriétaire, garde son mot de passe chiffré (DPAPI) et se connecte tout seul, y compris après expiration de la session. Réglages dans `%LOCALAPPDATA%\GalWin\config.json`. (homelab#506)
+- **GalWin, archive sur le serveur (client)** : réglage `archive_mode` de `config.json` (`local` par défaut, `remote`, `both`), avec `remote_url` et `remote_user`. `client/galwin/archive_sync.py` envoie les originaux, RAW et JSON de `archive/` au serveur par l'API, sans jamais écraser ni supprimer côté serveur ; en mode `remote`, le fichier du PC n'est retiré qu'après confirmation du serveur (taille et SHA-256). Le serveur n'a pas encore les routes `POST /api/archive/check` et `PUT /api/archive/files`. Voir [GalWin](docs/galwin.md#archive). (homelab#507)
 - **Bibliothèque redirigeable par instance (serveur)** : `GALADRIEL_LIBRARY_<ID>` remplace `instances/<id>/library` pour cette seule instance (`InstancePaths`). (homelab#506)
 
 ### Modifié

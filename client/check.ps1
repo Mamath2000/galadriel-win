@@ -30,4 +30,5 @@ try {
 
 Step "selftest GalWin" { & "$root\client\poc\selftest.ps1" }
 Step "smoke GalWin (G2)" { & $py "$root\client\galwin\smoke.py" }
+Step "archive GalWin (G3)" { & $py "$root\client\galwin\archive_selftest.py" }
 Write-Host "`nTout est passé." -ForegroundColor Green

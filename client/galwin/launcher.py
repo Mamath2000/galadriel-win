@@ -22,19 +22,19 @@ import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
 
+from archive_sync import build as build_archive_sync
+from archive_sync import describe
 from common import POPEN_GROUP, SERVER, env_with_tools, find_exiftool, free_port, static_dir, stop, utf8_console
-from config import Config, clean_path, default_home
+from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
-
-INSTANCE = "galwin"
-
 
 # --- moteur ----------------------------------------------------------------------------------------------------------
 
@@ -136,6 +136,18 @@ def wait_ready(server: subprocess.Popen, url: str, log: Path) -> None:
     raise SystemExit("Le moteur ne répond pas")
 
 
+def archive_loop(sync, stop_event: threading.Event, every: float = 60) -> None:
+    """Passes d'envoi de l'archive (homelab#507) tant que le lanceur tourne ; une erreur ne tue jamais la boucle."""
+    while not stop_event.is_set():
+        try:
+            rep = sync.sync_once()
+            if rep.uploaded or rep.removed or rep.warnings:
+                print("archive :", describe(rep), *rep.warnings, sep="\n  ", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"archive : passe interrompue ({e})", flush=True)
+        stop_event.wait(every)
+
+
 def open_window(url: str, home: Path, script: str) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
@@ -198,6 +210,9 @@ def main() -> int:
     print(f"GalWin : {home}\nBibliothèque : {library or data / 'instances' / INSTANCE / 'library'}")
     print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
     temporary = ensure_instance(env, cfg.owner)
+    sync = build_archive_sync(home, cfg, data / "instances" / INSTANCE / "archive")
+    print(f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if sync else " (PC seul)"))
+    done = threading.Event()
 
     port = cfg.port or free_port(18765)
     log = home / "galwin.log"
@@ -217,6 +232,8 @@ def main() -> int:
             password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary)
             script = login_script(cfg.owner, password)
             print(f"GalWin : {url}", flush=True)
+            if sync:
+                threading.Thread(target=archive_loop, args=(sync, done), daemon=True).start()
             try:
                 if a.headless:
                     while server.poll() is None:
@@ -235,6 +252,7 @@ def main() -> int:
         except KeyboardInterrupt:
             pass
         finally:
+            done.set()
             stop(server)
     return 0
 

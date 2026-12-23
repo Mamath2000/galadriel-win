@@ -42,9 +42,41 @@ téléphone ──Syncthing──► serveur (inbox) ──Syncthing──► PC
 | Albums | Désactivés au début (les albums sont surtout des dossiers). Favoris et albums n'existent qu'en base, par chemin : à terme, favoris dans des fichiers de `.galadriel/`. |
 | Miniatures | Générées sur le PC (hors bibliothèque, `state/thumbs`), à envoyer au serveur plutôt que de les recalculer : à décider. |
 | Serveur allégé | Mode « serveur léger » dans le même dépôt (classement de `auth/policy.py`) : consultation, partages, comptes. Pas de fork. |
-| Archive | Originaux et RAW : répliquer ou non sur le PC, à décider. La suppression de l'inbox sur le PC ne doit pas se propager avant que les originaux soient dans l'archive du serveur. |
+| Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). La suppression de l'inbox sur le PC ne doit pas se propager avant que les originaux soient dans l'archive du serveur. |
+| Nom de lot | `AAAA-MM-JJ HHhMM` : le `:` est interdit sous Windows. Le serveur lit toujours les anciens noms avec `:` (à faire côté `server/`). |
+| Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
 | Hors-ligne | Pas au début ; accès distant par le reverse proxy. |
 | Reporté | Recadrage d'une photo déjà exportée (lien photo ↔ original, voir [Photo et original](#photo-et-original)). |
+
+## Archive
+
+`archive/<lot>/` reçoit, à l'export, les originaux, les RAW et les JSON de l'atelier. Où elle vit est un réglage du
+propriétaire, dans `config.json` :
+
+| `archive_mode` | Effet |
+|---|---|
+| `local` (défaut) | l'archive reste sur le PC, rien n'est envoyé |
+| `both` | chaque fichier est aussi envoyé au serveur, la copie du PC est gardée |
+| `remote` | chaque fichier est envoyé, puis retiré du PC une fois le contenu confirmé par le serveur |
+
+```json
+{"archive_mode": "both", "remote_url": "https://photos.example.org", "remote_user": "proprietaire"}
+```
+
+Le mot de passe du serveur se range chiffré (DPAPI) avec `python client/galwin/archive_sync.py --login`.
+
+- **Additif, sans aperçu** : à la différence de la bibliothèque, l'archive n'est jamais écrasée ni vidée côté serveur ;
+  l'envoi part donc sans confirmation, en tâche de fond (une passe par minute).
+- **Vérifié** : le serveur confirme taille et SHA-256 avant qu'un fichier soit considéré comme sauvegardé. En mode
+  `remote`, un fichier modifié depuis l'envoi reste sur le PC.
+- **Conflit** : un nom déjà présent sur le serveur avec un autre contenu est signalé dans le journal, laissé en place
+  des deux côtés.
+- **Serveur injoignable** : la passe s'arrête, la suivante reprend ; rien n'est supprimé du PC entre-temps.
+- **Contrat du serveur** (routes du propriétaire, à classer dans `auth/policy.py`, pas encore implémentées) :
+  `POST /api/archive/check` reçoit `{"files": [{"path", "size", "sha256"}]}` et rend `{"missing": [...], "conflict": [...]}` ;
+  `PUT /api/archive/files?path=<lot/fichier>` (en-tête `X-Sha256`, corps = le fichier) rend `201` créé, `200` déjà là,
+  `409` contenu différent, `422` empreinte fausse. Le comportement est vérifié contre un faux serveur par
+  `client/galwin/archive_selftest.py`.
 
 ## Résultat du POC
 
@@ -94,8 +126,8 @@ vignettes non montées.
 |---|---|---|
 | G0 | POC Windows | **Fait** : moteur, front, Syncthing, 26 000 photos, plein écran. |
 | G1 | Dépôt unique | **Fait** : `server/`, `client/`, `frontend/`, historique conservé. |
-| G2 | Mode local | Connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
-| G3 | Syncthing intégré | Appairage PC ↔ serveur, dossiers boîte d'arrivée et bibliothèque, serveur en réception seule pour la bibliothèque. |
+| G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
+| G3 | Syncthing intégré | Appairage PC ↔ serveur, dossiers boîte d'arrivée et bibliothèque, serveur en réception seule pour la bibliothèque. **Archive** : envoi par l'API fait côté client ; routes serveur et nom de lot `HHhMM` restent à faire. |
 | G4 | Publication avec aperçu | Bibliothèque en pause, écran de diff (journal des opérations, fichiers nouveaux et supprimés), « Publier », scan du serveur après synchro. |
 | G5 | Serveur léger | Mode du serveur sans atelier ni écriture de fichiers (classement dans `policy.py`), albums désactivés, favoris en fichiers. |
 | G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |
@@ -114,7 +146,5 @@ sur le PC.
 
 ## Questions ouvertes
 
-- Archive (originaux et RAW) : répliquée sur le PC, ou seulement la bibliothèque ?
 - Miniatures : générées sur le PC et envoyées, ou recalculées par le serveur ?
-- Syncthing : un seul serveur et un PC, ou plusieurs PC (limite de 10 appareils par instance) ?
 - Sauvegarde du serveur : une écriture est refusée pendant la sauvegarde (`503 backup_in_progress`) ; GalWin doit le gérer.
