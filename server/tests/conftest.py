@@ -126,6 +126,27 @@ def make_instance(settings: Settings, instance_id: str = INSTANCE) -> InstancePa
         core.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _dispose_hubs(monkeypatch):
+    """Ferme, après chaque test, les applications qu'il a créées : fils de fond arrêtés, bases fermées. Sans cela,
+    chaque test garde ses connexions SQLite ouvertes et la suite dépasse `ulimit -n` (1024) sous Linux."""
+    import app.hub
+
+    created: list[app.hub.Hub] = []
+    init = app.hub.Hub.__init__
+
+    def record(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(app.hub.Hub, "__init__", record)
+    yield
+    for hub in created:
+        hub.dispose()
+        hub.core.dispose()
+        hub.geo.dispose()
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Configuration d'une instance `test` déjà inscrite au registre, sous `tmp_path`."""

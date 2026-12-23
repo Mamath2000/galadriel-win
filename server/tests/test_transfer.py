@@ -146,8 +146,11 @@ def test_an_existing_atelier_file_is_never_touched(app, station):
     later(app, 4 * HOUR)
     assert app.state.hub.transfers.poll() == 1
     assert {p.name: digest(p) for p in [*lot.iterdir(), paths.atelier / "plan.json"] if p.name in before} == before
-    names = sorted(p.name for p in lot.iterdir())
-    assert "a (2).jpg" in names and len({n.casefold() for n in names}) == len(names)  # aucune collision de casse
+    names = {p.name.casefold() for p in lot.iterdir()}
+    assert len(names) == len(list(lot.iterdir())) == 4  # aucune collision de casse, aucun fichier perdu
+    # Sous Linux, A.JPG passe avant a.jpg (ordre des noms) : l'un prend « (2) », l'autre « (3) ».
+    expected = {"a (2).jpg", "a (3).jpg"} if sys.platform != "win32" else {"a (2).jpg", "b.jpg"}
+    assert names == {"a.jpg", "a.json"} | expected
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="noms interdits : impossibles à créer sous Windows")
