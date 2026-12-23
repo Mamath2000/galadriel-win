@@ -210,6 +210,7 @@ def run(tmp: Path) -> int:
         jpeg(lot_in / "b.jpg", 90)
         time.sleep(31)  # délai de stabilité, qui reste même avec « traiter maintenant »
 
+        (home / "remote.secret").write_bytes(b"ancien mot de passe")  # d'avant le jeton de poste : à retirer
         launcher, local, out = start_launcher(home)
         pc_atelier = station.atelier_path(home, cfg)
         server_atelier = data / "inbox" / INSTANCE / ".atelier"
@@ -218,11 +219,16 @@ def run(tmp: Path) -> int:
         assert lot.name.endswith(" - proprietaire - Scans") and (lot / "Été à Noël.jpg").is_file()
         assert not list(lot_in.glob("*.jpg")), "la boîte d'arrivée est vidée par le transfert"
         print(f"OK « traiter maintenant » : arrivée -> atelier du serveur -> PC ({lot.name}, accents compris)")
+        wait("remote.secret retiré", lambda: not (home / "remote.secret").exists(), 60)
+        answer = station.process_now(home, cfg)  # le bouton de l'écran Lots
+        assert answer["ok"], answer
+        print(f"OK bouton « Traiter maintenant » : {answer['message']} ; remote.secret retiré après l'appairage")
 
         # le PC travaille et exporte, avec son moteur local
         engine = Client(local)
         local_password = load_secret(home / "owner.secret")
         engine.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": local_password})
+        assert engine.ok("POST", "/api/atelier/arrivals") == {"placed": 2}  # rangées à leur date dans le plan
         (row,) = engine.ok("GET", "/api/atelier/lots")["lots"]
         pids = [p["id"] for p in engine.ok("GET", f"/api/atelier/lots/{row['id']}")["photos"]]
         for pid in pids:

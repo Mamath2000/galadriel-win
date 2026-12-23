@@ -229,6 +229,8 @@ def station_start(home: Path, cfg: Config, st) -> None:
             pairing = station_mod.refresh(home, cfg, st.my_id())
             if pairing is not None:
                 station_mod.configure(st, home, cfg, pairing)
+                if station_mod.forget_old_secret(home):  # appairage relu : l'ancien mot de passe gardé ne sert plus
+                    print("Serveur : remote.secret, qui ne sert plus, est supprimé", flush=True)
         if cfg.process_on_start and (api := station_mod.station_api(home, cfg)) is not None:
             api.process()
             print("Serveur : transfert de la boîte d'arrivée vers l'atelier demandé", flush=True)
@@ -240,7 +242,7 @@ def station_start(home: Path, cfg: Config, st) -> None:
         print(f"Serveur : erreur ({type(e).__name__}: {e})", flush=True)
 
 
-def open_window(url: str, home: Path, script: str) -> None:
+def open_window(url: str, home: Path, cfg: Config, script: str) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
     class Bridge:
@@ -254,6 +256,10 @@ def open_window(url: str, home: Path, script: str) -> None:
                 win.toggle_fullscreen()
                 self.full = bool(on)
             return self.full
+
+        def process_inbox(self) -> dict:
+            """Bouton « Traiter maintenant » de l'écran Lots (homelab#507)."""
+            return station_mod.process_now(home, cfg)
 
     win = webview.create_window("GalWin", url, width=1500, height=950, js_api=Bridge())
 
@@ -309,8 +315,6 @@ def main() -> int:
     env = env_with_tools(extra)
     print(f"GalWin : {home}\nBibliothèque : {library or data / 'instances' / INSTANCE / 'library'}")
     print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
-    if (home / "remote.secret").is_file():
-        print(f"remote.secret n'est plus utilisé (jeton de poste depuis homelab#507) : à supprimer ({home})")
     temporary = ensure_instance(env, cfg.owner)
     print(f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if cfg.archive_mode != "local" else " (PC seul)"))
     done = threading.Event()
@@ -347,7 +351,7 @@ def main() -> int:
                 else:
                     if a.browser:
                         raise ImportError
-                    open_window(url, home, script)
+                    open_window(url, home, cfg, script)
             except ImportError:
                 print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
                 webbrowser.open(url)

@@ -6,6 +6,7 @@ Les lots et les photos sont désignés par une empreinte (`lot_id`, `photo_id`),
 from __future__ import annotations
 
 import io
+import logging
 import os
 import shutil
 from bisect import bisect_right
@@ -49,6 +50,8 @@ from .values import (
     without_group_values,
 )
 from .values import resolve as values_of
+
+log = logging.getLogger(__name__)
 
 NO_CACHE = {"Cache-Control": "no-cache"}  # revalidé à chaque affichage (ETag) : une source remplacée se voit
 # URL versionnée (`?v=`, `PhotoEntry.version`) : le navigateur garde la vignette sans redemander (homelab#479).
@@ -516,6 +519,40 @@ def create_router(
         return {"jobs": jobs.list()}
 
     # --- lots de l'atelier ---
+    @r.post("/arrivals")
+    def arrivals() -> dict:
+        """Photos arrivées dans l'atelier sans passer par l'analyse : déplacées par le serveur depuis sa boîte
+        d'arrivée et reçues par Syncthing (homelab#507). L'écran Lots le demande avant de relire les lots : le moteur
+        local les range à leur date, comme à l'ouverture d'un lot (`insert_by_date`). Plan illisible : rien n'est
+        écrit. Rend le nombre de photos rangées."""
+        try:
+            raw = atelier.read_plan()
+        except InvalidFile:
+            return {"placed": 0}
+        placed = 0
+        waiting = {w.photo for w in raw.waiting}
+        for name in atelier.lots():
+            try:
+                photos = atelier.photos(name)
+            except (ValueError, FileNotFoundError):  # nom inutilisable, dossier disparu
+                continue
+            known = set(raw.lots.get(name, ()))
+            # une photo au JSON illisible a sa place aussi (date du fichier), sans quoi elle finirait seule à la fin
+            new = [e for e in photos if e.stem not in known and e.key not in waiting]
+            new = [e for e in new if e.error or e.data.state != PhotoState.DISCARDED]
+            if not new:
+                continue
+            taken = shots.get([e for e in new if not e.error])
+            when = {
+                e.stem: (taken[e.id].taken if e.id in taken else None) or _file_date(e) or datetime.min for e in new
+            }
+            try:
+                insert_by_date(name, when)
+                placed += len(new)
+            except HTTPException as err:
+                log.warning("lot %s : nouvelles photos non rangées (%s)", name, err.detail)
+        return {"placed": placed}
+
     @r.get("/lots")
     def atelier_lots():
         """Lots de l'atelier et leur avancement ; `next` : rang de la première photo à vérifier."""

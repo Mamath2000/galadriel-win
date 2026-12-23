@@ -225,6 +225,35 @@ def refresh(home: Path, cfg: Config, device_id: str) -> Pairing | None:
     return p
 
 
+def forget_old_secret(home: Path) -> bool:
+    """`remote.secret` (mot de passe du serveur gardé avant le jeton de poste) ne sert plus : retiré une fois le PC
+    appairé (homelab#507). Rend vrai s'il y en avait un."""
+    old = home / "remote.secret"
+    try:
+        old.unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def process_now(home: Path, cfg: Config) -> dict:
+    """« Traiter maintenant » vu de la fenêtre (bouton de l'écran Lots) : `{"ok", "message"}`, jamais d'exception."""
+    api = station_api(home, cfg)
+    if api is None:
+        return {"ok": False, "message": "Ce PC n'est pas encore relié au serveur (appairage à faire)."}
+    try:
+        body = api.process()
+    except Revoked:
+        return {"ok": False, "message": "Le serveur ne reconnaît plus ce PC : refaire l'appairage."}
+    except Unreachable:
+        return {"ok": False, "message": "Serveur injoignable pour l'instant : réessayer plus tard."}
+    except Refused as e:
+        return {"ok": False, "message": f"Le serveur refuse ({e.code or e.status})."}
+    if not body.get("started"):
+        return {"ok": True, "message": "Le serveur envoie déjà les photos : elles arrivent dans l'atelier."}
+    return {"ok": True, "message": "Le serveur envoie les photos reçues : elles arrivent dans l'atelier d'ici peu."}
+
+
 def station_name(cfg: Config) -> str:
     return (cfg.station_name or socket.gethostname() or "PC")[:60]
 
@@ -263,6 +292,8 @@ def main() -> int:
                 password = ""
             configure(st, home, cfg, p)
         print(f"Appairé : serveur {p.server_device_id[:7]}…, dossier {p.folder_id} -> {atelier_path(home, cfg)}")
+        if forget_old_secret(home):
+            print("remote.secret, qui ne sert plus, est supprimé.")
         return 0
     api = station_api(home, cfg)
     if api is None:

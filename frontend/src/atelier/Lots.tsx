@@ -8,6 +8,9 @@ import { rememberLot } from "./Mosaic";
 import { LotPreview } from "./LotPreview";
 import { JobBar, useJobs } from "./jobs";
 import { Steps } from "./Steps";
+import { hostProcessInbox } from "../library/hostWindow";
+
+const processInbox = hostProcessInbox(); // dans GalWin seulement
 
 /** Atelier, étape 1 : analyse de la boîte d'arrivée, puis les lots de l'atelier (un par mois et par dossier) avec leur
  * avancement ; on y choisit le lot à traiter. */
@@ -24,7 +27,9 @@ export function Lots() {
   const refresh = useCallback(() => {
     atelier.inbox().then(setInbox).catch((e) => setError((e as Error).message));
     atelier
-      .lots()
+      .arrivals() // photos reçues du serveur : rangées à leur date avant d'afficher les lots
+      .catch(() => undefined)
+      .then(() => atelier.lots())
       .then((r) => {
         setLots(r.lots);
         setPlanError(r.plan_error);
@@ -42,6 +47,22 @@ export function Lots() {
     const t = window.setInterval(() => atelier.inbox().then(setInbox).catch(() => {}), receiving ? 4000 : 15000);
     return () => window.clearInterval(t);
   }, [receiving]);
+
+  // GalWin : les lots arrivent aussi du serveur, par Syncthing (homelab#507) ; relus toutes les 15 s.
+  useEffect(() => {
+    if (!processInbox) return;
+    const t = window.setInterval(refresh, 15000);
+    return () => window.clearInterval(t);
+  }, [refresh]);
+  const [asking, setAsking] = useState(false);
+  const processNow = async () => {
+    if (!processInbox) return;
+    setAsking(true);
+    const answer = await processInbox();
+    setAsking(false);
+    setNote(answer.message);
+    if (answer.ok) window.setTimeout(refresh, 5000);
+  };
 
   // Analyse en tâche de fond (homelab#475, #481) : compte rendu dès que les lots sont dans l'atelier, pendant que les
   // miniatures se préparent ; l'avancement se retrouve en revenant sur l'écran.
@@ -76,6 +97,11 @@ export function Lots() {
           <h1>Les lots</h1>
           <div className="sub">Choisissez le lot à traiter. Le travail est enregistré au fil de l'eau : on peut revenir ici et reprendre plus tard.</div>
         </div>
+        {processInbox && (
+          <button className="btn primary" onClick={() => void processNow()} disabled={asking} title="Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure habituelle">
+            Traiter maintenant
+          </button>
+        )}
       </div>
       {error && <p className="error">{error}</p>}
       {planError && <p className="error">plan.json illisible, à corriger à la main : {planError}</p>}

@@ -18,7 +18,8 @@ Chaque rôle a les droits du précédent : lecteur (`reader`), opérateur (`oper
 
 Rôle du processus (homelab#509, `Settings.role`) : le serveur (`viewer`) n'a pas les routes de `EDITOR_ONLY`, qui ne
 sont pas montées (404) : atelier, opérations sur les fichiers, écritures de métadonnées, favoris, albums. Elles
-n'existent que dans le moteur local de GalWin (`editor`). Le classement par rôle de compte ci-dessous vaut pour les deux.
+n'existent que dans le moteur local de GalWin (`editor`). Le classement par rôle de compte ci-dessous vaut pour les
+deux.
 
 La gestion des instances n'est pas ici : elle appartient à la console, une autre application (docs/architecture.md).
 """
@@ -182,6 +183,7 @@ _add(
 _add(
     "operator",
     "POST",
+    "/api/atelier/arrivals",
     "/api/atelier/execute",
     "/api/atelier/groups",
     "/api/atelier/groups/{gid}/check",

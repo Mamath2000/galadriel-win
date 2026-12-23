@@ -196,3 +196,37 @@ def test_a_lot_already_there_under_another_case_receives_the_photos(app, station
     later(app, 4 * HOUR)
     app.state.hub.transfers.poll()
     assert [d.name for d in paths.atelier.iterdir() if not d.name.startswith(".")] == [lot.name.upper()]
+
+
+def test_transferred_photos_are_placed_by_date_when_galwin_reads_the_lots(app, paths):
+    """Le serveur n'écrit pas le plan : le moteur local range les photos reçues à leur date (l'écran Lots le demande),
+    et une photo arrivée plus tard rejoint sa place sans retrier les autres (homelab#507)."""
+    import subprocess
+
+    lot = paths.atelier / "2001-05 - test-op - Scans"
+    for name, day in (("a", 3), ("b", 1), ("c", 2)):
+        jpeg(lot / f"{name}.jpg")
+        subprocess.run(
+            [
+                "exiftool",
+                "-q",
+                "-overwrite_original",
+                f"-DateTimeOriginal=2001:05:0{day} 10:00:00",
+                str(lot / f"{name}.jpg"),
+            ],
+            check=True,
+        )
+    owner = authed(app)
+    assert owner.post("/api/atelier/arrivals").json() == {"placed": 3}
+    lots = owner.get("/api/atelier/lots").json()["lots"]
+    assert [x["name"] for x in lots] == [lot.name]
+    stems = lambda: [p["name"] for p in owner.get(f"/api/atelier/lots/{lots[0]['id']}").json()["photos"]]  # noqa: E731
+    assert stems() == ["b", "c", "a"]
+    jpeg(lot / "d.jpg")
+    subprocess.run(
+        ["exiftool", "-q", "-overwrite_original", "-DateTimeOriginal=2001:05:02 12:00:00", str(lot / "d.jpg")],
+        check=True,
+    )
+    assert owner.post("/api/atelier/arrivals").json() == {"placed": 1}
+    assert owner.post("/api/atelier/arrivals").json() == {"placed": 0}
+    assert stems() == ["b", "c", "d", "a"]

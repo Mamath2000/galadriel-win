@@ -328,6 +328,8 @@ const read = <T,>(url: string) => saved().then(() => call<T>(url));
 export const atelier = {
   inbox: () => call<InboxLot[]>(`${base}/inbox`),
   analyze: () => call<OpenJob>(`${base}/inbox/analyze`, { method: "POST" }),
+  /** Range à leur date les photos reçues du serveur (atelier partagé avec GalWin, homelab#507). */
+  arrivals: () => call<{ placed: number }>(`${base}/arrivals`, { method: "POST" }),
   jobs: () => call<{ jobs: OpenJob[] }>(`${base}/jobs`),
   sortLotByDate: (id: string) =>
     call<{ lot: LotSummary; photos: AtelierPhoto[] }>(`${base}/lots/${id}/sort-by-date`, { method: "POST" }),
