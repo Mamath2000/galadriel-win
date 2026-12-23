@@ -162,9 +162,17 @@ class Syncthing:
         return self.call("GET", "/rest/config/folders")  # type: ignore[return-value]
 
     def add_folder(
-        self, folder_id: str, label: str, path: Path, kind: str, devices: list[str], paused: bool = False
+        self,
+        folder_id: str,
+        label: str,
+        path: Path,
+        kind: str,
+        devices: list[str],
+        paused: bool = False,
+        trash_days: int = 0,
     ) -> None:
-        """Ajoute ou met à jour un dossier partagé avec `devices` (en plus de cet appareil, ajouté par Syncthing)."""
+        """Ajoute ou met à jour un dossier partagé avec `devices` (en plus de cet appareil, ajouté par Syncthing).
+        `trash_days` > 0 : ce que Syncthing supprime ou remplace va dans `.stversions/` pour ce nombre de jours."""
         if kind not in FOLDER_TYPES:
             raise ValueError(f"type de dossier inconnu : {kind!r}")
         cfg = {
@@ -176,6 +184,8 @@ class Syncthing:
             "paused": paused,
             "fsWatcherEnabled": True,
         }
+        if trash_days:
+            cfg["versioning"] = {"type": "trashcan", "params": {"cleanoutDays": str(trash_days)}}
         self.call("PUT", "/rest/config/folders/" + urllib.parse.quote(folder_id), cfg)
 
     def remove_folder(self, folder_id: str) -> None:

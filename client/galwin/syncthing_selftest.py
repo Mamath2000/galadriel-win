@@ -8,6 +8,7 @@ effacer le fichier de A."""
 
 from __future__ import annotations
 
+import shutil
 import socket
 import sys
 import tempfile
@@ -88,6 +89,56 @@ def chain(tmp: Path) -> None:
             st.stop()
 
 
+def atelier(tmp: Path) -> None:
+    """Atelier entier dans un dossier en envoi-réception (serveur <-> PC) : reprise d'un PC reparti de zéro."""
+    ps, pc, pn = free_tcp(), free_tcp(), free_tcp()
+    srv, pcs = Syncthing(tmp / "as"), Syncthing(tmp / "ac")
+    new = Syncthing(tmp / "an")  # le PC réinstallé : autre base, autre identifiant
+    try:
+        ids, idc = srv.start(), pcs.start()
+        srv.isolate(ps)
+        pcs.isolate(pc)
+        srv.add_device(idc, "pc", [f"tcp://127.0.0.1:{pc}"])
+        pcs.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
+        da, dc = tmp / "srv-atelier", tmp / "pc-atelier"
+        (da / "lot").mkdir(parents=True)
+        dc.mkdir()
+        srv.add_folder("a-atelier", "Atelier", da, "sendreceive", [idc], trash_days=30)
+        pcs.add_folder("a-atelier", "Atelier", dc, "sendreceive", [ids])
+
+        (da / "lot" / "x.jpg").write_bytes(b"x" * 3000)  # le serveur dépose un lot
+        wait("serveur -> PC (lot)", lambda: (dc / "lot" / "x.jpg").is_file())
+        (dc / "plan.json").write_text('{"groups": 1}', encoding="utf-8")  # le PC travaille
+        (dc / "lot" / "x.json").write_text("{}", encoding="utf-8")
+        wait("PC -> serveur (plan, json)", lambda: (da / "plan.json").is_file() and (da / "lot" / "x.json").is_file())
+        print("OK atelier : le serveur dépose un lot, le PC y écrit son plan, tout est répliqué des deux côtés")
+
+        (dc / "lot" / "x.jpg").unlink()  # l'export déplace l'original vers l'archive
+        wait("suppression propagée", lambda: not (da / "lot" / "x.jpg").exists())
+        kept = list((da / ".stversions").rglob("x*.jpg"))
+        assert kept, "versionnage en corbeille : l'original supprimé doit rester dans .stversions"
+        print("OK atelier : la suppression de l'export se propage ; l'original reste dans .stversions du serveur")
+
+        pcs.stop()  # le PC est réinstallé : dossier effacé, nouvelle base, nouvel identifiant
+
+        shutil.rmtree(dc)
+        dc.mkdir()
+        idn = new.start()
+        new.isolate(pn)
+        srv.remove_device(idc)
+        srv.add_device(idn, "pc", [f"tcp://127.0.0.1:{pn}"])
+        new.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
+        srv.add_folder("a-atelier", "Atelier", da, "sendreceive", [idn], trash_days=30)
+        new.add_folder("a-atelier", "Atelier", dc, "sendreceive", [ids])
+        wait("reprise à zéro", lambda: (dc / "plan.json").is_file() and (dc / "lot" / "x.json").is_file(), 120)
+        assert (dc / "plan.json").read_text(encoding="utf-8") == '{"groups": 1}'
+        assert (da / "plan.json").is_file() and (da / "lot" / "x.json").is_file(), "le serveur ne doit rien perdre"
+        print("OK atelier : PC reparti de zéro (nouvel identifiant) : plan et JSON reviennent, le serveur est intact")
+    finally:
+        for st in (srv, pcs, new):
+            st.stop()
+
+
 def main() -> int:
     utf8_console()
     if not find_syncthing():
@@ -138,6 +189,7 @@ def main() -> int:
         assert not a.running and not b.running
         print("OK arrêt propre")
         chain(tmp)
+        atelier(tmp)
     print("\nG3 Syncthing : OK")
     return 0
 
