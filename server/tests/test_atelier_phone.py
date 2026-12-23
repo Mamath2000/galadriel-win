@@ -2,7 +2,6 @@
 gardé, GPS de la photo prioritaire, export sans ré-encodage, rotation par l'orientation seule."""
 
 import json
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +13,7 @@ from app.atelier.exif import describe
 from app.atelier.files import photo_id
 from app.atelier.inbox import lot_id
 from app.images import orientation_for
+from app.library.exiftool import run_once
 from app.metadata import exiftool_available
 
 pytestmark = pytest.mark.skipif(not exiftool_available(), reason="exiftool absent")
@@ -23,8 +23,8 @@ CORNERS = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
 
 
 def exif(path: Path, *tags: str) -> dict:
-    out = subprocess.run(["exiftool", "-json", "-n", *tags, str(path)], capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)[0]
+    out = run_once(["-json", "-n", *tags, str(path)])
+    return json.loads(out.decode("utf-8"))[0]
 
 
 def phone_jpeg(path: Path, when: str | None, gps: bool = True, orientation: int = 1, size=(800, 600)) -> Path:
@@ -41,7 +41,7 @@ def phone_jpeg(path: Path, when: str | None, gps: bool = True, orientation: int 
         args += ["-GPSLatitude=47.48", "-GPSLatitudeRef=N", "-GPSLongitude=3.1", "-GPSLongitudeRef=W"]
     if orientation != 1:
         args.append(f"-Orientation#={orientation}")
-    subprocess.run(["exiftool", *args, str(path)], check=True, capture_output=True)
+    run_once([*args, str(path)])
     return path
 
 
@@ -348,7 +348,7 @@ def test_all_the_exif_is_shown_by_section(client, lot):
     f = lot / "a.jpg"
     tags = ["-ExposureTime=1/1250", "-FocalLength=6.81", "-FocalLengthIn35mmFormat=24", "-GPSAltitude=6",
             "-GPSAltitudeRef=0", "-OffsetTimeOriginal=+02:00", "-UserComment=à la plage"]  # fmt: skip
-    subprocess.run(["exiftool", "-overwrite_original", *tags, str(f)], check=True, capture_output=True)
+    run_once(["-overwrite_original", *tags, str(f)])
     before = f.read_bytes()
     body, sections, others = exif_rows(client, "a")
     assert body["file"] == "a.jpg" and list(sections) == ["Prise de vue", "Appareil", "Position", "Fichier"]

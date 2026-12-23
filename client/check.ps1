@@ -1,0 +1,32 @@
+# Vérifications du poste Windows (pas de make ici) : ruff, tsc, build du front, pytest, selftest GalWin.
+#   powershell -ExecutionPolicy Bypass -File client\check.ps1 [-SkipTests]
+# Prérequis : client\poc\setup.ps1 (venv racine, exiftool et Syncthing dans tools\), `npm ci` dans frontend\.
+param([switch]$SkipTests)
+$ErrorActionPreference = "Stop"
+$env:PYTHONUTF8 = "1"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$py = "$root\.venv\Scripts\python.exe"
+$env:PATH = "$root\tools\exiftool;$env:PATH"
+
+function Step($name, [scriptblock]$body) {
+    Write-Host "`n== $name" -ForegroundColor Cyan
+    & $body
+    if ($LASTEXITCODE -ne 0) { throw "échec : $name" }
+}
+
+Push-Location "$root\server"
+try {
+    Step "ruff format" { & $py -m ruff format --check app tests }
+    Step "ruff check" { & $py -m ruff check app tests }
+    if (-not $SkipTests) { Step "pytest" { & $py -m pytest -q } }
+} finally { Pop-Location }
+
+Push-Location "$root\frontend"
+try {
+    Step "tsc" { npx tsc --noEmit }
+    Step "build" { npm run build }
+} finally { Pop-Location }
+
+Step "selftest GalWin" { & "$root\client\poc\selftest.ps1" }
+Write-Host "`nTout est passé." -ForegroundColor Green

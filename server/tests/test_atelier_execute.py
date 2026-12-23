@@ -18,7 +18,7 @@ from app.metadata import exiftool_available
 
 pytestmark = pytest.mark.skipif(not exiftool_available(), reason="exiftool absent")
 
-LOT = "2026-11-28 14:05"
+LOT = "2026-11-28 14h05"
 SCANS = PRESETS["scans"].model_dump()
 CORNERS = [[0.125, 0.122], [0.875, 0.122], [0.875, 0.878], [0.125, 0.878]]  # cadre de make_slide
 
@@ -170,7 +170,7 @@ def test_numbering_continues(paths, client, settings):
 def test_ready_groups_and_discarded(paths, client, settings):
     a = put(paths, LOT, "a", state="checked")
     put(paths, LOT, "x", state="discarded")
-    other = "2026-11-29 09:00"
+    other = "2026-11-29 09h00"
     b = put(paths, other, "b", state="checked")
     put(paths, other, "y", state="discarded")
     put(paths, other, "t")  # lot pas fini : ses écartées restent

@@ -339,6 +339,8 @@ def test_failed_attempts_are_rate_limited(env):
 
 @pytest.fixture
 def paris(monkeypatch):
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset absent sous Windows : vérifié sur dev-hub")
     monkeypatch.setenv("TZ", "Europe/Paris")
     time.tzset()
     yield

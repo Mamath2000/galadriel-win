@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from app.db import Database
 from app.db.models import DatePrecision, DateSource, Folder, Photo, Tag, TagCategory
 from app.library import Scanner, dates, thumbs
+from app.library.exiftool import run_once
 from app.library.scanner import parse_tags, walk
 from app.metadata import exiftool_available, xmp_date
 
@@ -110,7 +111,7 @@ def test_tags_from_keywords():
 
 
 def exif(path, *args):
-    subprocess.run(["exiftool", "-q", "-overwrite_original", *args, str(path)], check=True)
+    run_once(["-q", "-overwrite_original", *args, str(path)])  # stdin UTF-8, as the app does
 
 
 def jpg(path: Path, size=(640, 480), color=(200, 180, 150)):

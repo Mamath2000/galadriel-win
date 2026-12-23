@@ -1,6 +1,7 @@
 """Index de la bibliothèque : schéma, migrations, requêtes portables, sauvegarde et reconstruction."""
 
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, inspect, select, text
@@ -312,9 +313,7 @@ def test_backup_roundtrip_and_rebuild(db, tmp_path):
 
     out = backup.rebuild(db, tmp_path / "backups", rescan)
     assert out["scan"] == "ok" and out["albums"] == 1 and out["favorites"] == 1
-    assert list((tmp_path / "backups").glob("backup-*.json")) == [
-        tmp_path / "backups" / out["backup"].rsplit("/", 1)[1]
-    ]
+    assert list((tmp_path / "backups").glob("backup-*.json")) == [tmp_path / "backups" / Path(out["backup"]).name]
     with db.session() as s:
         after = backup.export_data(s)
         assert s.scalar(select(func.count()).select_from(Photo)) == 5

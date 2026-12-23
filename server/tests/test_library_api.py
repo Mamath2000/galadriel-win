@@ -1,6 +1,5 @@
 """API de consultation `/api/library/*` : comptes, couvertures, pagination par curseur, miniatures."""
 
-import subprocess
 from datetime import date, datetime
 from pathlib import PurePosixPath
 from unittest.mock import ANY
@@ -12,6 +11,7 @@ from sqlalchemy import select
 
 from app.db.models import Album, AlbumMatch, DatePrecision, DateSource, Favorite, Folder, Photo, Tag
 from app.library import Scanner, thumbs
+from app.library.exiftool import run_once
 from app.main import create_app
 from app.metadata import exiftool_available
 from app.service import photo_id
@@ -136,7 +136,7 @@ def _jpg(path, *exif_args, fmt="JPEG"):
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (400, 300), (180, 160, 140)).save(path, fmt)
     if exif_args:
-        subprocess.run(["exiftool", "-q", "-overwrite_original", *exif_args, str(path)], check=True)
+        run_once(["-q", "-overwrite_original", *exif_args, str(path)])
     return path
 
 

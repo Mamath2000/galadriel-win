@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.db.models import Favorite, Folder, LibraryOp, OpStatus, Photo
 from app.library import Scanner, thumbs
 from app.library import ops as ops_mod
+from app.library.exiftool import run_once
 from app.library.ops import TRASH, LibraryOps, OpBusy, OpError, Request, check_name
 from app.library.writer import write_lock
 from app.main import create_app
@@ -479,12 +480,9 @@ def test_journal_data_keeps_what_undo_needs(lib):
 
 
 def read(path: Path, *tags: str) -> dict:
-    import subprocess
 
-    out = subprocess.run(
-        ["exiftool", "-j", "-G1", *(f"-{t}" for t in tags), str(path)], capture_output=True, text=True, check=True
-    )
-    row = json.loads(out.stdout)[0]
+    out = run_once(["-j", "-G1", *(f"-{t}" for t in tags), str(path)])
+    row = json.loads(out.decode("utf-8"))[0]
     row.pop("SourceFile")
     return row
 

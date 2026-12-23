@@ -156,7 +156,7 @@ def test_commands_name_their_instance(settings, monkeypatch, capsys):
     assert db_command(["upgrade"]) == 0
     assert capsys.readouterr().out.split("\n")[:2] == ["test : à jour", "voisins : à jour"]
     assert db_command(["export", "--instance", "voisins"]) == 0
-    assert "/instances/voisins/state/backups/" in capsys.readouterr().out
+    assert "/instances/voisins/state/backups/" in capsys.readouterr().out.replace("\\", "/")
     assert library_command(["scan", "--instance", "absente"]) == 2
     assert "instance inconnue" in capsys.readouterr().err
     with pytest.raises(SystemExit):  # jamais d'instance devinée

@@ -309,7 +309,10 @@ def test_usage_is_measured_in_the_background(manager, app, blank):
     app.state.hosting.usage.wait()
     library = blank.instances / "famille" / "library"
     make_scan(library / "a.jpg")
-    (library / "lien").symlink_to(blank.data)  # jamais suivi
+    try:
+        (library / "lien").symlink_to(blank.data)  # jamais suivi
+    except OSError:
+        pytest.skip("lien symbolique refusé (Windows sans mode développeur) : vérifié sur dev-hub")
     app.state.hosting.usage._measures.clear()
     manager.get("/api/instances")
     app.state.hosting.usage.wait()

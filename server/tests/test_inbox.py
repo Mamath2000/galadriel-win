@@ -11,7 +11,7 @@ from app.atelier import Atelier
 from app.atelier.inbox import Inbox, lot_id, raw_pairs
 from app.metadata import exiftool_available
 
-LOT = "2026-11-28 14:05"
+LOT = "2026-11-28 14h05"
 LATER = 120  # secondes après la création des fichiers : stables
 NOV = datetime(2026, 11, 28, 14, 5).timestamp()  # date des fichiers créés par `fill`, sans EXIF de date
 DEST = f"2026-11 - {LOT}"  # lot du mois dans l'atelier (homelab#480)

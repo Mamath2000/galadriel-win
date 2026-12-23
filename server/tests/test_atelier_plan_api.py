@@ -6,8 +6,8 @@ from conftest import choose, make_scan, validate
 from app.atelier import Atelier
 from app.atelier.files import photo_id
 
-LOT_A = "2026-11-26 10:12"
-LOT_B = "2026-11-28 14:05"
+LOT_A = "2026-11-26 10h12"
+LOT_B = "2026-11-28 14h05"
 
 
 @pytest.fixture

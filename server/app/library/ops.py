@@ -1163,9 +1163,10 @@ def _read_tags(et: ExifTool, paths: list[Path], tags: list[str]) -> dict[str, di
     body = et.run(["-j", "-G1", "-n", "-charset", "filename=utf8", *(f"-{t}" for t in tags), *map(str, paths)])
     rows = json.loads(body) if body.strip() else []
     out = {str(p): {} for p in paths}
+    by_posix = {p.as_posix(): str(p) for p in paths}  # exiftool reports SourceFile with `/` on Windows too
     for row in rows:
-        src = row.pop("SourceFile", None)
-        if src in out:
+        src = by_posix.get(str(row.pop("SourceFile", None)).replace("\\", "/"))
+        if src is not None:
             out[src] = row
     return out
 

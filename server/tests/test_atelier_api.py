@@ -9,7 +9,7 @@ from app.atelier.files import photo_id
 from app.atelier.inbox import lot_id
 from app.atelier.previews import sneak_peek
 
-LOT = "2026-11-28 14:05"
+LOT = "2026-11-28 14h05"
 
 
 @pytest.fixture

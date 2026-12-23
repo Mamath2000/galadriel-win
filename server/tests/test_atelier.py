@@ -9,7 +9,7 @@ from app.atelier.files import PhotoTag, photo_id, write_json_atomic
 from app.atelier.values import resolve, without_group_values
 from app.db.models import DatePrecision, TagCategory
 
-LOT = "2026-11-28 14:05"
+LOT = "2026-11-28 14h05"
 
 
 @pytest.fixture

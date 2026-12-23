@@ -243,11 +243,11 @@ def describe(instances_root: Path, data_root: Path, records) -> list[dict]:
                 "name": r.name,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
                 "group": f"galadriel-{r.id}",
-                "root": str(base),
+                "root": base.as_posix(),
                 "include": INCLUDE,
                 "exclude": EXCLUDE,
                 # en plus de `root` : la boîte d'arrivée de l'instance, relative à GALADRIEL_DATA (homelab#471)
-                "extra": [{"path": str(inbox), "exclude": INBOX_EXCLUDE}],
+                "extra": [{"path": inbox.as_posix(), "exclude": INBOX_EXCLUDE}],
             }
         )
     return out
