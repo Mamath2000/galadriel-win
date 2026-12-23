@@ -8,98 +8,62 @@ sidebar_position: 1
 
 ## Docker compose
 
-Le `docker-compose.yml` du dépôt lance trois services : Galadriel (API + interface sur le port 8000), sa
-[console](comptes.md#console) de gestion des instances (même image, port 8010) et Syncthing (réception des scans depuis le
-téléphone, administration sur le port 8384).
+Le dépôt fournit `compose.sample.yml`, qui utilise l'image publiée sur Docker Hub (`mathmath350/galadriel`), et le modèle
+`.env.example`. Rien n'est à construire ni à cloner sur le serveur.
 
-```bash
-cp .env.example .env
-docker compose build
-docker compose up -d
-# http://<serveur>:8010 : créer le gestionnaire, puis la première instance et son propriétaire
-```
+1. Dans un dossier du serveur, copier `compose.sample.yml` sous le nom `docker-compose.yml` et `.env.example` sous le nom
+   `.env`.
+2. Régler `.env` : l'utilisateur (`PUID`, `PGID` : `id -u`, `id -g`) et les emplacements :
 
-Galadriel sert **toutes les instances** du registre ; une instance créée par la console l'est aussitôt, sans
-redémarrage. Chacun se connecte à la même adresse (port 8000) et arrive dans son instance.
+   | Variable | Défaut | Contenu |
+   |---|---|---|
+   | `GALADRIEL_CONSOLE_DATA` | `./data` | Base de la console `core.db` (instances, comptes, réglages) et lieux GeoNames |
+   | `GALADRIEL_INSTANCES` | `./instances` | `<id>/library/` : bibliothèque ; `<id>/state/` : base de l'instance, miniatures (~4 Go pour 48 000 photos), aperçus |
+   | `GALADRIEL_INBOX` | `./inbox` | `<id>/` : scans reçus ; `<id>/.atelier/` : [atelier](atelier.md) |
+   | `GALADRIEL_ARCHIVES` | `./archives` | `<id>/` : originaux, RAW et JSON après export ; peut être sur un autre disque |
+   | `GALADRIEL_CONSOLE_SECRETS` | `./secrets` | Mot de passe SMTP et clé de Syncthing saisis dans la console ; monté dans son seul service, jamais dans `galadriel` |
+
+3. Créer ces dossiers **avant le premier démarrage**, avec l'utilisateur choisi, sinon Docker les crée pour `root` et
+   Galadriel ne peut pas y écrire (il s'arrête alors en nommant la variable en cause, `docker compose logs console`) :
+
+   ```bash
+   mkdir -p data instances inbox archives secrets syncthing
+   # si PUID:PGID n'est pas l'utilisateur courant :
+   sudo chown 1000:1000 data instances inbox archives secrets syncthing
+   ```
+4. Démarrer : `docker compose up -d`. Trois services : Galadriel (port 8000), sa [console](comptes.md#console)
+   (port 8010) et [Syncthing](syncthing.md) (port 8384).
+5. Ouvrir `http://<serveur>:8010` : créer le gestionnaire, puis la première instance et son propriétaire. Son mot de passe
+   temporaire n'est affiché qu'une fois.
+6. Le propriétaire se connecte sur `http://<serveur>:8000`.
 
 **Le port 8010 reste sur le réseau local** : ne jamais le publier derrière le proxy inverse, qui n'expose que le 8000.
 
-Un seul volume, `./data:/data`, la racine des données (`GALADRIEL_DATA`) :
+Galadriel sert **toutes les instances** ; une instance créée par la console l'est aussitôt, sans redémarrage. Les
+conteneurs tournent sans capacité Linux et avec un système de fichiers en lecture seule, hors de ces emplacements.
 
-| Dossier | Contenu |
-|---|---|
-| `console/` | Base commune `core.db` : registre des instances, comptes, sessions, gestionnaires et journal de la console |
-| `shared/geonames/` | Lieux GeoNames, communs à toutes les instances |
-| `inbox/<id>/` | Boîte d'arrivée : scans reçus par Syncthing. Les fichiers en sont déplacés vers l'atelier à l'ouverture d'un lot, jamais modifiés |
-| `inbox/<id>/.atelier/` | [Atelier d'import](atelier.md) : lots ouverts, JSON par photo, `plan.json` ; partagé avec le PC [GalWin](galwin.md) s'il y en a un (homelab#507) |
-| `instances/<id>/library/` | Bibliothèque de photos, reçue du PC [GalWin](galwin.md#publication) par la publication (homelab#508) ; le serveur l'indexe et ne la modifie pas |
-| `instances/<id>/archive/` | Originaux, RAW et JSON après export, un sous-dossier par exécution |
-| `instances/<id>/state/` | Base de l'instance (`galadriel.db`), miniatures (`thumbs/`, ~4 Go pour 48 000 photos), aperçus, sauvegardes JSON (`backups/`) |
+### Ensuite, au besoin
 
-Syncthing voit les boîtes d'arrivée et les ateliers (`./data/inbox`) et les instances (`./data/instances`) ; la console
-n'y partage que les dossiers des téléphones, l'atelier et la bibliothèque d'une instance qui a un PC GalWin. La synchro
-se règle avec `syncthing.env` ([Syncthing et téléphone](syncthing.md)).
+- **E-mails** (invitations, mot de passe oublié) : dans la console, l'adresse publique (écran **Réglages**) et le
+  compte d'envoi (écran **E-mails**) ; voir [E-mails](configuration.md#e-mails).
+- **Synchro des téléphones et de GalWin** : Syncthing démarre avec le reste ; mettre un mot de passe à son interface
+  (port 8384) et copier sa clé d'API dans la console, écran **Syncthing** ; voir [Syncthing et téléphone](syncthing.md).
+- **Lieux GeoNames** (coordonnées GPS des lieux), une fois : `docker compose exec galadriel python -m app.geo import`, voir
+  [Lieux GeoNames](atelier.md#lieux-geonames).
+- **Bibliothèque** : elle arrive par la [publication](galwin.md#publication) depuis GalWin ; le serveur l'indexe et ne la
+  modifie pas. Tant que l'on teste, publier une copie, jamais l'original. Scan à la main :
+  `docker compose exec galadriel python -m app.library scan --instance <id>`.
+- **Mot de passe perdu** : celui d'un propriétaire se remplace depuis la console, celui d'un gestionnaire par
+  `docker compose exec console python -m app.console reset-manager <identifiant>`.
 
-Pour que les proches reçoivent une invitation et puissent remplacer un mot de passe oublié, régler l'envoi des
-[e-mails](configuration.md#e-mails) : fichier `smtp.env` à côté du compose et `GALADRIEL_PUBLIC_URL` dans le `.env`.
+### Mettre à jour
 
-Les comptes suivants se créent dans l'application, voir
-[Comptes](comptes.md#console) ; un mot de passe de propriétaire perdu se remplace
-depuis la console, celui d'un gestionnaire par
-`docker compose exec console python -m app.console reset-manager <identifiant>`.
+`docker compose pull && docker compose up -d`. Les migrations des bases sont appliquées au démarrage. Une instance qui ne
+peut pas être ouverte (base illisible, dossier ou disque d'archives absent) est signalée dans les journaux et répond `503` à
+ses comptes ; les autres continuent. Quand `compose.sample.yml` change, reporter le changement dans le compose du serveur.
 
-Les migrations de toutes les bases sont appliquées au démarrage du conteneur. Une instance qui ne peut pas être ouverte
-(base illisible, dossier absent) est signalée dans les journaux et répond `503` à ses comptes ; les autres continuent. L'indexation de la bibliothèque se lance à la
-demande : `docker compose exec galadriel python -m app.library scan --instance <id>` (voir [Bibliothèque et scan](bibliotheque.md)).
-
-## Unraid
-
-Pour tester avec la base complète de photos, le dépôt fournit `compose.unraid.yml`, qui utilise l'image publiée sur Docker
-Hub (`mathmath350/galadriel`) au lieu de la construire.
-
-1. Sur Unraid, créer le dossier du compose (par défaut `/mnt/user/appdata/galadriel`) et y copier `compose.unraid.yml`
-   sous le nom `docker-compose.yml` (**pas** le `docker-compose.yml` du dépôt, qui construit l'image sur place).
-2. À côté, créer en partant des modèles `*.example` du dépôt :
-   - `.env` (facultatif : sans lui, les valeurs par défaut du compose s'appliquent, données dans `/mnt/user/galadriel`) :
-     `GALADRIEL_DATA_DIR`, `SYNCTHING_CONFIG_DIR`, `PUID`, `PGID`, ports, `GALADRIEL_PUBLIC_URL` (voir les commentaires
-     du compose) ;
-   - `smtp.env` pour les [e-mails](configuration.md#e-mails) et `syncthing.env` pour la
-     [synchro du téléphone](configuration.md#syncthing), tous deux en `chmod 600`.
-3. Créer les dossiers de données **avant le premier démarrage** et les donner à `PUID:PGID`, sinon Docker les crée pour
-   `root` : Galadriel ne peut pas écrire et Syncthing redémarre en boucle. Avec les valeurs par défaut :
-   ```bash
-   mkdir -p /mnt/user/galadriel/inbox /mnt/user/galadriel/instances /mnt/user/appdata/galadriel/syncthing
-   chown -R 99:100 /mnt/user/galadriel /mnt/user/appdata/galadriel/syncthing
-   ```
-4. Lancer la stack : depuis le poste de dev, après une [release dev](developpement.md#release), `make publish` (récupère
-   la dernière image `dev` et relance) ; sinon `docker compose up -d`.
-5. Ouvrir la console (port `GALADRIEL_CONSOLE_PORT`, 8010 par défaut) : créer le gestionnaire, puis l'instance.
-6. La bibliothèque arrive par la **publication** depuis GalWin (appairage du PC, puis « Publier ») : le serveur ne
-   l'écrit pas, et l'indexe après chaque publication. Tant que l'on teste, publier une copie, jamais l'original.
-7. Scan à la main, au besoin : `docker compose exec galadriel python -m app.library scan --instance <id>`.
-8. Lieux GeoNames (coordonnées GPS des lieux), une fois : `docker compose exec galadriel python -m app.geo import`, voir
-   [Lieux GeoNames](atelier.md#lieux-geonames).
-
-Le conteneur tourne avec l'utilisateur d'Unraid (`99:100`, `nobody:users`), sans capacité Linux et avec un système de
-fichiers en lecture seule : les fichiers créés dans les partages restent à l'utilisateur d'Unraid. La racine des données
-(`GALADRIEL_DATA_DIR`) doit être **accessible en écriture** à cet utilisateur.
-
-### Mettre à jour un serveur déjà installé
-
-`make publish` récupère l'image et relance la stack, mais **ne recopie pas le compose** : le `docker-compose.yml` du
-dossier d'Unraid reste celui copié à l'installation. Quand `compose.unraid.yml` change, reporter le changement à la main
-dans ce fichier, puis lancer `make publish`.
-
-Publication de la bibliothèque (homelab#508) : le service `syncthing` doit voir les instances. Repérer, dans le service
-`galadriel`, le chemin monté sur `/data` (la racine des données, `/mnt/user/galadriel` par défaut), et ajouter sous la
-ligne `…/inbox:/var/syncthing/inbox` du service `syncthing` le même chemin suivi de `/instances` :
-
-```yaml
-      - /mnt/user/galadriel/instances:/var/syncthing/instances   # même racine que /data et /inbox
-```
-
-Sans ce volume, rien ne casse : la console refuse de partager la bibliothèque et le signale (« volume des instances »).
-Ensuite, dans la console, « Tester et appliquer ».
+**Installation antérieure à ces quatre emplacements** (un seul volume `/data`) : pas de reprise automatique, repartir d'une
+installation neuve. Les anciens dossiers ne sont ni lus ni modifiés.
 
 ## Proxy inverse
 
@@ -121,7 +85,7 @@ de l'atelier ne passent pas par le proxy (Syncthing, port 22000).
 ## Téléphone
 
 Sur Android, **Syncthing-Fork** envoie le dossier de scans vers la boîte d'arrivée de l'instance
-(`data/inbox/<id>`), en **Envoi seul** sur le téléphone et en **Réception seule** sur le serveur. Appairage pas
+(`inbox/<id>`), en **Envoi seul** sur le téléphone et en **Réception seule** sur le serveur. Appairage pas
 à pas, réseau hors Wi-Fi et dépannage : [Syncthing et téléphone](syncthing.md).
 
 ## Prérequis hors Docker

@@ -1,4 +1,4 @@
-"""Schéma de la base commune (`GALADRIEL_DATA/console/core.db`, homelab#457) : ce qui concerne l'hébergement, jamais le
+"""Schéma de la base commune (`GALADRIEL_CONSOLE_DATA/core.db`, homelab#457) : ce qui concerne l'hébergement, jamais le
 contenu des photos. Registre des instances, comptes et sessions, gestionnaires de la console et leur journal, e-mails à
 envoyer et liens à usage unique (homelab#458).
 
@@ -29,7 +29,7 @@ class CoreBase(DeclarativeBase):
 
 
 class InstanceRecord(CoreBase):
-    """Une instance du registre : une photothèque hébergée, dans `GALADRIEL_DATA/instances/<id>/`."""
+    """Une instance du registre : une photothèque hébergée, dans `GALADRIEL_INSTANCES/<id>/`."""
 
     __tablename__ = "instance"
 
@@ -138,6 +138,18 @@ class ConsoleEvent(CoreBase):
     # pas de clé étrangère : le journal survit à ce qu'il nomme
     instance_id: Mapped[str | None] = mapped_column(String(32))
     summary: Mapped[str] = mapped_column(String(500))
+
+
+class ServerSettings(CoreBase):
+    """Réglages du serveur modifiés dans la console, écran « Réglages » (une seule ligne) ; lecture et écriture dans
+    `server_settings.py`. Sans secret : Galadriel lit aussi cette base."""
+
+    __tablename__ = "server_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    public_url: Mapped[str] = mapped_column(String(300), default="", server_default="")  # vide : non réglée ici
+    max_scans: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
 
 
 class AccountLink(CoreBase):

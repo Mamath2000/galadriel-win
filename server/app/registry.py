@@ -1,16 +1,14 @@
 """Registre des instances, dans la base commune (homelab#457).
 
-Seule la console crée une instance (`python -m app.console create-instance`, puis son interface) : il n'y a pas
-d'instance par défaut. Galadriel lit le registre pour savoir quelles instances il sert.
+Seule la console crée une instance (son écran « Instances », ou en secours `python -m app.console create-instance`) :
+il n'y a pas d'instance par défaut. Galadriel lit le registre pour savoir quelles instances il sert.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from sqlalchemy import select
 
-from .config import Settings
+from .config import Roots, Settings
 from .db import Database
 from .db.core import INSTANCE_ID, InstanceRecord
 from .instance import Instance, InstancePaths
@@ -25,9 +23,9 @@ class RegistryError(Exception):
 
 
 class Registry:
-    def __init__(self, core: Database, instances: Path):
+    def __init__(self, core: Database, roots: Roots):
         self.core = core
-        self.instances = instances  # GALADRIEL_DATA/instances
+        self.roots = roots
 
     def list(self) -> list[InstanceRecord]:
         with self.core.session() as s:
@@ -46,7 +44,7 @@ class Registry:
         return found
 
     def paths(self, instance_id: str) -> InstancePaths:
-        return InstancePaths.under(self.instances, instance_id)
+        return InstancePaths.under(self.roots, instance_id)
 
     def create(self, instance_id: str, name: str | None = None) -> InstanceRecord:
         """Inscrit une instance et crée son arborescence et sa base. L'identifiant est figé : c'est le nom de son
@@ -55,16 +53,14 @@ class Registry:
             raise RegistryError("identifiant invalide : 2 à 32 caractères, minuscules, chiffres et tirets", 422)
         if self.get(instance_id) is not None:
             raise RegistryError(f"l'instance {instance_id!r} existe déjà")
-        base = self.instances / instance_id
-        if base.exists() and any(base.iterdir()):
-            raise RegistryError(f"le dossier {base} existe déjà et n'est pas vide")
-        inbox = self.paths(instance_id).inbox
-        if inbox.exists() and any(inbox.iterdir()):
-            raise RegistryError(f"le dossier {inbox} existe déjà et n'est pas vide")
+        paths = self.paths(instance_id)
+        for folder in (paths.root, paths.inbox, paths.archive):
+            if folder.exists() and any(folder.iterdir()):
+                raise RegistryError(f"le dossier {folder} existe déjà et n'est pas vide")
         record = InstanceRecord(id=instance_id, name=(name or "").strip() or instance_id)
         with self.core.session() as s:
             s.add(record)
-        inst = Instance.open(self.instances, instance_id)
+        inst = Instance.open(self.roots, instance_id)
         inst.db.dispose()
         return record
 
@@ -97,7 +93,7 @@ def open_instance(settings: Settings, instance_id: str) -> Instance:
     """Une instance du registre pour une commande (`--instance`) ; `RegistryError` si elle est inconnue."""
     core = open_core(settings)
     try:
-        Registry(core, settings.instances).require(instance_id)
+        Registry(core, settings.roots).require(instance_id)
     finally:
         core.dispose()
-    return Instance.open(settings.instances, instance_id, trash_days=settings.trash_days)
+    return Instance.open(settings.roots, instance_id, trash_days=settings.trash_days)

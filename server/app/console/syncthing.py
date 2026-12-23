@@ -1,19 +1,33 @@
-"""Écran « Syncthing » de la console (homelab#471) : réglages en lecture seule (ils viennent de `syncthing.env`), test
-de connexion, et pour chaque instance : synchro activée, téléphones et dossiers en nombre, dernière application,
-erreurs. Jamais un nom de fichier ; la console n'active ni ne valide rien pour un utilisateur.
+"""Écran « Syncthing » de la console (homelab#471) : adresse et clé de l'API (gardée dans le fichier de secrets
+de la console, jamais renvoyée), test de connexion, et pour chaque instance : synchro activée, téléphones et dossiers en
+nombre, dernière application, erreurs. Jamais un nom de fichier ; la console n'active ni ne valide rien pour un
+utilisateur.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from dataclasses import replace
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import func, select
 
 from ..db.core import SyncDevice, SyncFolder, SyncInstance, SyncRequest, SyncRequestStatus, SyncState
-from ..sync.syncthing import KeyRefused, Rejected, Unavailable
+from ..server_settings import valid_url
+from ..sync.syncthing import KeyRefused, Rejected, SyncthingSettings, Unavailable
 from ..sync.worker import Reconciler
+from .hosting import Hosting
+from .secret_file import SecretFile
 
 
-def create_syncthing_router(sync: Reconciler) -> APIRouter:
+class ConnectionBody(BaseModel):
+    url: str = Field(max_length=300)  # "" efface la connexion, clé comprise
+    # "" : garde celle qui est enregistrée. Elle part dans un en-tête HTTP : ASCII visible seulement.
+    api_key: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[!-~]*$")] = ""
+
+
+def create_syncthing_router(sync: Reconciler, hosting: Hosting, secrets: SecretFile) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/syncthing")
@@ -56,6 +70,26 @@ def create_syncthing_router(sync: Reconciler) -> APIRouter:
                     for r in rows
                 ],
             }
+
+    @router.put("/api/syncthing/settings")
+    def set_connection(body: ConnectionBody, request: Request):
+        before, url = sync.settings, body.url.strip().rstrip("/")
+        if url:
+            if not valid_url(url):
+                raise HTTPException(422, "invalid_syncthing_url")
+            # comme le mot de passe SMTP : la clé enregistrée ne part jamais vers une autre adresse
+            api_key = body.api_key or (before.api_key if url == before.url else "")
+            if not api_key:
+                raise HTTPException(422, "syncthing_key_required")
+            after = replace(before, url=url, api_key=api_key)
+        else:
+            after = SyncthingSettings()
+        if after != before:
+            secrets.put("syncthing", {"url": after.url, "api_key": after.api_key} if url else {})
+            sync.configure(after)
+            summary = f"Connexion à Syncthing modifiée ({url})" if url else "Connexion à Syncthing effacée"
+            hosting.record(request.state.user.username, "settings_updated", None, summary)
+        return overview()
 
     @router.post("/api/syncthing/test")
     def test():

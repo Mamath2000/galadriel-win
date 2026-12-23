@@ -1,8 +1,8 @@
 # Makefile pour Galadriel — `make` ou `make help` liste les commandes
-.PHONY: help install dev start stop logs demo lint fmt test build check audit clean version \
-        docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish geonames-import-unraid \
+.PHONY: help install dev dev-syncthing start stop logs demo lint fmt test build check audit clean version \
+        docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish geonames-import-remote \
         db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench geonames-import \
-        console instance-create instance-list account-reset manager-create manager-reset
+        account-reset manager-reset
 .DEFAULT_GOAL := help
 
 # Source unique de la version : server/pyproject.toml (aligné par les releases sur frontend/package.json)
@@ -20,22 +20,22 @@ WEB_PORT ?= 5173
 # Console « Gestion des instances » : API et interface Vite, à part de celles de Galadriel
 CONSOLE_PORT     ?= 8010
 CONSOLE_WEB_PORT ?= 5174
+# Interface et API du Syncthing d'essai (make dev-syncthing)
+SYNCTHING_PORT   ?= 8384
 LOG      ?= info
-# Compte SMTP de la console (homelab#458), hors du dépôt : à saisir avec `make env-set FILE=galadriel-smtp VARS="…"` du
-# hub (docs/configuration.md#e-mails). Absent : pas d'e-mail, mots de passe temporaires affichés.
-SMTP_ENV ?= $(HOME)/.config/homelab-galadriel-smtp.env
 # Adresse de Galadriel mise dans les liens des e-mails envoyés en développement
 PUBLIC_URL ?= http://localhost:$(WEB_PORT)
-# Racine des données (docs/architecture.md) : console/core.db, shared/geonames/, instances/<id>/
+# Données de développement : les quatre emplacements du serveur (docs/configuration.md#répertoires), sous un seul dossier
 DATA     ?= $(CURDIR)/data
-# Instance visée par demo, scan et db-* (Galadriel, lui, les sert toutes) : `make instance-create`, puis .env.local
+DATA_ENV  = export GALADRIEL_CONSOLE_DATA=$(DATA)/console GALADRIEL_INSTANCES=$(DATA)/instances \
+            GALADRIEL_INBOX=$(DATA)/inbox GALADRIEL_ARCHIVES=$(DATA)/archives;
+# Instance visée par demo, scan et db-* (Galadriel, lui, les sert toutes) : créée dans la console, puis mise dans .env.local
 INSTANCE ?=
-INSTANCE_DIR = $(DATA)/instances/$(INSTANCE)
 LOG_FILE ?= $(DATA)/galadriel.log
 VENV     := $(CURDIR)/server/.venv
 PY       := $(VENV)/bin/python
-RUN_ENV  = export GALADRIEL_DATA=$(DATA) GALADRIEL_API=http://127.0.0.1:$(PORT);
-NEED_INSTANCE = @[ -n "$(INSTANCE)" ] || { echo "INSTANCE non renseignée : make instance-create ID=… OWNER=…, puis INSTANCE := <id> dans .env.local"; exit 1; }
+RUN_ENV  = $(DATA_ENV) export GALADRIEL_API=http://127.0.0.1:$(PORT);
+NEED_INSTANCE = @[ -n "$(INSTANCE)" ] || { echo "INSTANCE non renseignée : créer une instance dans la console (make dev), puis INSTANCE := <id> dans .env.local"; exit 1; }
 
 help: ## Affiche cette aide
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[32m%-22s\033[0m %s\n", $$1, $$2}'
@@ -54,23 +54,32 @@ install: ## Installe les dépendances (venv Python server/.venv, npm ci du front
 	$(PY) -m pip install --quiet -e 'server[dev]'
 	cd frontend && npm ci
 
-dev: ## Lance l'API (rechargement auto) + l'interface Vite ; Ctrl-C arrête tout
-	@[ -x $(PY) ] || { echo "Dépendances absentes : make install"; exit 1; }
-	@echo "api : http://localhost:$(PORT)   ·   interface : http://localhost:$(WEB_PORT)   ·   instances : $(DATA)/instances/<id>/"
-	@$(RUN_ENV) trap 'trap - INT TERM; kill 0' INT TERM; \
-		(cd server && $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG)) & \
-		(cd frontend && npm run dev -- --host 0.0.0.0 --port $(WEB_PORT) --strictPort) & \
-		wait
+# Chaque site : son API (rechargement automatique) et son Vite. Le dossier des secrets ne va qu'à la console, comme en production.
+DEV_GALADRIEL = ($(RUN_ENV) \
+		(cd server && exec $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG)) & \
+		(cd frontend && exec npm run dev -- --host 0.0.0.0 --port $(WEB_PORT) --strictPort) & wait)
+DEV_CONSOLE = ($(DATA_ENV) export GALADRIEL_CONSOLE_SECRETS=$(DATA)/secrets GALADRIEL_PUBLIC_URL=$(PUBLIC_URL) GALADRIEL_API=http://127.0.0.1:$(CONSOLE_PORT); \
+		(cd server && exec $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG)) & \
+		(cd frontend && exec npm run dev:console -- --host 0.0.0.0 --port $(CONSOLE_WEB_PORT) --strictPort) & wait)
 
-console: ## Lance la console web de gestion des instances (API + Vite) ; Ctrl-C arrête tout. Premier gestionnaire : make manager-create
+dev: ## Lance les deux sites, Galadriel et la console (API + Vite, rechargement auto) ; Ctrl-C arrête tout
 	@[ -x $(PY) ] || { echo "Dépendances absentes : make install"; exit 1; }
-	@echo "console : http://localhost:$(CONSOLE_WEB_PORT)   ·   api : http://localhost:$(CONSOLE_PORT)"
-	@if [ -r "$(SMTP_ENV)" ]; then set -a; . "$(SMTP_ENV)"; set +a; else echo "e-mails : non réglés ($(SMTP_ENV) absent)"; fi; \
-		export GALADRIEL_PUBLIC_URL=$(PUBLIC_URL); \
-		export GALADRIEL_DATA=$(DATA) GALADRIEL_API=http://127.0.0.1:$(CONSOLE_PORT); trap 'trap - INT TERM; kill 0' INT TERM; \
-		(cd server && $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG)) & \
-		(cd frontend && npm run dev:console -- --host 0.0.0.0 --port $(CONSOLE_WEB_PORT) --strictPort) & \
-		wait
+	@printf '\n  Console (gestionnaire, instances) : http://localhost:%s\n  Galadriel (photos)                : http://localhost:%s\n  Données                           : %s\n\n' \
+		"$(CONSOLE_WEB_PORT)" "$(WEB_PORT)" "$(DATA)"
+	@trap 'trap - INT TERM; kill 0' INT TERM; $(DEV_CONSOLE) & $(DEV_GALADRIEL) & wait
+
+# Même image et mêmes montages que le compose ; configuration et clé de l'API sont gardées dans $(DATA)/syncthing.
+dev-syncthing: ## Lance un Syncthing d'essai sur les données de dev, à côté de make dev (Docker) ; Ctrl-C l'arrête
+	@mkdir -p "$(DATA)/syncthing" "$(DATA)/inbox" "$(DATA)/instances"
+	@printf '\n  Interface de Syncthing (y mettre un mot de passe) : http://localhost:%s\n  À saisir dans la console, écran Syncthing         : cette adresse, et la clé (Actions › Configuration › Général)\n\n' \
+		"$(SYNCTHING_PORT)"
+	@docker run --rm --name galadriel-dev-syncthing \
+		-e PUID=$$(id -u) -e PGID=$$(id -g) -e STNOBROWSER=true \
+		-p $(SYNCTHING_PORT):8384 -p 22000:22000/tcp -p 22000:22000/udp \
+		-v "$(DATA)/syncthing:/var/syncthing/config" \
+		-v "$(DATA)/inbox:/var/syncthing/inbox" \
+		-v "$(DATA)/instances:/var/syncthing/instances" \
+		syncthing/syncthing:2
 
 start: build ## Build du front puis API seule comme en production (interface servie sur le port de l'API)
 	@$(RUN_ENV) export GALADRIEL_STATIC=$(CURDIR)/frontend/dist; \
@@ -79,7 +88,7 @@ start: build ## Build du front puis API seule comme en production (interface ser
 logs: ## Suit le journal de `make start` (data/galadriel.log) : make logs [N=100]
 	@tail -n $${N:-100} -f $(LOG_FILE)
 
-stop: ## Arrête ce qu'ont lancé make dev / make start / make console (processus de server/ et frontend/ de ce dépôt)
+stop: ## Arrête ce qu'ont lancé make dev / make start (processus de server/ et frontend/ de ce dépôt)
 	@pids=$$(for p in $$(pgrep -u "$$(id -u)" -f 'uvicorn|vite|npm'); do \
 		case "$$(readlink /proc/$$p/cwd 2>/dev/null)" in $(CURDIR)/server|$(CURDIR)/frontend) echo $$p;; esac; \
 	done); \
@@ -88,30 +97,18 @@ stop: ## Arrête ce qu'ont lancé make dev / make start / make console (processu
 
 demo: ## Dépose 3 scans fictifs dans la boîte d'arrivée d'une instance pour voir l'interface [INSTANCE=…]
 	$(NEED_INSTANCE)
-	@mkdir -p $(INSTANCE_DIR)/inbox
-	$(PY) tools/demo_scans.py $(INSTANCE_DIR)/inbox
+	@mkdir -p $(DATA)/inbox/$(INSTANCE)
+	$(PY) tools/demo_scans.py $(DATA)/inbox/$(INSTANCE)
 
-# --- Instances (console en ligne de commande, homelab#457) --------------------
-
-manager-create: ## Crée un gestionnaire de la console web : make manager-create MANAGER=moi [NAME="Moi"]
-	@[ -n "$(MANAGER)" ] || { echo "MANAGER=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console create-manager "$(MANAGER)" $(if $(NAME),--name "$(NAME)")
+# --- Mots de passe perdus (le reste se fait dans la console) --------------------
 
 manager-reset: ## Nouveau mot de passe temporaire pour un gestionnaire de la console : make manager-reset MANAGER=…
 	@[ -n "$(MANAGER)" ] || { echo "MANAGER=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console reset-manager "$(MANAGER)"
-
-instance-create: ## Crée une instance et son propriétaire : make instance-create ID=essai OWNER=moi [NAME="Essai"] [EMAIL=…]
-	@[ -n "$(ID)" ] && [ -n "$(OWNER)" ] || { echo 'ID=… et OWNER=… requis'; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console create-instance "$(ID)" --owner "$(OWNER)" \
-		$(if $(NAME),--name "$(NAME)") $(if $(EMAIL),--email "$(EMAIL)")
-
-instance-list: ## Liste les instances du registre et leur nombre de comptes
-	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console list
+	@$(DATA_ENV) cd server && $(PY) -m app.console reset-manager "$(MANAGER)"
 
 account-reset: ## Nouveau mot de passe temporaire pour un compte (récupération) : make account-reset ACCOUNT=…
 	@[ -n "$(ACCOUNT)" ] || { echo "ACCOUNT=… requis"; exit 1; }
-	@export GALADRIEL_DATA=$(DATA); cd server && $(PY) -m app.console reset-password "$(ACCOUNT)"
+	@$(DATA_ENV) cd server && $(PY) -m app.console reset-password "$(ACCOUNT)"
 
 # --- Bibliothèque ------------------------------------------------------------
 
@@ -120,7 +117,7 @@ scan: ## Indexe la bibliothèque d'une instance (incrémental, reprenable) et pr
 	@$(RUN_ENV) cd server && $(PY) -m app.library scan --instance "$(INSTANCE)" $(if $(filter 0,$(THUMBS)),--no-thumbs)
 
 # Lieux GeoNames (hors ligne) : pays complets (lieux habités) + villes du monde (> 500 habitants), communs à toutes les
-# instances. Fichiers et base dans data/shared/geonames ; REFRESH=1 les retélécharge. Données GeoNames, CC BY 4.0.
+# instances. Fichiers et base dans data/console/geonames ; REFRESH=1 les retélécharge. Données GeoNames, CC BY 4.0.
 COUNTRIES ?= FR
 CITIES    ?= cities500
 geonames-import: ## Importe les lieux GeoNames dans la base commune (coordonnées GPS des lieux) : make geonames-import [COUNTRIES=FR,BE] [REFRESH=1]
@@ -193,11 +190,13 @@ clean: ## Supprime les artefacts de build
 
 # --- Docker : build, release, publication ----------------------------------------
 # Images publiées sur Docker Hub (mathmath350/galadriel). Détails : docs/developpement.md#release.
-# Serveur de test Unraid (make publish) : ssh, dossier du compose et fichier compose, à régler dans .env.local.
-UNRAID_SSH     ?= unraid
-UNRAID_DIR     ?= /mnt/user/appdata/galadriel
-UNRAID_COMPOSE ?= docker-compose.yml
-UNRAID_RUN      = ssh $(UNRAID_SSH) "sh -c 'cd $(UNRAID_DIR) && $(1)'"
+# Serveur à mettre à jour (make publish, docker-direct, geonames-import-remote) : propre à chacun, à régler dans .env.local
+# (gitignoré), docs/developpement.md#mettre-à-jour-un-serveur.
+DEPLOY_SSH     ?=
+DEPLOY_DIR     ?=
+DEPLOY_COMPOSE ?= docker-compose.yml
+DEPLOY_RUN      = ssh $(DEPLOY_SSH) "sh -c 'cd $(DEPLOY_DIR) && $(1)'"
+NEED_DEPLOY = @[ -n "$(DEPLOY_SSH)" ] && [ -n "$(DEPLOY_DIR)" ] || { echo "DEPLOY_SSH et DEPLOY_DIR non renseignés : à mettre dans .env.local (docs/developpement.md)"; exit 1; }
 
 docker-build: ## Construit l'image locale galadriel:latest (sans push)
 	bash docker-release.sh build
@@ -221,15 +220,18 @@ docker-release-major: check ## Release dev : majeur +1, mineur et build à 0 (X+
 docker-promote: ## Prod : publie l'image X.Y.Z-dev telle quelle sous X.Y.Z et latest, release GitHub vX.Y.Z (notes = CHANGELOG « Non publié ») [PROMOTE_VERSION=X.Y.Z] [YES=1]
 	PROMOTE_VERSION=$(PROMOTE_VERSION) YES=$(YES) bash docker-release.sh promote
 
-docker-direct: check ## Contournement de Docker Hub : build amd64, image transférée par ssh à Unraid et service recréé [YES=1] [UNRAID_SSH=… UNRAID_DIR=…]
-	UNRAID_SSH=$(UNRAID_SSH) UNRAID_DIR=$(UNRAID_DIR) YES=$(YES) bash docker-release.sh direct
+docker-direct: check ## Contournement de Docker Hub : build amd64, image transférée par ssh au serveur et service recréé [YES=1]
+	$(NEED_DEPLOY)
+	DEPLOY_SSH="$(DEPLOY_SSH)" DEPLOY_DIR="$(DEPLOY_DIR)" YES=$(YES) bash docker-release.sh direct
 
-publish: ## Unraid : récupère l'image mathmath350/galadriel:dev (tag suivi, sans empreinte) et relance la stack [YES=1]
-	@echo "Stack Unraid : $(UNRAID_SSH):$(UNRAID_DIR)/$(UNRAID_COMPOSE)"
+publish: ## Met à jour le serveur (DEPLOY_SSH, DEPLOY_DIR) : récupère l'image de son compose et relance la stack [YES=1]
+	$(NEED_DEPLOY)
+	@echo "Stack : $(DEPLOY_SSH):$(DEPLOY_DIR)/$(DEPLOY_COMPOSE)"
 	@[ "$(YES)" = 1 ] || { printf "Mettre à jour Galadriel et relancer la stack ? [o/N] "; read a; case "$$a" in o|O|oui|y|Y) ;; *) echo "Annulé"; exit 1 ;; esac; }
-	@! $(call UNRAID_RUN,cat $(UNRAID_COMPOSE)) | sed 's/#.*//' | grep -q 'mathmath350/galadriel:dev@sha256:' || \
-		{ echo "image épinglée par empreinte dans le compose du serveur : retirer @sha256:… pour suivre :dev, rien modifié" >&2; exit 1; }
-	$(call UNRAID_RUN,docker compose -f $(UNRAID_COMPOSE) pull galadriel && docker compose -f $(UNRAID_COMPOSE) up -d && docker compose -f $(UNRAID_COMPOSE) ps && docker image prune -f)
+	@! $(call DEPLOY_RUN,cat $(DEPLOY_COMPOSE)) | sed 's/#.*//' | grep -q 'mathmath350/galadriel:[^ ]*@sha256:' || \
+		{ echo "image épinglée par empreinte dans le compose du serveur : retirer @sha256:… pour suivre un tag, rien modifié" >&2; exit 1; }
+	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) pull galadriel && docker compose -f $(DEPLOY_COMPOSE) up -d && docker compose -f $(DEPLOY_COMPOSE) ps && docker image prune -f)
 
-geonames-import-unraid: ## Unraid : importe les lieux GeoNames dans le conteneur galadriel : make geonames-import-unraid [COUNTRIES=FR,BE] [REFRESH=1]
-	$(call UNRAID_RUN,docker compose -f $(UNRAID_COMPOSE) exec -T galadriel python -m app.geo import --countries=$(COUNTRIES) --cities=$(CITIES) $(if $(filter 1,$(REFRESH)),--refresh))
+geonames-import-remote: ## Serveur : importe les lieux GeoNames dans le conteneur galadriel : make geonames-import-remote [COUNTRIES=FR,BE] [REFRESH=1]
+	$(NEED_DEPLOY)
+	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) exec -T galadriel python -m app.geo import --countries=$(COUNTRIES) --cities=$(CITIES) $(if $(filter 1,$(REFRESH)),--refresh))

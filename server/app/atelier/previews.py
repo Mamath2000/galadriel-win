@@ -1,4 +1,4 @@
-"""Vignettes et aperçus des photos de l'atelier : générés à la demande, gardés en cache (`GALADRIEL_DATA`).
+"""Vignettes et aperçus des photos de l'atelier : générés à la demande, gardés en cache (`state/` de l'instance).
 
 `<cache>/<id[:2]>/<id>-<extension de la source>-<taille>.<webp|jpg>`, régénérés quand la source est plus récente.
 L'aperçu est dans le repère de l'original (orientation EXIF appliquée, sans rotation) : celui des coins du JSON.

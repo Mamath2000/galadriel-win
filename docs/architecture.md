@@ -76,21 +76,23 @@ tourne dans les deux rôles.
 ## Données
 
 ```
-GALADRIEL_DATA/
-  console/
-    core.db                    base commune : comptes, sessions, instances, gestionnaires, journal de la console
-  shared/
-    geonames/                  lieux GeoNames : données de référence communes, en lecture seule
-  inbox/                       boîtes d'arrivée de toutes les instances : le seul dossier que voit Syncthing
-    <id>/                      boîte d'arrivée d'une instance ; un sous-dossier = un lot
-      .atelier/                lots en cours, JSON par photo, plan.json ; partagé avec le PC GalWin (homelab#507)
-  instances/                   les instances, et seulement elles
-    <id>/
-      library/                 bibliothèque (référence de la consultation)
-      archive/                 originaux, RAW et JSON après export, un sous-dossier par exécution
-      state/                   galadriel.db (index de l'instance), miniatures, aperçus, lieux récents
+GALADRIEL_CONSOLE_DATA/
+  core.db                      base commune : comptes, sessions, instances, gestionnaires, réglages, journal de la console
+  geonames/                    lieux GeoNames : données de référence communes, en lecture seule
+GALADRIEL_INBOX/               boîtes d'arrivée de toutes les instances, vues par Syncthing
+  <id>/                        boîte d'arrivée d'une instance ; un sous-dossier = un lot
+    .atelier/                  lots en cours, JSON par photo, plan.json ; partagé avec le PC GalWin (homelab#507)
+GALADRIEL_INSTANCES/           les instances, et seulement elles
+  <id>/
+    library/                   bibliothèque (référence de la consultation)
+    state/                     galadriel.db (index de l'instance), miniatures, aperçus, lieux récents
+GALADRIEL_ARCHIVES/            peut être sur un autre disque
+  <id>/                        originaux, RAW et JSON après export, un sous-dossier par exécution
 ```
 
+- **Racines séparées** (`config.Roots`) : dans Docker, deux volumes sont deux systèmes de fichiers, même sur un seul
+  disque. Rien ne s'y renomme donc de l'un à l'autre : l'archivage copie, vérifie puis supprime, et une instance supprimée est
+  mise de côté dans chaque racine. Le moteur local de GalWin garde une racine unique (`GALADRIEL_DATA`), archive comprise.
 - **`instances/` ne contient que des instances**, toutes créées par la console : il n'y a **pas d'instance par défaut**.
   Sans instance, Galadriel n'a rien à servir. En développement aussi, une instance de test se crée par la console.
 - **Identifiant d'instance** : un nom court (minuscules, chiffres, tirets) choisi à la création et **figé** : c'est le nom
@@ -102,17 +104,16 @@ GALADRIEL_DATA/
 - Trois arbres de migrations Alembic (commune, GeoNames, instance), appliqués à chaque base au démarrage.
 - **Pas d'index commun des partages** : un partage n'est que dans la base de son instance, le hub le cherche dans chacune
   puis retient la réponse. Une instance restaurée seule reste donc cohérente.
-- Les lieux GeoNames (`shared/geonames/`) sont des données de référence communes, en lecture seule pour les instances.
-- **Boîtes d'arrivée hors des instances** (`inbox/<id>/`, homelab#471) : Syncthing monte ce seul parent, et ne peut donc
-  jamais atteindre une bibliothèque, même avec sa clé d'API. Même racine de données que `instances/` : l'ouverture d'un
-  lot reste un lien dur. Une ancienne boîte `instances/<id>/inbox/` est reprise au démarrage, sans écrasement.
+- Les lieux GeoNames (`geonames/`) sont des données de référence communes, en lecture seule pour les instances.
+- **Boîtes d'arrivée hors des instances** (`inbox/<id>/`, homelab#471), à part dans leur propre racine. L'atelier y est aussi : l'ouverture d'un lot
+  reste un lien dur. Une ancienne boîte `instances/<id>/inbox/` est reprise au démarrage, sans écrasement.
 
 ## Dans le code : l'objet `Instance`
 
 `app/instance.py` regroupe tout ce qui travaille sur une photothèque :
 
 - `InstancePaths` : l'arborescence d'une instance. **Tout chemin de fichier d'une instance se lit ici**, jamais dans
-  `Settings` ; elle dérive de `GALADRIEL_DATA/instances/<id>/` et `GALADRIEL_DATA/inbox/<id>/` (`InstancePaths.under`).
+  `Settings` ; elle dérive des trois racines (`Settings.roots`) et de l'identifiant (`InstancePaths.under`).
 - `Instance` : base, verrou d'écriture, scan, opérations sur les fichiers (`LibraryOps`), atelier, aperçus, exécution du
   plan, lieux récents, boîte d'arrivée.
 - **Un verrou d'écriture par bibliothèque** (`writer.write_lock(library)`) : scan, métadonnées, opérations et exécution
@@ -141,7 +142,7 @@ d'atteindre une autre instance, et il n'y a pas de filtre à ne pas oublier. Co�
   l'autre. Il n'est pas secret et ne donne aucun accès.
 - **Cache du navigateur** : l'identifiant d'une photo est l'empreinte de son chemin relatif, donc la même adresse peut
   désigner deux photos dans deux instances. Les images portent `Vary: Cookie`.
-- **Scans** : `GALADRIEL_MAX_SCANS` à la fois sur le serveur (1 par défaut). Un scan qui attend ne bloque pas les écritures de
+- **Scans** : un seul à la fois sur le serveur par défaut, réglable dans la console (`server_settings.py`). Un scan qui attend ne bloque pas les écritures de
   son instance (`ScanSlots`).
 - **Limite** : les instances partagent le processus ; un long développement de RAW chez l'une peut ralentir les autres.
 
@@ -178,7 +179,7 @@ Code : `app/sync/` (homelab#471), sur le modèle des e-mails.
 - **L'instance écrit un état voulu et une demande, la console l'applique.** Tables `sync_instance` (activée ou non),
   `sync_device` (un téléphone, une seule instance), `sync_folder` (un dossier du téléphone, un lot) et `sync_request`,
   dans la base commune, écrites dans la même transaction. Ni secret ni chemin : la clé de l'API de Syncthing n'est connue
-  que de la console (`syncthing.env`), et `sync_state` dit seulement à Galadriel si la synchro peut être proposée et
+  que de la console ([secrets](configuration.md#secrets-de-la-console)), et `sync_state` dit seulement à Galadriel si la synchro peut être proposée et
   l'ID du serveur.
 - **Réconciliation** : la console relit tout l'état voulu d'une instance et fait converger Syncthing (dossiers
   `galadriel.<instance>.<n>` en Réception seule, appareils `galadriel.<instance>: …`), à chaque demande, au démarrage et
@@ -186,7 +187,7 @@ Code : `app/sync/` (homelab#471), sur le modèle des e-mails.
   propriétaire ou opérateur de l'instance, plafonds.
 - **PC GalWin** (homelab#507, #508) : deux dossiers de plus, avec lui seul : l'atelier (`galadriel.<instance>.atelier`,
   envoi-réception) et la bibliothèque (`galadriel.<instance>.library`, réception seule ici, corbeille de 30 jours).
-  Syncthing voit `GALADRIEL_DATA/inbox` et `GALADRIEL_DATA/instances`, mais la console n'y partage que ces dossiers.
+  Syncthing voit `GALADRIEL_INBOX` et `GALADRIEL_INSTANCES`, mais la console n'y partage que ces dossiers.
 - Compte supprimé : ses téléphones et dossiers disparaissent (clés étrangères) et une demande réveille la console.
 
 ## E-mails
@@ -202,7 +203,7 @@ de sauvegarde, photos en attente dans la boîte d'arrivée (une fois par jour au
   effacés dès que l'e-mail est parti ou abandonné. L'e-mail est rédigé au moment de l'envoi.
 - **Liens à usage unique** (`account_link`) : le jeton est créé à l'envoi, gardé seulement par son empreinte, et voyage dans
   le fragment `#` de l'adresse puis dans le corps d'une requête : il n'apparaît dans aucun journal. L'adresse du site
-  vient de `GALADRIEL_PUBLIC_URL`, jamais de l'en-tête `Host` d'une requête.
+  vient de l'écran Réglages de la console, sinon de `GALADRIEL_PUBLIC_URL`, jamais de l'en-tête `Host` d'une requête.
 - **Reprise** : un e-mail est réservé avant l'envoi, donc un arrêt brutal ne le perd pas. Refus passager : nouvel essai après
   1, 5, 15, 30, 60 puis 120 minutes, abandon au bout de 24 h. Refus définitif : abandon tout de suite. Serveur
   injoignable ou mot de passe SMTP refusé : **tout l'envoi** est suspendu aussi longtemps, pour ne pas faire bloquer le

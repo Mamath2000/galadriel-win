@@ -34,6 +34,7 @@ from pathlib import Path, PurePosixPath
 
 from sqlalchemy import func, select, update
 
+from ..config import Roots
 from ..db import Database
 from ..db.core import (
     INSTANCE_ID,
@@ -71,7 +72,7 @@ log = logging.getLogger("galadriel.sync")
 POLL = 10.0  # secondes entre deux lectures des demandes
 FULL = timedelta(hours=1)  # passage complet
 RETRY = [timedelta(minutes=m) for m in (1, 5, 15, 30, 60)]
-MOUNT_MARK = ".galadriel-mount"  # dossier témoin : Syncthing voit-il bien GALADRIEL_DATA/inbox ?
+MOUNT_MARK = ".galadriel-mount"  # dossier témoin : Syncthing voit-il bien GALADRIEL_INBOX ?
 LABEL = "Galadriel · "  # début du nom, dans Syncthing, d'un dossier géré ici
 TRASH_DAYS = 30  # versionnage du dossier atelier côté serveur : ce que le PC supprime y reste ce nombre de jours
 # Motifs ignorés du dossier atelier, des deux côtés (`.stignore` n'est pas synchronisé) : temporaires des écritures
@@ -120,13 +121,13 @@ class Reconciler:
     def __init__(
         self,
         core: Database,
-        data: Path,
+        roots: Roots,
         settings: SyncthingSettings,
         *,
         client: Client | None = None,
         now: Callable = utcnow,
     ):
-        self.core, self.data, self.settings = core, data, settings
+        self.core, self.roots, self.settings = core, roots, settings
         self.client = client or Client(settings)
         self.now = now
         self.server_id: str | None = None
@@ -138,9 +139,19 @@ class Reconciler:
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
 
+    def configure(self, settings: SyncthingSettings) -> None:
+        """Adresse et clé saisies dans la console : prises en compte tout de suite, par un passage complet."""
+        with self._lock:  # jamais au milieu d'un passage
+            self.settings = self.client.settings = settings
+            self.server_id = self.last_error = self.paused_until = self._last_full = None
+            self._failures = 0
+            if not settings.configured:
+                self._publish(configured=False, error=None)
+        self.wake()
+
     @property
     def inbox_host(self) -> Path:
-        return self.data / "inbox"
+        return self.roots.inbox
 
     # --- état du serveur ----------------------------------------------------------------------------------------
     def check(self) -> dict:
@@ -148,7 +159,7 @@ class Reconciler:
         `sync_state`. Lève `Unavailable` ou `KeyRefused`."""
         if not self.settings.configured:
             self._publish(configured=False, error=None)
-            raise Unavailable("adresse ou clé de l'API de Syncthing absente (syncthing.env)")
+            raise Unavailable("adresse ou clé de l'API de Syncthing absente (écran Syncthing de la console)")
         try:
             status = self.client.get("/rest/system/status")
             version = (self.client.get("/rest/system/version") or {}).get("version")
@@ -176,7 +187,7 @@ class Reconciler:
             )
 
     def _library_seen(self, instance_id: str) -> bool:
-        """Syncthing voit-il la bibliothèque de l'instance (volume `GALADRIEL_DATA/instances`, homelab#508) ?"""
+        """Syncthing voit-il la bibliothèque de l'instance (volume `GALADRIEL_INSTANCES`, homelab#508) ?"""
         self.library_host(instance_id).mkdir(parents=True, exist_ok=True)
         where = f"{self.settings.instances}/{instance_id}/library"
         seen = self.client.get("/rest/system/browse", current=where) or []
@@ -319,7 +330,7 @@ class Reconciler:
         }
 
     def library_host(self, instance_id: str) -> Path:
-        return self.data / "instances" / instance_id / "library"
+        return self.roots.instances / instance_id / "library"
 
     def refresh_stations(self) -> None:
         """Relève pour chaque PC déclaré s'il est connecté et quand il a été vu ; n'écrit que ce qui change."""
@@ -636,10 +647,10 @@ class Reconciler:
 
     # --- fil ----------------------------------------------------------------------------------------------------
     def start(self) -> None:
-        if not self.settings.configured or self._thread is not None:
-            if not self.settings.configured:
-                self._publish(configured=False, error=None)
+        if self._thread is not None:
             return
+        if not self.settings.configured:
+            self._publish(configured=False, error=None)
         self._thread = threading.Thread(target=self._loop, name="syncthing", daemon=True)
         self._thread.start()
 
@@ -654,13 +665,15 @@ class Reconciler:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            if self.paused_until is None or self.now() >= self.paused_until:
+            settings = self.settings
+            if settings.configured and (self.paused_until is None or self.now() >= self.paused_until):
                 try:
                     full = self._last_full is None or self.now() - self._last_full >= FULL
                     self.run_once(full=full)
                     self._failures, self.paused_until, self.last_error = 0, None, None
                 except (Unavailable, KeyRefused, Rejected) as e:
-                    self._pause(str(e))
+                    if settings is self.settings:  # sinon l'erreur est celle de l'ancienne adresse
+                        self._pause(str(e))
                 except Exception as e:  # noqa: BLE001 - le fil continue quoi qu'il arrive
                     log.exception("synchro du téléphone : passage en erreur")
                     self._pause(f"erreur interne : {type(e).__name__}")

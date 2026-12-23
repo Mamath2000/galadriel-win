@@ -24,9 +24,23 @@ export interface InstanceInfo {
   measured_at: string | null;
 }
 
+/** Un disque du serveur et ce qu'il porte ; un disque commun n'est donné qu'une fois. */
+export interface Disk {
+  holds: ("instances" | "inbox" | "archives")[];
+  total: number;
+  free: number;
+}
+
+export interface ServerSettings {
+  public_url: string; // vide : default_public_url
+  default_public_url: string; // GALADRIEL_PUBLIC_URL
+  max_scans: number;
+  max_scans_limit: number;
+}
+
 export interface Overview {
   instances: InstanceInfo[];
-  disk: { total: number; free: number };
+  disks: Disk[]; // le premier porte les instances
   measuring: boolean;
 }
 
@@ -61,7 +75,7 @@ export interface MailInfo {
 
 export interface MailOverview {
   enabled: boolean;
-  problems: string[]; // ce qui manque dans l'environnement du serveur
+  problems: string[]; // ce qui manque pour envoyer
   settings: {
     host: string;
     port: number;
@@ -75,6 +89,29 @@ export interface MailOverview {
   error: string | null; // panne en cours
   paused_until: string | null;
   mails: MailInfo[];
+}
+
+/** Compte d'envoi. `host` vide efface tout ; `password` vide garde celui qui est enregistré, sur le même serveur. */
+export interface MailAccount {
+  host: string;
+  port: number | null; // null : celui du chiffrement
+  security: string;
+  user: string;
+  password: string;
+  sender: string;
+  sender_name: string;
+}
+
+/** Synchro des téléphones (homelab#471) : des nombres, jamais un nom de fichier. */
+export interface SyncOverview {
+  settings: { url: string; api_key: boolean };
+  configured: boolean;
+  server_device_id: string | null;
+  version: string | null;
+  checked_at: string | null;
+  error: string | null;
+  paused_until: string | null;
+  instances: { id: string; enabled: boolean; devices: number; folders: number; pending: number; applied_at: string | null; error: string | null }[];
 }
 
 export interface ConsoleEvent {
@@ -100,7 +137,13 @@ export const hosting = {
   remove: (id: string, confirm: string) => coded<{ moved_to: string }>(`/api/instances/${id}`, json("DELETE", { confirm })),
   sendLink: (id: string, owner: number) => coded<Owner>(`/api/instances/${id}/owners/${owner}/send-link`, { method: "POST" }),
   mails: (background = false) => call<MailOverview>("/api/mails", background ? BACKGROUND : undefined),
+  saveMailAccount: (body: MailAccount) => coded<MailOverview>("/api/mails/settings", json("PUT", body)),
   testMail: () => coded<{ ok: true }>("/api/mails/test", { method: "POST" }),
   setEmail: (email: string) => coded<{ email: string | null }>("/api/account/email", json("PUT", { email })),
+  syncthing: () => call<SyncOverview>("/api/syncthing"),
+  saveSyncthing: (body: { url: string; api_key: string }) => coded<SyncOverview>("/api/syncthing/settings", json("PUT", body)),
+  testSyncthing: () => coded<unknown>("/api/syncthing/test", { method: "POST" }),
+  settings: () => call<ServerSettings>("/api/settings"),
+  saveSettings: (body: { public_url: string; max_scans: number }) => coded<ServerSettings>("/api/settings", json("PUT", body)),
   journal: () => call<ConsoleEvent[]>("/api/journal"),
 };

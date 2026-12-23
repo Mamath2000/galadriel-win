@@ -1,14 +1,11 @@
 """Client de l'API REST de Syncthing, dans la console seulement (homelab#471).
 
-Réglages lus dans l'environnement de la console (fichier `syncthing.env` à côté du compose, jamais dans
-`GALADRIEL_DATA`, que Galadriel lit aussi) :
+Adresse et clé sont saisies dans la console (écran Syncthing) et gardées dans son fichier de secrets
+(`console/secret_file.py`), jamais dans `GALADRIEL_CONSOLE_DATA`, que Galadriel lit aussi. Sur le réseau du compose,
+`http://galadriel-syncthing:8384` : la clé ne quitte pas l'hôte.
 
-- `GALADRIEL_SYNCTHING_URL` : adresse de l'API vue de la console, `http://galadriel-syncthing:8384` sur le réseau du
-  compose (la clé ne quitte pas l'hôte) ;
-- `GALADRIEL_SYNCTHING_API_KEY` : la clé ; le conteneur syncthing reçoit la même par `STGUIAPIKEY` ;
-- `GALADRIEL_SYNCTHING_INBOX` : où Syncthing voit `GALADRIEL_DATA/inbox`, `/var/syncthing/inbox` par défaut ;
-- `GALADRIEL_SYNCTHING_INSTANCES` : où Syncthing voit `GALADRIEL_DATA/instances`, `/var/syncthing/instances` par
-  défaut ; il n'y partage que la bibliothèque d'une instance qui a un PC GalWin (homelab#508).
+`inbox` et `instances` : où Syncthing voit `GALADRIEL_INBOX` et `GALADRIEL_INSTANCES`, fixés par le compose ; dans le
+second, il ne partage que la bibliothèque d'une instance qui a un PC GalWin (homelab#508).
 
 Endpoints utilisés (documentation officielle, `/rest/config/*` depuis 1.12, vérifiés dans le code de la 2.x) : voir
 `docs/syncthing.md`. Bibliothèque standard seulement : pas de dépendance de plus dans l'image.
@@ -17,11 +14,10 @@ Endpoints utilisés (documentation officielle, `/rest/config/*` depuis 1.12, vé
 from __future__ import annotations
 
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TIMEOUT = 10.0
 
@@ -40,8 +36,8 @@ class Rejected(Exception):
 
 @dataclass(frozen=True)
 class SyncthingSettings:
-    url: str
-    api_key: str
+    url: str = ""
+    api_key: str = field(default="", repr=False)
     inbox: str = "/var/syncthing/inbox"
     instances: str = "/var/syncthing/instances"
 
@@ -49,20 +45,9 @@ class SyncthingSettings:
     def configured(self) -> bool:
         return bool(self.url and self.api_key)
 
-    @classmethod
-    def from_env(cls) -> SyncthingSettings:
-        return cls(
-            url=os.environ.get("GALADRIEL_SYNCTHING_URL", "").strip().rstrip("/"),
-            api_key=os.environ.get("GALADRIEL_SYNCTHING_API_KEY", "").strip(),
-            inbox=os.environ.get("GALADRIEL_SYNCTHING_INBOX", "/var/syncthing/inbox").strip().rstrip("/")
-            or "/var/syncthing/inbox",
-            instances=os.environ.get("GALADRIEL_SYNCTHING_INSTANCES", "/var/syncthing/instances").strip().rstrip("/")
-            or "/var/syncthing/instances",
-        )
-
     def public(self) -> dict:
         """Ce que la console montre : jamais la clé."""
-        return {"url": self.url, "inbox": self.inbox, "instances": self.instances, "api_key": bool(self.api_key)}
+        return {"url": self.url, "api_key": bool(self.api_key)}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -94,7 +79,7 @@ class Client:
             if e.code >= 500 or e.code in (408, 429):
                 raise Unavailable(f"Syncthing répond {e.code} : {detail}") from None
             if 300 <= e.code < 400:
-                raise Unavailable(f"redirection refusée ({e.code}) : vérifier GALADRIEL_SYNCTHING_URL") from None
+                raise Unavailable(f"redirection refusée ({e.code}) : vérifier l'adresse de l'API") from None
             raise Rejected(f"{e.code} {detail}") from None
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             raise Unavailable(f"Syncthing injoignable : {getattr(e, 'reason', e)}") from None

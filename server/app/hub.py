@@ -33,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import BaseRoute, Match
 from starlette.types import Receive, Scope, Send
 
+from . import server_settings
 from .atelier.transfer import TransferLoop
 from .audit import record
 from .auth.api import bearer, read_session
@@ -70,8 +71,10 @@ class Served:
 class Hub:
     def __init__(self, core: Database, geo: Database, settings: Settings):
         self.core, self.geo, self.settings = core, geo, settings
-        self.registry = Registry(core, settings.instances)
-        self.scan_slots = ScanSlots(settings.max_scans)  # plafond commun à toutes les instances
+        self.registry = Registry(core, settings.roots)
+        self.scan_slots = ScanSlots(
+            lambda: server_settings.read(core).max_scans
+        )  # plafond commun à toutes les instances
         self._served: dict[str, Served] = {}
         self._failed: dict[str, float] = {}  # instance en panne -> date du dernier essai
         self._opening = threading.Lock()
@@ -132,8 +135,11 @@ class Hub:
         base = self.registry.paths(instance_id).root
         if not base.is_dir():  # disque absent ? ne surtout pas repartir d'une instance vide
             raise FileNotFoundError(f"dossier de l'instance absent : {base}")
+        archive = self.registry.paths(instance_id).archive
+        if self.settings.archives is not None and not archive.is_dir():  # de même pour le disque des archives
+            raise FileNotFoundError(f"archive de l'instance absente : {archive}")
         instance = Instance.open(
-            self.settings.instances,
+            self.settings.roots,
             instance_id,
             trash_days=self.settings.trash_days,
             scan_slots=self.scan_slots,

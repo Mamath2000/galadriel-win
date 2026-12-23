@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .. import server_settings
 from ..auth.api import (
     client_ip,
     create_session_router,
@@ -37,9 +38,11 @@ from ..mail.sender import Mailer
 from ..registry import RegistryError, open_core
 from ..sync.syncthing import SyncthingSettings
 from ..sync.worker import Reconciler
-from .hosting import Hosting, owner_dto
+from .hosting import DELETED, Hosting, owner_dto
 from .mails import create_mail_router
 from .managers import COOKIE, ManagerAuth, manager_dto
+from .secret_file import SecretFile
+from .server import create_settings_router
 from .syncthing import create_syncthing_router
 
 log = logging.getLogger("galadriel.console")
@@ -143,7 +146,7 @@ def create_router(hosting: Hosting) -> APIRouter:
     def delete_instance(instance_id: str, body: Deletion, manager: CurrentManager):
         with refusals():
             aside = hosting.delete_instance(instance_id, body.confirm, by=manager.username)
-        return {"moved_to": f"deleted/{aside.name}"}
+        return {"moved_to": f"{DELETED}/{aside}"}
 
     @router.patch("/api/instances/{instance_id}/owners/{user_id}")
     def update_owner(instance_id: str, user_id: int, body: OwnerPatch, manager: CurrentManager):
@@ -208,13 +211,19 @@ def create_app(
     syncthing_client=None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    settings.check_writable(console=True)
+    secrets = SecretFile(settings.console_secrets)
     core = open_core(settings)
     auth = ManagerAuth(core, idle_hours=settings.session_idle_hours, max_days=settings.session_max_days)
-    mailer = Mailer(core, mail or MailSettings.from_env())
-    mailer.publish()
+    if mail is None:
+        public_url = os.environ.get("GALADRIEL_PUBLIC_URL", "").strip().rstrip("/")
+        mail = MailSettings(**secrets.get("smtp"), public_url=public_url)
+    mailer = Mailer(core, mail)
+    mailer.use_public_url(server_settings.read(core).public_url)
     hosting = Hosting(core, settings, mailer)
     # Synchro du téléphone (homelab#471) : la console seule détient la clé de l'API de Syncthing.
-    sync = Reconciler(core, settings.data, syncthing or SyncthingSettings.from_env(), client=syncthing_client)
+    syncthing = syncthing or SyncthingSettings(**secrets.get("syncthing"))
+    sync = Reconciler(core, settings.roots, syncthing, client=syncthing_client)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -247,8 +256,9 @@ def create_app(
     app.include_router(create_session_router(auth, settings, cookie=COOKIE, dto=manager_dto))
     app.include_router(create_setup_router(auth, hosting, settings))
     app.include_router(create_router(hosting))
-    app.include_router(create_mail_router(mailer, auth))
-    app.include_router(create_syncthing_router(sync))
+    app.include_router(create_mail_router(mailer, auth, hosting, secrets))
+    app.include_router(create_settings_router(hosting, mailer))
+    app.include_router(create_syncthing_router(sync, hosting, secrets))
 
     @app.get("/api/health")
     def health():

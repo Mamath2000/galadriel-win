@@ -126,7 +126,7 @@ hors de GalWin est vue comme une suppression suivie d'un ajout : elle perd ses f
 | `GET /api/library/search?q=` | Recherche (voir ci-dessous), paginée comme `photos` ; la première page porte des suggestions (années, dossiers, tags) |
 | `GET /api/library/photos/{uid}` | Détail : fichier, dossier, RAW associé, dimensions, date (précision, source), description, lieu, GPS, tags, favori, albums dont la photo fait partie |
 | `GET /api/library/photos/{uid}/thumb/{320\|1280}` | Miniature WebP |
-| `GET /api/library/photos/{uid}/image` | Image complète : le fichier lui-même (JPEG, PNG, WebP), sinon un JPEG de 2560 px développé une fois et gardé dans `GALADRIEL_DATA/library-previews/` (RAW, TIFF) |
+| `GET /api/library/photos/{uid}/image` | Image complète : le fichier lui-même (JPEG, PNG, WebP), sinon un JPEG de 2560 px développé une fois et gardé dans `state/library-previews/` (RAW, TIFF) |
 | `GET /api/library/photos/{uid}/original` | Téléchargement du fichier d'origine ; `?raw=true` pour le RAW associé |
 | `POST` / `GET /api/library/scan` | Lancer un scan, suivre sa progression |
 
@@ -279,7 +279,7 @@ poste de développement :
 
 ## Miniatures
 
-Deux tailles, 320 et 1280 px (plus grand côté), en **WebP** qualité 75 : `GALADRIEL_DATA/thumbs/<uid[:2]>/<uid>-<taille>.webp`.
+Deux tailles, 320 et 1280 px (plus grand côté), en **WebP** qualité 75 : `state/thumbs/<uid[:2]>/<uid>-<taille>.webp`.
 Le WebP est deux fois plus léger que le JPEG sur des scans (environ 85 Ko par photo pour la grande taille, soit ~4 Go
 pour 48 000 photos). Les JPEG sont décodés directement à échelle réduite ; la génération est parallélisée.
 

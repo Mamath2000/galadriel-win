@@ -176,7 +176,7 @@ def test_the_console_refuses_bad_or_taken_names(settings, monkeypatch, capsys):
     run_console(settings, monkeypatch, capsys, "create-instance", "autre", "--owner", "bob")
     assert console(["create-instance", "encore", "--owner", "BOB"]) == 2  # identifiant de connexion déjà pris
     core = open_core(settings)
-    assert Registry(core, settings.instances).get("encore") is None  # rien n'est créé sans propriétaire
+    assert Registry(core, settings.roots).get("encore") is None  # rien n'est créé sans propriétaire
     core.dispose()
 
 
@@ -184,7 +184,7 @@ def test_the_console_refuses_bad_or_taken_names(settings, monkeypatch, capsys):
 def test_instance_ids_are_short_fixed_names(settings, bad):
     core = open_core(settings)
     with pytest.raises(RegistryError):
-        Registry(core, settings.instances).create(bad)
+        Registry(core, settings.roots).create(bad)
     core.dispose()
 
 
@@ -193,7 +193,7 @@ def test_an_existing_folder_is_never_adopted(settings):
     (settings.instances / "orpheline" / "photo.jpg").write_bytes(b"x")
     core = open_core(settings)
     with pytest.raises(RegistryError, match="pas vide"):
-        Registry(core, settings.instances).create("orpheline")
+        Registry(core, settings.roots).create("orpheline")
     core.dispose()
 
 

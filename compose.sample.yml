@@ -1,0 +1,77 @@
+# Exemple de déploiement : copier ce fichier sous le nom docker-compose.yml et .env.example sous le nom .env, dans le
+# même dossier du serveur, puis suivre docs/installation.md :
+#
+#   mkdir -p data instances inbox archives secrets syncthing     (avant le premier démarrage, pour PUID:PGID : sinon Docker les crée pour root)
+#   docker compose up -d
+#   http://<serveur>:8010                      créer le gestionnaire, puis la première instance et son propriétaire
+#
+# Tout ce qui dépend du serveur est dans .env. Le compte qui envoie les e-mails et la connexion à Syncthing se saisissent
+# ensuite dans la console.
+services:
+  # La photothèque : le seul service à publier derrière un proxy inverse.
+  galadriel: &galadriel
+    image: mathmath350/galadriel:${GALADRIEL_TAG:-dev}
+    container_name: galadriel
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${GALADRIEL_PORT:-8000}:8000"
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - ${GALADRIEL_CONSOLE_DATA:-./data}:/data            # core.db (instances, comptes, réglages), lieux GeoNames
+      - ${GALADRIEL_INSTANCES:-./instances}:/instances     # <id>/ : bibliothèque, base et miniatures
+      - ${GALADRIEL_INBOX:-./inbox}:/inbox                 # <id>/ : boîte d'arrivée et atelier
+      - ${GALADRIEL_ARCHIVES:-./archives}:/archives        # <id>/ : originaux ; peut être sur un autre disque
+    # conteneur durci : système de fichiers en lecture seule (hors volumes et /tmp), aucune capacité Linux
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Gestion des instances : même image, autre processus. Réseau local seulement : ne JAMAIS publier ce port derrière le
+  # proxy inverse.
+  console:
+    <<: *galadriel
+    container_name: galadriel-console
+    command: ["uvicorn", "app.console.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8010"]
+    ports:
+      - "${GALADRIEL_CONSOLE_PORT:-8010}:8010"
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      GALADRIEL_PUBLIC_URL: ${GALADRIEL_PUBLIC_URL:-}
+    volumes:
+      # les quatre de galadriel, à l'identique (une liste ne se complète pas, elle se redonne)
+      - ${GALADRIEL_CONSOLE_DATA:-./data}:/data
+      - ${GALADRIEL_INSTANCES:-./instances}:/instances
+      - ${GALADRIEL_INBOX:-./inbox}:/inbox
+      - ${GALADRIEL_ARCHIVES:-./archives}:/archives
+      # mot de passe SMTP et clé de Syncthing : ne JAMAIS monter ce dossier dans galadriel, exposé sur Internet
+      - ${GALADRIEL_CONSOLE_SECRETS:-./secrets}:/secrets
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/api/health', timeout=4)"]
+
+  # Reçoit les scans des téléphones et la bibliothèque publiée par GalWin.
+  # La console le pilote par son API. Interface d'administration : réseau local ou VPN seulement, y mettre un mot de
+  # passe à la première connexion.
+  syncthing:
+    image: syncthing/syncthing:2
+    container_name: galadriel-syncthing
+    hostname: galadriel-syncthing
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      STNOBROWSER: "true"   # no browser in the container (xdg-open error)
+    ports:
+      - "${SYNCTHING_GUI_PORT:-8384}:8384"
+      - "22000:22000/tcp"
+      - "22000:22000/udp"
+    volumes:
+      - ${SYNCTHING_CONFIG:-./syncthing}:/var/syncthing/config
+      - ${GALADRIEL_INBOX:-./inbox}:/var/syncthing/inbox
+      # seule la bibliothèque d'une instance qui a un PC GalWin est partagée, en réception seule
+      - ${GALADRIEL_INSTANCES:-./instances}:/var/syncthing/instances

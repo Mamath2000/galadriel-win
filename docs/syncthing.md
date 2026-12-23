@@ -7,8 +7,7 @@ sidebar_position: 9
 # Syncthing et téléphone
 
 Syncthing copie les dossiers de scans du téléphone dans la **boîte d'arrivée** de l'instance
-(`GALADRIEL_DATA/inbox/<id>/`), où l'[atelier](atelier.md) la reprend. Il ne voit que les boîtes d'arrivée, jamais une
-bibliothèque.
+(`GALADRIEL_INBOX/<id>/`), où l'[atelier](atelier.md) la reprend.
 
 ```text
 Téléphone (Envoi seul) ──Syncthing──► serveur (Réception seule) ──► inbox/<instance>/<compte> - <dossier>/ ──► atelier
@@ -31,9 +30,10 @@ arrête la réception ; la boîte d'arrivée ne change pas.
 
 ## 1. Côté serveur (gestionnaire, une fois)
 
-Le service `syncthing` est dans `docker-compose.yml` et `compose.unraid.yml` (`galadriel-syncthing`, image
-`syncthing/syncthing:2`). Il monte **un seul** dossier de données, `GALADRIEL_DATA/inbox`, sous `/var/syncthing/inbox` :
-plus de ligne de volume à ajouter par instance. L'atelier de chaque instance y est aussi (`inbox/<id>/.atelier/`), pour
+Le service `syncthing` de `compose.sample.yml` (`galadriel-syncthing`, image `syncthing/syncthing:2`) démarre avec
+les autres. Il monte `GALADRIEL_INBOX` sous `/var/syncthing/inbox` et
+`GALADRIEL_INSTANCES` sous `/var/syncthing/instances` (pour la seule bibliothèque d'un PC GalWin) : pas de volume à
+ajouter par instance. L'atelier de chaque instance y est aussi (`inbox/<id>/.atelier/`), pour
 le [PC GalWin](#le-pc-galwin).
 
 | Port | Rôle | Exposition |
@@ -41,17 +41,16 @@ le [PC GalWin](#le-pc-galwin).
 | 8384/tcp | Interface d'administration et API | **Réseau local / VPN seulement**, jamais derrière NPM ; la console passe par le réseau du compose |
 | 22000/tcp et udp | Synchronisation (protocole propre à Syncthing, pas du HTTP) | Aucune ouverture nécessaire (voir [Réseau](#réseau)) |
 
-1. Créer `syncthing.env` à côté du compose ([Configuration](configuration.md#syncthing)) : adresse de l'API, la clé, et
-   `STGUIAPIKEY` (la même clé) pour Syncthing. Sur Unraid, reporter aussi à la main les modifications de
-   `compose.unraid.yml` (`make publish` ne modifie pas le compose du serveur), puis `docker compose up -d`.
-2. Ouvrir `http://<serveur>:8384` et **définir un mot de passe** d'administration (Actions → Paramètres → Interface
+1. Ouvrir `http://<serveur>:8384` et **définir un mot de passe** d'administration (Actions → Configuration → Interface
    graphique).
-3. Console, écran **Syncthing** : **Tester et appliquer**. La console lit l'ID du serveur, vérifie que Syncthing voit bien
+2. Au même endroit, onglet Général, copier la **clé de l'API**, créée par Syncthing à son premier démarrage.
+3. Console, écran **Syncthing** : coller la clé (l'adresse proposée est celle du compose), **Enregistrer**, puis **Tester et
+   appliquer**. La console lit l'ID du serveur, vérifie que Syncthing voit bien
    la boîte d'arrivée (dossier témoin `inbox/.galadriel-mount`), coupe l'ouverture de port par UPnP, puis applique l'état
    de toutes les instances. Elle recommence toute seule au démarrage et toutes les heures : une modification faite à la
    main dans l'interface de Syncthing sur un dossier « Galadriel · … » est défaite.
 
-Les fichiers reçus appartiennent à l'utilisateur d'Unraid (`PUID`/`PGID`, 99:100 par défaut), le même que Galadriel : sans
+Les fichiers reçus appartiennent à `PUID:PGID` du `.env`, le même que Galadriel : sans
 cela, l'ouverture d'un lot ne pourrait pas les déplacer.
 
 ## 2. Associer un téléphone
@@ -101,7 +100,7 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   Motifs ignorés des deux côtés : `(?d).*.tmp` (écritures atomiques du moteur), `Thumbs.db`, `desktop.ini`,
   `.DS_Store`.
 - **Dossier de la bibliothèque** (homelab#508) : un par instance, `galadriel.<id>.library`, « Galadriel ·
-  bibliothèque » : **envoi seul** sur le PC, **réception seule** sur le serveur (`GALADRIEL_DATA/instances/<id>/library`,
+  bibliothèque » : **envoi seul** sur le PC, **réception seule** sur le serveur (`GALADRIEL_INSTANCES/<id>/library`,
   vue par Syncthing sous `/var/syncthing/instances`), corbeille de 30 jours côté serveur. Le PC le tient **en pause** et
   ne le reprend que le temps d'une [publication](galwin.md#publication). Motifs ignorés des deux côtés : `/.galadriel`
   (corbeille et journal du moteur, restés sur le PC), `(?d).galadriel-*`, `(?d).*.tmp`, `(?d)*_exiftool_tmp`,
@@ -160,15 +159,15 @@ doit pas être publiée). La synchro ne dépend donc ni de l'adresse publique de
 
 | Symptôme | Cause probable |
 |---|---|
-| « La synchro n'est pas encore réglée sur ce serveur » | `syncthing.env` absent, ou la console n'a pas encore joint Syncthing (écran Syncthing de la console) |
-| Console : « Syncthing ne voit pas …/.galadriel-mount » | Le volume `GALADRIEL_DATA/inbox` manque au service `syncthing` : sans lui, les scans arriveraient dans le conteneur et seraient perdus |
-| Console : « clé de l'API refusée » | `GALADRIEL_SYNCTHING_API_KEY` et `STGUIAPIKEY` différents ; corriger `syncthing.env` puis `docker compose up -d` |
+| « La synchro n'est pas encore réglée sur ce serveur » | Clé non saisie dans la console (écran Syncthing), ou la console n'a pas encore joint Syncthing |
+| Console : « Syncthing ne voit pas …/.galadriel-mount » | Le volume `GALADRIEL_INBOX` manque au service `syncthing` : sans lui, les scans arriveraient dans le conteneur et seraient perdus |
+| Console : « clé de l'API refusée » | La clé a changé dans Syncthing : la copier de nouveau dans la console, écran Syncthing |
 | « Recherche du téléphone » ne finit pas | Syncthing-Fork arrêté (conditions d'exécution), serveur non ajouté sur le téléphone, relais désactivés (hors Wi-Fi), ou mauvais caractères |
 | Un partage n'apparaît pas dans Mon compte | Appareil du serveur non activé dans ce partage, ou partage refusé (la raison y est affichée) |
 | Le dossier reste « Non synchronisé » ou « Déconnecté » | Téléphone hors ligne, ou relais désactivés (hors Wi-Fi) |
 | Le serveur affiche des « éléments modifiés localement » | Normal en Réception seule : les fichiers déplacés vers l'atelier n'existent plus dans le dossier. Ne **pas** utiliser « Annuler les modifications locales », qui les recopierait dans la boîte d'arrivée |
 | Fichiers en double dans l'atelier | Un fichier déjà déplacé a été modifié sur le téléphone (il revient), ou « Annuler les modifications locales » a été utilisé |
-| Erreur d'écriture dans `inbox` | `PUID`/`PGID` du service `syncthing` différents de ceux du propriétaire de `GALADRIEL_DATA_DIR` |
+| Erreur d'écriture dans `inbox` | `PUID`/`PGID` du service `syncthing` différents de ceux du propriétaire de `GALADRIEL_INBOX` |
 
 Test de bout en bout : déposer une photo dans le dossier du téléphone, attendre qu'elle apparaisse dans
 `inbox/<id>/<compte> - <dossier>/`, puis **Analyser** dans l'interface de Galadriel (étape Lots).

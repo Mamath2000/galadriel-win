@@ -6,6 +6,7 @@ import threading
 
 from PIL import Image
 
+from app.config import Roots
 from app.instance import Instance, InstancePaths
 from app.library.ops import Request
 from app.library.writer import write_lock
@@ -51,7 +52,7 @@ def instance(root, name: str) -> Instance:
 
 
 def test_a_write_in_one_instance_does_not_block_another(paths, tmp_path):
-    one, two = instance(tmp_path, "one"), instance(tmp_path, "two")
+    one, two = (instance(Roots(tmp_path / "instances", tmp_path / "inbox"), n) for n in ("one", "two"))
     assert one.write_lock is not two.write_lock
     with two.db.session() as s:
         from app.db.models import Folder
@@ -97,17 +98,15 @@ def test_the_library_of_one_instance_can_be_redirected(settings, tmp_path, monke
     """GALADRIEL_LIBRARY_<ID> (homelab#506) ne vaut que pour l'instance nommée : les autres gardent leur dossier."""
     elsewhere = tmp_path / "Nos Photos"
     monkeypatch.setenv("GALADRIEL_LIBRARY_MA_FAMILLE", str(elsewhere))
-    mine = InstancePaths.under(settings.instances, "ma-famille")
-    other = InstancePaths.under(settings.instances, "voisins")
+    mine = InstancePaths.under(settings.roots, "ma-famille")
+    other = InstancePaths.under(settings.roots, "voisins")
     assert mine.library == elsewhere.resolve()
     assert other.library == settings.instances / "voisins" / "library"
     assert mine.atelier == settings.data / "inbox" / "ma-famille" / ".atelier"  # le reste ne bouge pas
     mine.create()
     assert elsewhere.is_dir()
     monkeypatch.setenv("GALADRIEL_LIBRARY_MA_FAMILLE", "  ")
-    assert (
-        InstancePaths.under(settings.instances, "ma-famille").library == settings.instances / "ma-famille" / "library"
-    )
+    assert InstancePaths.under(settings.roots, "ma-famille").library == settings.instances / "ma-famille" / "library"
 
 
 def test_the_atelier_of_one_instance_can_be_redirected(settings, tmp_path, monkeypatch):
@@ -115,15 +114,15 @@ def test_the_atelier_of_one_instance_can_be_redirected(settings, tmp_path, monke
     bougent pas."""
     elsewhere = tmp_path / "Atelier partagé"
     monkeypatch.setenv("GALADRIEL_ATELIER_MA_FAMILLE", str(elsewhere))
-    assert InstancePaths.under(settings.instances, "ma-famille").atelier == elsewhere.resolve()
-    other = InstancePaths.under(settings.instances, "voisins")
+    assert InstancePaths.under(settings.roots, "ma-famille").atelier == elsewhere.resolve()
+    other = InstancePaths.under(settings.roots, "voisins")
     assert other.atelier == settings.data / "inbox" / "voisins" / ".atelier"
 
 
 def test_the_former_atelier_is_taken_over_whole_and_never_merged(settings, caplog):
     """L'atelier d'avant homelab#507 (`instances/<id>/atelier`) est renommé d'un bloc ; si le nouveau a déjà un
     contenu, rien ne bouge et l'ancien reste utilisé."""
-    paths = InstancePaths.under(settings.instances, "reprise")
+    paths = InstancePaths.under(settings.roots, "reprise")
     old = paths.root / "atelier"
     (old / "lot").mkdir(parents=True)
     (old / "plan.json").write_text("{}", encoding="utf-8")

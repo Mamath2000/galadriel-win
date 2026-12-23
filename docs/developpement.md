@@ -12,10 +12,10 @@ Back **FastAPI** (`server/`), front **React + Vite + TypeScript** (`frontend/`).
 
 ```bash
 make install                              # venv Python (server/.venv) + npm ci ; vérifie exiftool
-make instance-create ID=essai OWNER=moi   # pas d'instance par défaut : en créer une (mot de passe affiché une fois)
+make dev                                  # console http://localhost:5174, Galadriel http://localhost:5173 ; Ctrl-C arrête tout
+# dans la console : créer le gestionnaire, puis une instance (« essai ») et son propriétaire
 echo 'INSTANCE := essai' >> .env.local    # instance visée par make demo / scan / db-*
-make demo                                 # 3 scans fictifs dans data/instances/essai/inbox (ou ses propres scans)
-make dev                                  # API (rechargement auto) + interface ; Ctrl-C arrête tout
+make demo                                 # 3 scans fictifs dans data/inbox/essai (ou ses propres scans)
 ```
 
 Les données sont sous `data/` (`DATA` dans `.env.local` pour une autre racine), voir
@@ -29,8 +29,8 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 
 | Commande | Effet |
 |---|---|
-| `make dev` / `make start` / `make stop` | Développement (API + Vite) / API seule comme en production / arrêt |
-| `make console` | Console web de gestion des instances (API 8010 + Vite 5174) ; premier gestionnaire : à la première ouverture, ou `make manager-create MANAGER=…`, voir [Comptes](comptes.md#console) |
+| `make dev` / `make start` / `make stop` | Développement : Galadriel et la console (API + Vite) / API seule comme en production / arrêt |
+| `make dev-syncthing` | Syncthing d'essai sur les données de dev, à lancer à côté de `make dev` (Docker ; Ctrl-C l'arrête) : dans la console, écran Syncthing, donner `http://localhost:8384` et la clé de son interface |
 | `make logs [N=100]` | Suit le journal de `make start` |
 | `make fmt` / `make lint` / `make test` | ruff format ; ruff + `tsc` ; pytest |
 | `make check` | lint + tests + build : ce que lance la CI |
@@ -38,10 +38,10 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 | `make build` / `make docker-build` | Build des deux interfaces (`dist/`, `dist-console/`) / image locale `galadriel:latest` |
 | `make docker-release` / `-minor` / `-major` | Release dev : version +1, build multi-architecture et push Docker Hub, tag git, voir [Release](#release) |
 | `make docker-promote` | Prod : l'image `X.Y.Z-dev` devient `X.Y.Z` et `latest`, release GitHub |
-| `make publish` | Unraid : récupère la dernière image `dev` et relance la stack |
-| `make geonames-import-unraid [COUNTRIES=FR] [REFRESH=1]` | Unraid : importe les lieux GeoNames dans le conteneur, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
+| `make publish` | Met à jour un serveur : récupère l'image de son compose et relance la stack, voir [Mettre à jour un serveur](#mettre-à-jour-un-serveur) |
+| `make geonames-import-remote [COUNTRIES=FR] [REFRESH=1]` | Serveur : importe les lieux GeoNames dans le conteneur, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
 | `make docker-direct` / `docker-prune` / `hardened-pin` | Contournement de Docker Hub par ssh / nettoyage du disque / empreinte d'une image publiée |
-| `make instance-create ID=… OWNER=…` / `instance-list` / `account-reset ACCOUNT=…` | Console en ligne de commande : créer une instance et son propriétaire / lister / mot de passe temporaire, voir [Comptes](comptes.md#console) |
+| `make account-reset ACCOUNT=…` / `manager-reset MANAGER=…` | Mot de passe perdu d'un compte / d'un gestionnaire : en donne un temporaire, voir [Comptes](comptes.md#console) |
 | `make db-upgrade` / `make db-check [SCHEMA=…]` | Applique les migrations des trois bases / vérifie modèles et migrations |
 | `make db-revision SCHEMA=core\|geo\|instance MSG="…"` / `make db-reset` | Génère une migration / recrée la base de l'instance `INSTANCE` |
 | `make db-export` / `make db-import IN=…` / `make db-rebuild` | Voir [Base de données](base-de-donnees.md#sauvegarde-et-reconstruction) |
@@ -84,7 +84,7 @@ docker login
 make docker-release         # X.Y.Z → X.Y.Z+1
 make docker-release-minor   # X.Y.Z → X.Y+1.0
 make docker-release-major   # X.Y.Z → X+1.0.0
-make publish                # Unraid : récupère la dernière image dev et relance la stack
+make publish                # serveur : récupère l'image et relance la stack
 make docker-promote         # prod : X.Y.Z-dev → X.Y.Z + latest (PROMOTE_VERSION=X.Y.Z pour une autre version dev)
 ```
 
@@ -98,25 +98,24 @@ Ensuite elle :
 rebuild**, sous `X.Y.Z` et `latest`, puis crée la release GitHub `vX.Y.Z` : les notes sont la section « Non publié » du
 `CHANGELOG.md`, renommée en version et commitée. Une version déjà en prod est refusée.
 
-### Serveur Unraid
+### Mettre à jour un serveur
 
-`compose.unraid.yml` est le compose de référence du serveur de test : à copier sur Unraid sous le nom `docker-compose.yml`
-(voir [Installation](installation.md#unraid)). Il suit le tag **`mathmath350/galadriel:dev`** : `make publish` récupère
-la dernière image `dev` (`docker compose pull`) et relance la stack, sans modifier le compose. Une ligne `image:` épinglée
-par empreinte (`:dev@sha256:…`) le fait échouer sans rien changer : la retirer pour suivre `dev`. Retour arrière :
-remplacer `:dev` par une version publiée (`:X.Y.Z-dev`) dans le compose du serveur, puis `docker compose up -d`.
+`make publish` met à jour, par ssh, un serveur [déjà installé](installation.md) : `docker compose pull`, puis relance de la
+stack, sans modifier son compose ni son `.env`. Il suit le tag réglé là-bas (`GALADRIEL_TAG`, `dev` par défaut) ; une ligne
+`image:` épinglée par empreinte (`@sha256:…`) le fait échouer sans rien changer. Retour arrière : `GALADRIEL_TAG=X.Y.Z-dev`
+dans le `.env` du serveur, puis `docker compose up -d`.
 
-Réglages, à mettre dans `.env.local` (gitignoré) :
+Le serveur est propre à chacun : rien n'est réglé par défaut, tout va dans `.env.local` (gitignoré).
 
 ```make
-override UNRAID_SSH := unraid                       # hôte ssh
-override UNRAID_DIR := /mnt/user/appdata/galadriel  # dossier du compose sur le serveur
-override UNRAID_COMPOSE := docker-compose.yml       # nom du fichier compose
+DEPLOY_SSH := serveur                  # hôte ssh
+DEPLOY_DIR := /chemin/du/compose       # dossier du compose sur le serveur
+DEPLOY_COMPOSE := docker-compose.yml   # facultatif : nom du fichier compose
 ```
 
 `make docker-direct` contourne Docker Hub : build amd64 sans identifiants, image transférée par ssh, service recréé.
-Rien n'est publié. Par défaut seul `galadriel` est recréé ; avec la console dans le compose du serveur :
-`UNRAID_SERVICE="galadriel console" make docker-direct`.
+Rien n'est publié. Par défaut seul `galadriel` est recréé ; avec la console :
+`DEPLOY_SERVICE="galadriel console" make docker-direct`.
 
 ## Conventions
 

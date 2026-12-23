@@ -1,6 +1,6 @@
 """Ce que la console fait des instances : les créer avec leur propriétaire, les renommer, corriger le nom et
 l'adresse des propriétaires, les désactiver, les supprimer, voir leur occupation. Une suppression met les fichiers de
-côté (`GALADRIEL_DATA/deleted/`), elle n'efface rien.
+côté (`.deleted/` de chaque racine), elle n'efface rien.
 
 Des tailles et des nombres, jamais les photos : ni nom de fichier, ni dossier, ni image ne sortent d'ici. Chaque action
 est inscrite au journal de la console (`console_event`).
@@ -24,7 +24,7 @@ from ..db import Database, sqlite_url
 from ..db.core import AuthSession, ConsoleEvent, InstanceRecord, SyncInstance, SyncStation, User, UserProfile
 from ..db.models import Photo, ShareUser
 from ..images import is_supported
-from ..instance import InstancePaths, inbox_root
+from ..instance import InstancePaths
 from ..mail.queue import mail_enabled
 from ..mail.sender import Mailer
 from ..registry import Registry, RegistryError
@@ -32,6 +32,10 @@ from ..sync.requests import request_reconcile
 from ..usage import Usage
 
 log = logging.getLogger("galadriel.console")
+
+# Instances supprimées, dans chaque racine : ce sont des volumes différents, entre lesquels rien ne se renomme. Le point
+# initial ne peut pas être celui d'un identifiant d'instance.
+DELETED = ".deleted"
 
 
 def image_count(roots: list[Path]) -> int:
@@ -58,9 +62,9 @@ class Hosting:
     def __init__(self, core: Database, settings: Settings, mailer: Mailer | None = None):
         self.core = core
         self.mailer = mailer  # réveillé après un dépôt ; None en ligne de commande, la console web enverra
-        self.data = settings.data
-        self.registry = Registry(core, settings.instances)
-        self.usage = Usage(lambda i: [settings.instances / i, inbox_root(settings.instances) / i])
+        self.roots = settings.roots
+        self.registry = Registry(core, self.roots)
+        self.usage = Usage(lambda i: [root / i for root in self.roots.all()])
 
     def record(self, by: str | None, kind: str, instance_id: str | None, summary: str) -> None:
         """Inscrit une action au journal ; `by` vide = ligne de commande."""
@@ -186,9 +190,9 @@ class Hosting:
             roots.append(paths.atelier)
         return {"files": image_count(roots)}
 
-    def delete_instance(self, instance_id: str, confirm: str, *, by: str | None = None) -> Path:
+    def delete_instance(self, instance_id: str, confirm: str, *, by: str | None = None) -> str:
         """Retire une instance désactivée et ses comptes du registre. Ses dossiers sont déplacés, jamais effacés, dans
-        le dossier renvoyé. Avec des photos, `confirm` doit reprendre l'identifiant."""
+        `.deleted/<nom renvoyé>` de chaque racine. Avec des photos, `confirm` doit reprendre l'identifiant."""
         record = self._record_of(instance_id)
         if record.disabled_at is None:
             raise AuthError("instance_not_disabled", 409)
@@ -199,14 +203,15 @@ class Hosting:
         if files and confirm != instance_id:
             raise AuthError("confirmation_required", 409)
 
-        aside = self.data / "deleted" / f"{instance_id}-{utcnow():%Y%m%d-%H%M%S}"
-        aside.mkdir(parents=True)
+        aside = f"{instance_id}-{utcnow():%Y%m%d-%H%M%S}"
         moved: list[tuple[Path, Path]] = []
         try:
-            for source, name in ((paths.root, "instance"), (paths.inbox, "inbox")):
+            for root in self.roots.all():
+                source, target = root / instance_id, root / DELETED / aside
                 if source.is_dir():
-                    os.rename(source, aside / name)
-                    moved.append((source, aside / name))
+                    target.parent.mkdir(exist_ok=True)
+                    os.rename(source, target)
+                    moved.append((source, target))
             with self.core.session() as s:
                 users = list(s.scalars(select(User.id).where(User.instance_id == instance_id)))
                 s.execute(delete(SyncInstance).where(SyncInstance.instance_id == instance_id))
@@ -217,7 +222,6 @@ class Hosting:
         except BaseException:
             for source, target in reversed(moved):
                 os.rename(target, source)
-            aside.rmdir()
             raise
         self.usage.forget(instance_id)
         self._forget_users(users)
@@ -225,7 +229,7 @@ class Hosting:
             by,
             "instance_deleted",
             instance_id,
-            f"Instance « {record.name} » supprimée ({files} fichier(s) d'images mis de côté dans deleted/{aside.name})",
+            f"Instance « {record.name} » supprimée ({files} fichier(s) d'images mis de côté dans {DELETED}/{aside})",
         )
         return aside
 
@@ -249,6 +253,21 @@ class Hosting:
         self.record(by, "password_reset", user.instance_id, f"Mot de passe de {user.username} réinitialisé")
         return password
 
+    def _disks(self) -> list[dict]:
+        """Place des disques qui portent les instances, la boîte d'arrivée et les archives ; un disque commun n'est
+        donné qu'une fois, le premier étant celui des instances."""
+        labels = {"instances": self.roots.instances, "inbox": self.roots.inbox, "archives": self.roots.archives}
+        disks: dict[int, dict] = {}
+        for label, root in labels.items():
+            if root is None:
+                continue
+            device = root.stat().st_dev
+            if device not in disks:
+                usage = shutil.disk_usage(root)
+                disks[device] = {"holds": [], "total": usage.total, "free": usage.free}
+            disks[device]["holds"].append(label)
+        return list(disks.values())
+
     def overview(self) -> dict:
         """Les instances, leurs propriétaires et leur occupation, et l'espace du disque qui les porte."""
         records = self.registry.list()
@@ -258,7 +277,6 @@ class Hosting:
             for u in s.scalars(select(User).where(User.profile == UserProfile.OWNER).order_by(User.id)):
                 owners.setdefault(u.instance_id, []).append(u)
         measures = self.usage.get([r.id for r in records])
-        disk = shutil.disk_usage(self.data)
         return {
             "instances": [
                 {
@@ -274,7 +292,7 @@ class Hosting:
                 }
                 for r in records
             ],
-            "disk": {"total": disk.total, "free": disk.free},
+            "disks": self._disks(),
             # une mesure finie depuis la lecture ci-dessus compte aussi : l'interface doit revenir la chercher
             "measuring": self.usage.running or len(measures) < len(records),
         }

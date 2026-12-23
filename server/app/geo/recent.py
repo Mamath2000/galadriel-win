@@ -1,6 +1,6 @@
 """Lieux récents : ceux choisis avec des coordonnées (groupe ou photo de l'atelier), proposés en premier ensuite.
 
-Un fichier JSON (`GALADRIEL_DATA/places.json`), le plus récent d'abord, sans doublon (même nom, mêmes coordonnées).
+Un fichier JSON (`state/places.json` de l'instance), le plus récent d'abord, sans doublon (même nom, mêmes coordonnées).
 Fichier illisible : ignoré (liste vide), et remplacé au prochain choix.
 """
 

@@ -11,9 +11,9 @@ Galadriel a **trois bases**, chacune avec son schéma et son arbre de migrations
 
 | Base | Fichier | Contenu |
 |---|---|---|
-| Commune (`core`) | `GALADRIEL_DATA/console/core.db` | Registre des instances, comptes, sessions, navigateurs connus, e-mails (file et journal) et liens à usage unique, gestionnaires et journal de la console |
-| GeoNames (`geo`) | `GALADRIEL_DATA/shared/geonames/geonames.db` | Lieux GeoNames, communs à toutes les instances, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
-| Instance (`instance`) | `GALADRIEL_DATA/instances/<id>/state/galadriel.db` | Index de la bibliothèque de l'instance, albums, favoris, partages, journal des opérations, audit |
+| Commune (`core`) | `GALADRIEL_CONSOLE_DATA/core.db` | Registre des instances, comptes, sessions, navigateurs connus, e-mails (file et journal) et liens à usage unique, gestionnaires, réglages et journal de la console |
+| GeoNames (`geo`) | `GALADRIEL_CONSOLE_DATA/geonames/geonames.db` | Lieux GeoNames, communs à toutes les instances, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
+| Instance (`instance`) | `GALADRIEL_INSTANCES/<id>/state/galadriel.db` | Index de la bibliothèque de l'instance, albums, favoris, partages, journal des opérations, audit |
 
 Le reste de cette page décrit la base d'instance. Elle est un **index reconstructible** de la bibliothèque : les fichiers (et leurs métadonnées XMP / EXIF) restent
 la référence. On peut la supprimer et la reconstruire par un rescan ; seuls les albums et les favoris, qui n'existent

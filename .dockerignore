@@ -6,6 +6,11 @@
 .claude
 data
 data-images
+instances
+inbox
+archives
+secrets
+syncthing
 docs
 tools
 **/__pycache__

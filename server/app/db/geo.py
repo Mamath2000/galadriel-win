@@ -1,4 +1,4 @@
-"""Schéma de la base GeoNames (`GALADRIEL_DATA/shared/geonames/geonames.db`) : données de référence communes à toutes
+"""Schéma de la base GeoNames (`GALADRIEL_CONSOLE_DATA/geonames/geonames.db`) : données de référence communes à toutes
 les instances, écrites par `make geonames-import`, lues seulement par les instances. Aucune photo n'y fait référence."""
 
 from __future__ import annotations

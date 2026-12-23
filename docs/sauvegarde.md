@@ -15,15 +15,16 @@ instantané cohérent de ses bases. Code : `app/backup.py`.
 
 Un groupe PBS par instance, `galadriel-<instance>`, plus `galadriel-core` pour la base commune.
 
-| Chemin (relatif à `GALADRIEL_DATA`) | Envoyé | Remarque |
+| Chemin (premier segment : la racine) | Envoyé | Remarque |
 |---|---|---|
-| `instances/<id>/library/`, `archive/`, `atelier/` | oui | photos, originaux et RAW, travail de l'atelier |
-| `inbox/<id>/` | oui, sans gel | boîte d'arrivée, hors du dossier de l'instance (homelab#471) : Syncthing y écrit à tout moment, ses fichiers en cours de réception n'y partent pas |
+| `instances/<id>/library/` | oui | photos |
+| `archives/<id>/` | oui | originaux et RAW ; racine à part (`GALADRIEL_ARCHIVES`), peut-être sur un autre disque |
+| `inbox/<id>/` | oui, sans gel | boîte d'arrivée et atelier, hors du dossier de l'instance (homelab#471) : Syncthing y écrit à tout moment, ses fichiers en cours de réception n'y partent pas |
 | `instances/<id>/state/` | oui, sauf exclusions | instantané `state/snapshot/galadriel.db`, export `state/snapshot/albums-favoris.json`, lieux récents |
 | `state/thumbs/`, `state/library-previews/`, `state/atelier-previews/` | non | se recalculent |
 | `state/galadriel.db` (et `-wal`, `-shm`), `state/backup/` | non | la base vivante : c'est son instantané qui part |
-| `console/snapshot/core.db` | oui (`galadriel-core`) | instantané de la base commune |
-| `shared/geonames/` | non | se retélécharge |
+| `snapshot/core.db` de `GALADRIEL_CONSOLE_DATA` | oui (`galadriel-core`) | instantané de la base commune |
+| `geonames/` de `GALADRIEL_CONSOLE_DATA` | non | se retélécharge |
 
 La liste exacte (`include`, `exclude`) est donnée au plugin par `instances --json` : c'est la seule source.
 
@@ -33,7 +34,7 @@ Dans le conteneur (`docker exec galadriel python -m app.console …`) :
 
 | Commande | Effet |
 |---|---|
-| `instances --json` | chaque instance : `id`, `name`, `group`, `root` (relatif à `GALADRIEL_DATA`), `include`, `exclude`, et `extra` : `[{"path": "inbox/<id>", "exclude": […]}]`, à envoyer en plus (relatif à `GALADRIEL_DATA`) |
+| `instances --json` | chaque instance : `id`, `name`, `group`, `root` (`instances/<id>`), `include`, `exclude`, et `extra` : `[{"path": "inbox/<id>", "exclude": […]}, {"path": "archives/<id>", "exclude": []}]`, à envoyer en plus. Le premier segment nomme la racine (`GALADRIEL_INSTANCES`, `GALADRIEL_INBOX`, `GALADRIEL_ARCHIVES`) : à l'agent de savoir où elle est |
 | `backup-prepare --instance <id>` | gèle les écritures de l'instance, puis écrit l'instantané de sa base et l'export JSON ; code 2 si le gel n'est pas accordé dans `--wait` secondes (1800 par défaut) |
 | `backup-release --instance <id>` | dégèle ; à appeler **même si l'envoi a échoué** |
 | `backup-prepare --core` | instantané de la base commune, sans gel |
@@ -60,6 +61,7 @@ ne voir la photo nulle part. Pendant l'envoi d'une instance, ses écritures sont
 2. Renommer son dossier `instances/<id>` en `instances/<id>.avant-restauration`, sans l'effacer.
 3. Restaurer le groupe `galadriel-<id>` dans `instances/<id>`, puis copier `state/snapshot/galadriel.db` en
    `state/galadriel.db`.
+   L'archive (`archives/<id>`) et la boîte d'arrivée se restaurent à part, dans leur racine.
 4. `restore-check instances/<id>`, puis redémarrer : les miniatures se recalculent au premier scan.
 
 Un partage n'existe que dans la base de son instance : une instance restaurée seule reste cohérente avec les autres.
