@@ -298,8 +298,9 @@ def build(home: Path, cfg: Config, archive: Path, busy: Callable[[], bool] = lam
     return ArchiveSync(archive, home / STATE_FILE, cfg.archive_mode, remote, busy=busy)
 
 
-def local_archive(home: Path) -> Path:
-    return home / "data" / "instances" / INSTANCE / "archive"
+def local_archive(home: Path, cfg: Config) -> Path:
+    """Le dossier d'archive choisi à l'installation, sinon celui des données de GalWin (ancienne config)."""
+    return cfg.archive_path() or home / "data" / "instances" / INSTANCE / "archive"
 
 
 def describe(rep: Report) -> str:
@@ -315,7 +316,7 @@ def main() -> int:
     a = ap.parse_args()
     home = a.home.resolve()
     cfg = Config.load(home)
-    sync = build(home, cfg, local_archive(home))
+    sync = build(home, cfg, local_archive(home, cfg))
     if sync is None:
         print("archive_mode = local : rien à envoyer.")
         return 0

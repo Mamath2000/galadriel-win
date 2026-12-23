@@ -84,12 +84,12 @@ class InstancePaths:
         `instances/`, qui contient l'atelier (même racine de données, même système de fichiers : l'ouverture d'un lot
         reste un lien dur)."""
         base = instances / instance_id
-        inbox = inbox_root(instances) / instance_id
+        inbox = inbox_override(instance_id) or inbox_root(instances) / instance_id
         return cls(
             library=library_override(instance_id) or base / "library",
             inbox=inbox,
             atelier=atelier_override(instance_id) or inbox / ATELIER_DIR,
-            archive=base / "archive",
+            archive=archive_override(instance_id) or base / "archive",
             state=base / "state",
         )
 
@@ -152,6 +152,24 @@ def atelier_override(instance_id: str) -> Path | None:
     """Atelier imposé à UNE instance par `GALADRIEL_ATELIER_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la place
     de `inbox/<id>/.atelier` (homelab#507 : le dossier atelier que Syncthing partage avec le serveur, sur le PC)."""
     name = "GALADRIEL_ATELIER_" + instance_id.upper().replace("-", "_")
+    value = os.environ.get(name, "").strip()
+    return Path(value).resolve() if value else None
+
+
+def inbox_override(instance_id: str) -> Path | None:
+    """Boîte d'arrivée imposée à UNE instance par `GALADRIEL_INBOX_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la
+    place de `inbox/<id>` : dossier de dépôt choisi à l'installation de GalWin. Sur un autre disque que l'atelier,
+    l'ouverture d'un lot copie puis supprime (pas de lien dur)."""
+    name = "GALADRIEL_INBOX_" + instance_id.upper().replace("-", "_")
+    value = os.environ.get(name, "").strip()
+    return Path(value).resolve() if value else None
+
+
+def archive_override(instance_id: str) -> Path | None:
+    """Archive imposée à UNE instance par `GALADRIEL_ARCHIVE_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la place
+    de `instances/<id>/archive` : dossier choisi à l'installation de GalWin. Sur un autre disque que l'atelier,
+    l'archivage copie puis supprime (pas de lien dur)."""
+    name = "GALADRIEL_ARCHIVE_" + instance_id.upper().replace("-", "_")
     value = os.environ.get(name, "").strip()
     return Path(value).resolve() if value else None
 

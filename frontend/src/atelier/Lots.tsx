@@ -8,7 +8,7 @@ import { rememberLot } from "./Mosaic";
 import { LotPreview } from "./LotPreview";
 import { JobBar, useJobs } from "./jobs";
 import { Steps } from "./Steps";
-import { hostProcessInbox } from "../library/hostWindow";
+import { hostProcessInbox, useHostLinked } from "../library/hostWindow";
 
 const processInbox = hostProcessInbox(); // dans GalWin seulement
 
@@ -16,6 +16,7 @@ const processInbox = hostProcessInbox(); // dans GalWin seulement
  * avancement ; on y choisit le lot à traiter. */
 export function Lots() {
   const [inbox, setInbox] = useState<InboxLot[] | null>(null);
+  const linked = useHostLinked() === true; // « Traiter maintenant » demande au serveur : PC relié seulement
   const [lots, setLots] = useState<LotSummary[] | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +98,7 @@ export function Lots() {
           <h1>Les lots</h1>
           <div className="sub">Choisissez le lot à traiter. Le travail est enregistré au fil de l'eau : on peut revenir ici et reprendre plus tard.</div>
         </div>
-        {processInbox && (
+        {processInbox && linked && (
           <button className="btn primary" onClick={() => void processNow()} disabled={asking} title="Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure habituelle">
             Traiter maintenant
           </button>

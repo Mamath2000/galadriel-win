@@ -6,7 +6,7 @@ import "./atelier.css";
 import { rememberLot, TileImage, WaitingNote } from "./Mosaic";
 import { OptionsDialog } from "./OptionsDialog";
 import { Steps } from "./Steps";
-import { Verify } from "./Verify";
+import { checkAllText, Verify } from "./Verify";
 
 /** Atelier, étape 3 : on retouche groupe par groupe (homelab#487). Sans groupe : choisir lequel. Tant que la retouche
  * d'un groupe n'a pas commencé (options choisies et une photo validée), l'ouvrir demande ses options. */
@@ -17,6 +17,20 @@ export function Retouch({ id, group, n }: { id: string; group?: string; n?: numb
   const target = data?.groups.find((g) => g.id === group);
   const retouching = !!group && (begun === group || !!target?.started);
   const stale = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const checkAll = async (g: Group) => {
+    if (!confirm(checkAllText(g.unchecked))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { failed } = await atelier.checkGroup(g.id);
+      if (failed.length) setError(`${failed.length} photo(s) non validée(s) : ${failed[0].error}`);
+      setData(await atelier.lot(id));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
   useEffect(() => {
     if (retouching) {
       stale.current = true; // la retouche lit et modifie le groupe elle-même
@@ -71,7 +85,7 @@ export function Retouch({ id, group, n }: { id: string; group?: string; n?: numb
           </div>
         )}
         <div className="at-groups-grid">
-          {data.groups.map((g) => <Card key={g.id} id={id} g={g} photos={g.photos.map((x) => byId.get(x)).filter((p): p is AtelierPhoto => !!p)} />)}
+          {data.groups.map((g) => <Card key={g.id} id={id} g={g} busy={busy} onCheckAll={() => void checkAll(g)} photos={g.photos.map((x) => byId.get(x)).filter((p): p is AtelierPhoto => !!p)} />)}
         </div>
       </main>
       {target && (
@@ -87,7 +101,7 @@ export function Retouch({ id, group, n }: { id: string; group?: string; n?: numb
   );
 }
 
-function Card({ id, g, photos }: { id: string; g: Group; photos: AtelierPhoto[] }) {
+function Card({ id, g, photos, busy, onCheckAll }: { id: string; g: Group; photos: AtelierPhoto[]; busy: boolean; onCheckAll: () => void }) {
   const total = g.photos.length;
   const done = total - g.unchecked;
   const next = photos.findIndex((p) => p.state === "todo");
@@ -110,6 +124,9 @@ function Card({ id, g, photos }: { id: string; g: Group; photos: AtelierPhoto[] 
         <div className="at-bar thin" role="img" aria-label={`${done} validées sur ${total}`}>
           <div style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </div>
+        {g.options && g.unchecked > 0 && (
+          <button className="btn" disabled={busy} title="Pour les photos qu'on ne retouche pas" onClick={onCheckAll}>Valider tout le groupe</button>
+        )}
         <a className={`btn${g.started ? "" : " primary"}`} href={href({ name: "atelier-edit", id, group: g.id })}>
           {!g.started ? "Commencer la retouche…" : !g.unchecked ? "Revoir" : next >= 0 && g.lots === 1 ? `Reprendre à la photo ${next + 1}` : "Reprendre"}
         </a>

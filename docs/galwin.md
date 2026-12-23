@@ -27,10 +27,46 @@ téléphone ──Syncthing──► serveur : arrivée ──transfert──►
   l'API et le front à la fenêtre.
 - **Fenêtre WebView2** (pywebview) qui charge le **même front React** que le site : même visuel, même navigation, un seul
   code à maintenir. Les rares fonctions natives (plein écran) passent par un pont `window.pywebview.api` isolé dans
-  `frontend/src/library/hostWindow.ts` ; en navigateur, le pont est absent et le front retombe sur les API web.
+  `frontend/src/library/hostWindow.ts` ; en navigateur, le pont est absent et le front retombe sur les API web. La
+  fenêtre ajoute ` GalWin/` à l'agent utilisateur : la page sait dès son premier rendu qu'elle est dans GalWin
+  (`inHost()`), le pont n'arrivant qu'après.
 - **Syncthing embarqué** : téléphone ► boîte d'arrivée du serveur (le PC peut être éteint) ; le serveur déplace les scans
   dans l'**atelier**, partagé dans les deux sens avec le PC, qui fait l'atelier en local, puis **publie** vers le
   serveur (G4). Voir [Atelier partagé](#atelier-partagé).
+
+## Installation
+
+Au **premier lancement** (pas de `config.json`), la fenêtre s'ouvre sur un écran d'installation : rien n'est pris par
+défaut. Le moteur local tourne alors **sans instance** ; elle n'est créée qu'une fois les dossiers choisis.
+
+1. **Dossiers**, choisis par le sélecteur de dossiers de Windows :
+
+   | Dossier | Rôle | Passé au moteur par |
+   |---|---|---|
+   | Bibliothèque | Les photos terminées, rangées par année et par groupe ; c'est elle que « Publier » envoie | `GALADRIEL_LIBRARY_GALWIN` |
+   | Boîte d'arrivée | On y dépose les photos à trier (scans, cartes mémoire), à toute profondeur : voir [Atelier](atelier.md#analyse-de-la-boîte-darrivée) | `GALADRIEL_INBOX_GALWIN` |
+   | Atelier | Les lots en cours de tri et de retouche ; partagé avec le serveur si le PC y est relié | `GALADRIEL_ATELIER_GALWIN` |
+   | Archive | Originaux, RAW et JSON après export, et où la garder (`archive_mode`, voir [Archive](#archive)) | `GALADRIEL_ARCHIVE_GALWIN` |
+
+   Refusés : un disque entier, deux dossiers identiques ou l'un dans l'autre, un dossier dans `%LOCALAPPDATA%\GalWin`,
+   un atelier qui n'est pas vide (sauf un atelier existant). À la validation, `config.json` est écrit, l'instance et le
+   compte du propriétaire local sont créés et le moteur est relancé avec ces dossiers.
+2. **Serveur**, facultatif : ce qu'il apporte (consultation par la famille, partages, photos des téléphones,
+   publication, copie de l'archive), puis le formulaire de [liaison](#atelier-partagé), ou « Plus tard ».
+
+`setup_done` passe alors à vrai dans `config.json`. Une config d'avant l'écran d'installation est reprise telle quelle,
+avec ses dossiers sous `%LOCALAPPDATA%\GalWin\data`. `launcher.py --library DOSSIER` installe sans écran (scripts,
+`smoke.py`), les autres dossiers restant ceux de `data`. Code : `client/galwin/firstrun.py`,
+`frontend/src/settings/Install.tsx`. (homelab#513)
+
+**Pas d'écran de connexion** : GalWin n'a qu'un utilisateur, le propriétaire de ce PC. La page demande ses identifiants
+au pont (`sign_in`) quand elle n'a pas de session, y compris après expiration ; ni nom d'utilisateur ni Déconnexion ne
+sont affichés.
+
+**Sans serveur**, GalWin fonctionne seul : tri, retouche et export dans la bibliothèque du PC, à partir de la boîte
+d'arrivée locale. Partages, Partagés avec moi, Publier et « Traiter maintenant » sont masqués tant que le PC n'est pas
+relié, sans bandeau ni avertissement ; l'envoi de l'archive (`both`, `remote`) attend la liaison, l'archive restant sur
+le PC.
 
 ## Décisions
 
@@ -65,7 +101,7 @@ dossier `atelier` de `config.json`, passé au moteur par `GALADRIEL_ATELIER_GALW
 **Relier le PC au serveur se fait dans la fenêtre**, sans rien écrire à la main : *Paramètres › Serveur* (la roue
 dentée) demande l'adresse du serveur, l'identifiant et le mot de passe du propriétaire, puis « Relier ce PC ». Le mot de
 passe ne sert que le temps de l'appel, jamais gardé ; l'adresse et l'identifiant sont enregistrés dans `config.json`.
-Tant que le PC n'est pas relié, un bandeau le rappelle sur chaque écran. Si le serveur connaît déjà un autre PC (PC
+La liaison est facultative (voir [Installation](#installation)). Si le serveur connaît déjà un autre PC (PC
 réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent que Serveur,
 État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
 
@@ -198,7 +234,7 @@ vignettes non montées.
 |---|---|---|
 | G0 | POC Windows | **Fait** : moteur, front, Syncthing, 26 000 photos, plein écran. |
 | G1 | Dépôt unique | **Fait** : `server/`, `client/`, `frontend/`, historique conservé. |
-| G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
+| G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossiers choisis à l'installation (homelab#513 ; `--library` pour un script), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
 | G3 | Syncthing intégré | **Fait** (homelab#507) : archive par exécution (client et serveur), appairage par jeton de poste, transfert de l'arrivée vers l'atelier partagé en envoi-réception, Syncthing lancé par GalWin, « traiter maintenant ». Vérifié par `archive_selftest.py`, `syncthing_selftest.py` et `station_e2e.py` (vrai serveur, deux Syncthing). La bibliothèque passe à G4. |
 | G4 | Publication avec aperçu | **Fait** (homelab#508) : bibliothèque en pause, écran « Publier » (aperçu), reprise de la synchro, scan du serveur. Vérifié par `station_e2e.py` (publication vers un serveur vide, dossier partagé renommé puis republié, sauvegarde en cours). |
 | G5 | Serveur visualiseur | **Fait** (homelab#509) : rôle `viewer` / `editor`, routes de modification non montées sur le serveur, albums désactivés, favoris et identité des dossiers dans `.galadriel.json`. |

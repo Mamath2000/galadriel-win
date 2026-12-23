@@ -1,6 +1,6 @@
 /* Atelier d'import (maquettes « Galadriel — atelier », page Parcours). */
-/* Hauteur au-dessus des écrans de l'atelier : barre du haut (60 + 1 px) et barre des étapes (52 + 1 px). */
-:root { --at-top: 114px; }
+/* Hauteur au-dessus des écrans de l'atelier : le haut collant (--top, mesuré) et la barre des étapes (52 + 1 px). */
+:root { --at-top: calc(var(--top) + 53px); }
 .at-grow { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .at-name { font-size: 15px; font-weight: 600; }
 .at-meta { font-size: 12px; color: var(--muted); }
@@ -73,6 +73,10 @@ kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11px; padding: 1px
 }
 .at-thumb:hover, .at-thumb.on { opacity: 1; }
 .at-thumb.on { border-color: var(--accent); }
+/* mise de côté pendant la retouche : grisée, toujours à sa place (on peut la reprendre) */
+.at-thumb.aside img { filter: grayscale(1); opacity: .35; }
+.at-thumb.aside.on img { opacity: .6; }
+.at-vimage.aside { filter: grayscale(1); opacity: .45; }
 .at-strip-day { flex: none; align-self: center; font-size: 11px; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); padding: 0 2px; border-left: 1px solid var(--line, rgba(255,255,255,.12)); }
 .at-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .at-thumb .badge {
@@ -117,7 +121,7 @@ kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11px; padding: 1px
 .at-right {
   flex: none; width: 400px; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px;
   border-left: 1px solid var(--line); background: var(--surface);
-  position: sticky; top: 61px; align-self: flex-start; max-height: calc(100vh - 61px); overflow-y: auto;
+  position: sticky; top: var(--top); align-self: flex-start; max-height: calc(100vh - var(--top)); overflow-y: auto;
 }
 .at-seg label { padding: 0 12px; flex: none; white-space: nowrap; }
 .at-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; }

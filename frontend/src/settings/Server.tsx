@@ -1,10 +1,47 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { hostServer, type ServerLink } from "../library/hostWindow";
 
+const BENEFITS: { title: string; text: string }[] = [
+  {
+    title: "Regarder les photos partout",
+    text: "La famille consulte la photothèque depuis un navigateur ou un téléphone, avec son propre compte, même quand ce PC est éteint.",
+  },
+  {
+    title: "Partager",
+    text: "Des dossiers ou des tags, avec des personnes de la famille ou par un lien secret, protégé par un mot de passe et limité dans le temps si besoin.",
+  },
+  {
+    title: "Recevoir les photos des téléphones",
+    text: "Les photos prises sur les téléphones de la famille arrivent seules dans l'atelier de ce PC, prêtes à trier.",
+  },
+  {
+    title: "Publier",
+    text: "Quand le tri et les retouches sont faits ici, « Publier » envoie la bibliothèque au serveur, après un aperçu des changements.",
+  },
+  {
+    title: "Mettre l'archive à l'abri",
+    text: "Si vous le choisissez, une copie des originaux (RAW compris) est gardée sur le serveur.",
+  },
+];
+
+/** Ce qu'apporte un serveur, à l'installation et tant que le PC n'est pas relié. */
+export function ServerBenefits() {
+  return (
+    <div className="sv-benefits">
+      {BENEFITS.map((b) => (
+        <section key={b.title} className="ph-card">
+          <h2>{b.title}</h2>
+          <p className="ph-text">{b.text}</p>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** Paramètres › Serveur (GalWin) : relier ce PC au serveur où la famille regarde les photos. Une fois relié, les
  *  photos des téléphones arrivent dans l'atelier de ce PC et « Publier » envoie la bibliothèque au serveur. Le mot de
  *  passe ne sert que le temps de l'appairage : GalWin ne le garde pas. */
-export function Server() {
+export function Server({ intro = false }: { intro?: boolean } = {}) {
   const server = hostServer();
   const [link, setLink] = useState<ServerLink | null>(null);
   const [editing, setEditing] = useState(false);
@@ -56,6 +93,7 @@ export function Server() {
   const showForm = !link.paired || editing;
   return (
     <div className="st-stack">
+      {!link.paired && !intro && <ServerBenefits />}
       <section className="ph-card" aria-labelledby="sv-link">
         <div className="ph-head">
           <h2 id="sv-link">Serveur de la famille</h2>
@@ -75,8 +113,8 @@ export function Server() {
         )}
         {!link.paired && (
           <p className="ph-text">
-            Reliez ce PC au serveur : les photos des téléphones arriveront ici, et « Publier » enverra la bibliothèque au
-            serveur. Donnez l'adresse du serveur et le compte du propriétaire.
+            Donnez l'adresse du serveur Galadriel de la famille et le compte de son propriétaire. Sans serveur, GalWin
+            fonctionne seul sur ce PC : tri, retouche et classement restent possibles.
           </p>
         )}
         {showForm ? (

@@ -4,8 +4,11 @@
      "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire",
      "atelier": null, "station_name": null, "server_addresses": null, "process_on_start": true}
 
-`library` absent : la bibliothèque est `<home>/data/instances/galwin/library`. `port` 0 : un port libre.
-`atelier` absent : `<home>/data/inbox/galwin/.atelier`, le dossier que Syncthing partage avec le serveur (homelab#507).
+`library`, `inbox`, `atelier` et `archive` sont choisis à l'installation, dans la fenêtre (`firstrun.py`) ; `setup_done`
+passe à vrai une fois l'étape du serveur faite ou remise à plus tard. Absents (ancienne config) :
+`<home>/data/instances/galwin/library`, `<home>/data/inbox/galwin` (boîte d'arrivée),
+`<home>/data/inbox/galwin/.atelier` (le dossier que Syncthing partage avec le serveur, homelab#507) et
+`<home>/data/instances/galwin/archive`. `port` 0 : un port libre.
 `remote_user` ne sert qu'à l'appairage (`station.py pair`) : aucun mot de passe n'est gardé, juste un jeton de poste.
 `server_addresses` : adresses Syncthing du serveur (ex. `["tcp://serveur:22000"]`), sinon la découverte de Syncthing.
 `process_on_start` : au lancement, demande au serveur de transférer tout de suite la boîte d'arrivée vers l'atelier."""
@@ -46,6 +49,9 @@ class Config:
     station_name: str | None = None  # nom du PC vu du serveur ; défaut : nom de l'hôte
     server_addresses: list[str] | None = None  # adresses Syncthing du serveur ; défaut : découverte
     process_on_start: bool = True  # « traiter maintenant » au lancement
+    inbox: str | None = None  # boîte d'arrivée locale : on y dépose des photos à trier
+    archive: str | None = None  # dossier des originaux, RAW et JSON après export
+    setup_done: bool = False  # installation terminée (dossiers choisis, serveur relié ou remis à plus tard)
 
     @staticmethod
     def file(home: Path) -> Path:
@@ -63,6 +69,8 @@ class Config:
         if not isinstance(raw, dict):
             raise SystemExit(f"{f} : un objet JSON est attendu.")
         known = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
+        if "setup_done" not in raw:  # config d'avant l'écran d'installation : déjà en service
+            known["setup_done"] = True
         cfg = cls(**known)
         if cfg.archive_mode not in ARCHIVE_MODES:
             raise SystemExit(f"{f} : archive_mode doit valoir {' | '.join(ARCHIVE_MODES)}.")
@@ -79,3 +87,14 @@ class Config:
 
     def atelier_path(self) -> Path | None:
         return clean_path(self.atelier).resolve() if self.atelier else None
+
+    def inbox_path(self) -> Path | None:
+        return clean_path(self.inbox).resolve() if self.inbox else None
+
+    def archive_path(self) -> Path | None:
+        return clean_path(self.archive).resolve() if self.archive else None
+
+    @property
+    def folders_chosen(self) -> bool:
+        """Les dossiers de l'installation sont réglés (ou la config date d'avant l'écran d'installation)."""
+        return self.setup_done or bool(self.library and self.inbox and self.atelier and self.archive)

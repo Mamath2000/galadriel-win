@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { hostSignIn, inHost } from "../library/hostWindow";
 import { auth, type AuthStatus, type Me } from "./api";
 import { Brand } from "./Brand";
 import { PASSWORD_CHANGE, UNAUTHORIZED } from "./http";
@@ -42,7 +43,10 @@ export function useStaff(): boolean {
   return useContext(AuthContext)?.staff ?? false;
 }
 
-type Phase = { name: "loading" } | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean };
+type Phase =
+  | { name: "loading" }
+  | { name: "stuck" } // GalWin n'a pas pu ouvrir la session de son propriétaire local
+  | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean };
 
 const NO_ACCOUNTS =
   "Ce serveur n'a encore aucune photothèque. La première, avec son propriétaire, est créée par le gestionnaire du serveur, depuis la console de gestion des instances.";
@@ -62,7 +66,19 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
 
   const refresh = useCallback(async () => {
     try {
-      const s = await auth.status();
+      let s = await auth.status();
+      // GalWin : pas d'écran de connexion, la session du propriétaire local s'ouvre seule
+      if (!s.authenticated && inHost()) {
+        const creds = await hostSignIn();
+        if (creds) {
+          await auth.login(creds.username, creds.password).catch(() => undefined);
+          s = await auth.status();
+        }
+        if (!s.authenticated) {
+          setPhase({ name: "stuck" });
+          return;
+        }
+      }
       setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail, editor: !!s.editor } : { name: "out", status: s });
     } catch {
       setPhase({ name: "out", status: null });
@@ -71,7 +87,8 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
 
   useEffect(() => {
     void refresh();
-    const out = () => setPhase((p) => (p.name === "in" ? { name: "out", status: null } : p));
+    // session expirée : GalWin la rouvre seul, ailleurs l'écran de connexion revient
+    const out = () => (inHost() ? void refresh() : setPhase((p) => (p.name === "in" ? { name: "out", status: null } : p)));
     const pwd = () => void refresh();
     addEventListener(UNAUTHORIZED, out);
     addEventListener(PASSWORD_CHANGE, pwd);
@@ -99,6 +116,13 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
   );
 
   if (phase.name === "loading") return <div className="auth-screen" role="status">Chargement…</div>;
+  if (phase.name === "stuck")
+    return (
+      <div className="auth-screen" role="alert" style={{ flexDirection: "column", gap: 12 }}>
+        <p>GalWin n'arrive pas à ouvrir la photothèque de ce PC.</p>
+        <button className="btn" onClick={() => void refresh()}>Réessayer</button>
+      </div>
+    );
   if (phase.name === "out" && setup && phase.status?.no_accounts) return <>{setup(refresh)}</>;
   if (phase.name === "out") return <Login status={phase.status} onLogin={refresh} badge={badge} noAccounts={noAccounts} />;
   const user = phase.user;

@@ -37,7 +37,8 @@ const fmtEv = (ev: number) => (ev === 0 ? "0 EV" : `${ev > 0 ? "+" : "−"}${Mat
  * pendant la retouche d'une photo : on enregistre en la quittant (homelab#498). « Valider, suivante » rend la photo vérifiée : seules les vérifiées s'exportent. Une photo jamais recadrée part du cadre
  * que donnent les options du groupe (homelab#488) ; un cadre existant n'est jamais recalculé. */
 export function Verify({ id, group: gid, n }: { id: string; group: string; n?: number }) {
-  const { group, list, error, setError, put, reload } = useGroup(gid);
+  // avec les photos mises de côté pendant la retouche : grisées dans la bande, on peut les reprendre
+  const { group, list, error, setError, put, reload } = useGroup(gid, true);
   const [idx, setIdx] = useState<number | null>(null); // rang dans le groupe
   const [resetting, setResetting] = useState<{ busy: boolean; error: string | null } | null>(null); // annuler la retouche ?
   const [natural, setNatural] = useState<{ id: string; size: [number, number] } | null>(null);
@@ -64,7 +65,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   }, [list]);
 
   const photo = idx !== null ? list?.[idx] : undefined;
-  const editable = !!photo && !photo.error;
+  const aside = photo?.state === "discarded"; // mise de côté : montrée grisée, seulement à reprendre
+  const editable = !!photo && !photo.error && !aside;
   const size = natural && photo && natural.id === photo.id ? natural.size : null;
   const pos = idx !== null ? keptIdx.indexOf(idx) : -1;
   const prev = pos > 0 ? list?.[keptIdx[pos - 1]] : undefined;
@@ -102,7 +104,10 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
     },
     [list, photo, saver, id, gid, commitDraft],
   );
-  const step = (d: -1 | 1) => go(keptIdx[pos + d]);
+  // ‹ › : photo gardée voisine, y compris depuis une photo mise de côté (hors de `keptIdx`)
+  const neighbour = (d: -1 | 1) =>
+    d > 0 ? keptIdx.find((i) => i > (idx ?? -1)) : [...keptIdx].reverse().find((i) => i < (idx ?? 0));
+  const step = (d: -1 | 1) => go(neighbour(d));
 
   // Aperçu rapide : les deux photos suivantes se chargent pendant qu'on retouche celle-ci (un RAW se développe en 1 à 2 s).
   const ahead = [list?.[keptIdx[pos + 1]], list?.[keptIdx[pos + 2]]].filter((p): p is AtelierPhoto => !!p && !p.error);
@@ -217,6 +222,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   };
   /** Le bouton principal et Entrée : valider, puis fermer quand tout l'est. */
   const primary = (patch: PhotoPatch = {}) => {
+    if (aside) return takeBack();
     const done = keptIdx.every((i) => list?.[i].state === "checked");
     if (done && !Object.keys(patch).length) void open({ name: "atelier-edit", id });
     else validate(patch);
@@ -227,8 +233,14 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
     await saver.flush();
     setPreview(Date.now());
   };
+  /** Reprend la photo mise de côté : elle revient à sa place dans le groupe, à retoucher et valider. */
+  const takeBack = () => {
+    if (!photo || photo.error || !aside) return;
+    edit({ state: "todo" });
+    saver.flush();
+  };
   const putAside = () => {
-    if (!photo || photo.error || !commitDraft()) return;
+    if (!photo || photo.error || aside || !commitDraft()) return;
     edit({ state: "discarded" });
     go(keptIdx[pos + 1] ?? keptIdx[pos - 1]);
     saver.flush(); // dernière photo du groupe : aucune autre où aller
@@ -280,6 +292,18 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
     await saver.flush();
     location.hash = href(route);
   };
+  /** « Valider tout le groupe » : les photos restantes, sans les ouvrir, puis retour aux groupes du lot. */
+  const checkAll = async (left: number) => {
+    if (!commitDraft() || !confirm(checkAllText(left))) return;
+    await saver.flush();
+    try {
+      const { failed } = await atelier.checkGroup(gid);
+      if (failed.length) setError(`${failed.length} photo(s) non validée(s) : ${failed[0].error}`);
+      else location.hash = href({ name: "atelier-edit", id });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const leave = (route: Route) => async (e: React.MouseEvent) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
@@ -298,7 +322,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
 
   if (error && !list) return <><Steps current="edit" lotId={id} /><main className="page"><p className="error">{error}</p></main></>;
   if (!list || !group) return <Steps current="edit" lotId={id} />;
-  if (!photo || photo.state === "discarded")
+  if (!photo)
     return (
       <>
         <Steps current="edit" lotId={id} />
@@ -332,12 +356,17 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
           <div className="at-vtitle">
             <span>{group.name}</span>
             <span className="at-meta">
-              Photo {pos + 1} sur {kept.length} · {checked > 1 ? `${checked} validées` : `${checked} validée`}
+              {aside ? "Mise de côté" : `Photo ${pos + 1} sur ${kept.length}`} · {checked > 1 ? `${checked} validées` : `${checked} validée`}
               {group.options && ` · ${optionsText(group.options)}`}
             </span>
           </div>
           <div className="at-grow" />
           {saver.status === "error" && <span className="at-save error" role="alert">{saver.label}</span>}
+          {!allDone && group.options && (
+            <button className="btn small" title="Pour les photos qu'on ne retouche pas" onClick={() => void checkAll(kept.length - checked)}>
+              Valider tout le groupe
+            </button>
+          )}
         </header>
 
         <div className="at-vbody">
@@ -385,7 +414,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               </button>
             </div>
 
-            <div className="at-vimage">
+            <div className={`at-vimage${aside ? " aside" : ""}`}>
               <CropTool
                 src={atelier.image(photo.id, photo.raw)}
                 rotate={photo.rotate}
@@ -396,8 +425,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
                 onChange={editable ? (corners) => edit({ corners }) : undefined}
                 onSize={(s) => setNatural({ id: photo.id, size: s })}
               />
-              <button className="at-nav prev" aria-label="Photo précédente" onClick={() => step(-1)} disabled={pos === 0}>‹</button>
-              <button className="at-nav next" aria-label="Photo suivante sans la valider" onClick={() => step(1)} disabled={pos === kept.length - 1}>›</button>
+              <button className="at-nav prev" aria-label="Photo précédente" onClick={() => step(-1)} disabled={neighbour(-1) === undefined}>‹</button>
+              <button className="at-nav next" aria-label="Photo suivante sans la valider" onClick={() => step(1)} disabled={neighbour(1) === undefined}>›</button>
             </div>
             <div className="at-keys" aria-label="Aide du cadre et raccourcis clavier">
               <span className="at-keys-hint">
@@ -425,15 +454,16 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               <span><kbd>Maj+Entrée</kbd> les reprendre et valider</span>
             </div>
             <Strip current={photo.id}>
-              {kept.map((p, k) => (
+              {list.map((p, k) => (
                 <Fragment key={p.id}>
-                  {photo.kind === "phone" && (k === 0 || kept[k - 1].taken?.slice(0, 10) !== p.taken?.slice(0, 10)) && (
+                  {photo.kind === "phone" && (k === 0 || list[k - 1].taken?.slice(0, 10) !== p.taken?.slice(0, 10)) && (
                     <span className="at-strip-day">{shortDay(p.taken)}</span>
                   )}
                   <button
-                    className={`at-thumb${p.id === photo.id ? " on" : ""}`}
-                    onClick={() => go(list.indexOf(p))}
-                    aria-label={`Photo ${k + 1}, ${STATE_LABEL[p.state].toLowerCase()}`}
+                    className={`at-thumb${p.id === photo.id ? " on" : ""}${p.state === "discarded" ? " aside" : ""}`}
+                    onClick={() => go(k)}
+                    title={p.state === "discarded" ? "Mise de côté : cliquer pour la voir et la reprendre" : undefined}
+                    aria-label={p.state === "discarded" ? "Photo mise de côté" : `Photo ${keptIdx.indexOf(k) + 1}, ${STATE_LABEL[p.state].toLowerCase()}`}
                     aria-current={p.id === photo.id ? "true" : undefined}
                   >
                     <TileImage photo={p} />
@@ -532,8 +562,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
 
             <div className="at-grow" />
             <div className="pe-actions">
-              <button className="btn primary at-next" disabled={!allDone && (!editable || toFrame)} onClick={() => primary()}>
-                {allDone ? "Fermer" : toFrame && options.detect ? "Détection des bords…" : others ? "Valider, suivante →" : "Valider"}
+              <button className="btn primary at-next" disabled={!aside && !allDone && (!editable || toFrame)} onClick={() => primary()}>
+                {aside ? "Reprendre cette photo" : allDone ? "Fermer" : toFrame && options.detect ? "Détection des bords…" : others ? "Valider, suivante →" : "Valider"}
               </button>
               <div className="pe-buttons">
                 <button className="btn" disabled={!editable || toFrame || copying} onClick={duplicate} title="Copie de la photo, pour recadrer une partie en gardant celle-ci">
@@ -554,6 +584,10 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
     </>
   );
 }
+
+/** Confirmation de « Valider tout le groupe ». */
+export const checkAllText = (n: number) =>
+  `Valider ${n > 1 ? `les ${n} photos restantes` : "la photo restante"} sans ${n > 1 ? "les " : "l'"}ouvrir ? Une photo jamais recadrée reste entière.`;
 
 /** Tags de `from` que `to` n'a pas encore, ni par elle-même ni par son groupe. */
 function newTags(from: AtelierPhoto, to: AtelierPhoto): TagRef[] {

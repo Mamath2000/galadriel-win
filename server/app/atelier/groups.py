@@ -270,17 +270,33 @@ class Waiting(BaseModel):
         return check_photo_key(v)
 
 
+class Aside(BaseModel):
+    """Photo mise de côté pendant sa retouche (options du groupe choisies) : le groupe qu'elle a quitté la montre grisée
+    à sa place, et elle y revient si on la reprend (`Plan.take_back`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    photo: str
+    group: str
+
+    @field_validator("photo")
+    @classmethod
+    def _check_photo(cls, v: str) -> str:
+        return check_photo_key(v)
+
+
 class Plan(BaseModel):
     """`plan.json` : les groupes, communs à tous les lots (une photo appartient à un groupe au plus), et l'ordre des
     photos de chaque lot choisi à l'étape Trier (`lots` : lot → noms de base ; les photos absentes de la liste
-    viennent après, par nom). `waiting` : zone d'attente, photos validées hors de tout groupe. `presets` : dernier
-    préréglage choisi dans chaque lot."""
+    viennent après, par nom). `waiting` : zone d'attente, photos validées hors de tout groupe. `aside` : photos mises
+    de côté pendant la retouche, et leur groupe. `presets` : dernier préréglage choisi dans chaque lot."""
 
     model_config = ConfigDict(extra="forbid")
 
     version: int = PLAN_VERSION
     groups: list[Group] = []
     waiting: list[Waiting] = []
+    aside: list[Aside] = []
     lots: dict[str, list[str]] = {}
     presets: dict[str, str] = {}
     # Plan figé (`freeze`, homelab#479) : groupe de chaque photo et rang dans son lot, calculés une fois.
@@ -440,6 +456,8 @@ class Plan(BaseModel):
             if stale := self._stale(g, kept):
                 g.photos[:] = [k for k in g.photos if k not in stale]
         self.groups[:] = [g for g in self.groups if g.photos or not g.start]
+        ids = {g.id for g in self.groups}
+        self.aside[:] = [a for a in self.aside if a.group in ids]  # groupe exporté ou disparu
         for g in self.groups:
             if _unnumbered(g):
                 g.number = self._next_number(g)
@@ -468,6 +486,31 @@ class Plan(BaseModel):
         g = Group(id=start_id(lot, n), start=lot)  # sans options : choisies au début de sa retouche (homelab#487)
         self.groups.append(g)
         return g
+
+    def set_aside(self, key: str, group: Group) -> None:
+        """Retient le groupe que quitte une photo mise de côté (la dernière fois compte)."""
+        self.aside[:] = [a for a in self.aside if a.photo != key] + [Aside(photo=key, group=group.id)]
+
+    def aside_in(self, group_id: str) -> list[str]:
+        """Photos mises de côté depuis ce groupe, à montrer grisées."""
+        return [a.photo for a in self.aside if a.group == group_id]
+
+    def take_back(self, key: str, all_stems: list[str]) -> Group | None:
+        """Photo mise de côté reprise : remise à sa place (ordre du lot) dans le groupe qu'elle a quitté, s'il existe
+        encore, et retirée de tout autre ; rend ce groupe. Sinon rien ne change : elle va au groupe de départ de son lot
+        (`settle`). `all_stems` : photos non écartées de son lot."""
+        entry = next((a for a in self.aside if a.photo == key), None)
+        self.aside[:] = [a for a in self.aside if a.photo != key]
+        group = self.group(entry.group) if entry else None
+        if group is None:
+            return None
+        for g in self.groups:
+            if key in g.photos:
+                g.photos.remove(key)
+        self.waiting[:] = [w for w in self.waiting if w.photo != key]
+        lot, stem = key.split("/", 1)
+        self.insert(group, lot, [stem], all_stems)
+        return group
 
     def insert(self, group: Group, lot: str, stems: list[str], all_stems: list[str]) -> None:
         """Ajoute au groupe des photos d'un lot, chacune avant la première photo qui la suit dans l'ordre du lot : un

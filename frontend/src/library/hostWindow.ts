@@ -10,6 +10,32 @@ interface HostApi {
   publish_status?: () => Promise<PublishStatus>;
   server_status?: () => Promise<ServerLink>;
   server_pair?: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  sign_in?: () => Promise<{ username: string; password: string } | null>;
+  setup_status?: () => Promise<SetupStatus>;
+  setup_pick?: (current: string) => Promise<string>;
+  setup_save?: (values: SetupValues) => Promise<SetupAnswer>;
+  setup_finish?: () => Promise<HostAnswer>;
+}
+
+/** Les dossiers choisis à l'installation de GalWin, et où vit l'archive. */
+export interface SetupValues {
+  library: string;
+  inbox: string;
+  atelier: string;
+  archive: string;
+  archive_mode: "local" | "remote" | "both";
+}
+
+/** Installation : `folders` (dossiers à choisir), `server` (relier le PC, ou plus tard), `done`. */
+export interface SetupStatus extends SetupValues {
+  step: "folders" | "server" | "done";
+}
+
+/** Réponse à l'enregistrement des dossiers : les erreurs par champ, ou un message. */
+export interface SetupAnswer {
+  ok: boolean;
+  message: string;
+  errors: Partial<Record<keyof SetupValues, string>>;
 }
 
 /** Ce PC et le serveur (Paramètres › Serveur) : appairé ou non, avec quelle adresse et quel compte. */
@@ -58,6 +84,57 @@ function hostApi(): HostApi | null {
   return (window as unknown as { pywebview?: { api?: HostApi } }).pywebview?.api ?? null;
 }
 
+/** La page est dans la fenêtre de GalWin : son lanceur marque l'agent utilisateur, ce qui se lit dès le premier rendu
+ * (le pont, lui, arrive après). */
+export function inHost(): boolean {
+  return navigator.userAgent.includes(" GalWin/");
+}
+
+/** Le pont de GalWin une fois prêt ; null hors de GalWin, ou s'il ne s'annonce pas à temps. */
+function hostReady(ms = 15_000): Promise<HostApi | null> {
+  if (!inHost()) return Promise.resolve(null);
+  const ready = () => {
+    const api = hostApi();
+    return api && typeof api.setup_status === "function" ? api : null;
+  };
+  const now = ready();
+  if (now) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pywebviewready", done);
+      resolve(ready());
+    };
+    const t = window.setTimeout(done, ms);
+    window.addEventListener("pywebviewready", done);
+  });
+}
+
+/** Connexion sans écran dans GalWin : les identifiants du propriétaire local, que le lanceur garde. Null hors de GalWin
+ * (ou avant l'installation). */
+export async function hostSignIn(): Promise<{ username: string; password: string } | null> {
+  const api = await hostReady();
+  if (!api || typeof api.sign_in !== "function") return null;
+  return api.sign_in().catch(() => null);
+}
+
+/** Installation de GalWin (premier lancement) ; null hors de GalWin. */
+export async function hostSetup(): Promise<{
+  status: () => Promise<SetupStatus>;
+  pick: (current: string) => Promise<string>;
+  save: (values: SetupValues) => Promise<SetupAnswer>;
+  finish: () => Promise<HostAnswer>;
+} | null> {
+  const api = await hostReady();
+  if (!api || typeof api.setup_save !== "function" || typeof api.setup_pick !== "function" || typeof api.setup_finish !== "function") return null;
+  return {
+    status: () => api.setup_status!(),
+    pick: (current) => api.setup_pick!(current).catch(() => ""),
+    save: (values) => api.setup_save!(values).catch((e: unknown) => ({ ok: false, message: String(e), errors: {} })),
+    finish: () => api.setup_finish!().catch((e: unknown) => ({ ok: false, message: String(e) })),
+  };
+}
+
 /** « Traiter maintenant » (homelab#507) : GalWin demande au serveur de déplacer sa boîte d'arrivée dans l'atelier
  * partagé, sans attendre le délai. Null hors de GalWin. */
 export function hostProcessInbox(): (() => Promise<HostAnswer>) | null {
@@ -95,4 +172,32 @@ export function hostFullscreen(on: boolean): boolean {
   if (!api || typeof api.set_fullscreen !== "function") return false;
   void api.set_fullscreen(on).catch(() => {});
   return true;
+}
+
+/** GalWin : ce PC est-il relié au serveur ? null tant que la réponse n'est pas venue (ou hors de GalWin). */
+export function useHostLinked(): boolean | null {
+  useHostReady();
+  const on = hostServer() !== null;
+  const [linked, setLinked] = useState<boolean | null>(null);
+  useEffect(() => {
+    const server = hostServer();
+    if (!on || !server) {
+      setLinked(null);
+      return;
+    }
+    let stop = false;
+    const check = () => {
+      server
+        .status()
+        .then((l) => !stop && setLinked(l.paired))
+        .catch(() => {});
+    };
+    check();
+    const t = window.setInterval(check, 15_000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [on]);
+  return linked;
 }

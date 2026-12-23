@@ -22,19 +22,19 @@ export function rememberedLot(): string | null {
 }
 
 /** Un groupe et ses photos, dans l'ordre d'export. */
-export function useGroup(id: string) {
+export function useGroup(id: string, aside = false) {
   const [group, setGroup] = useState<Group | null>(null);
   const [list, setList] = useState<AtelierPhoto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Relit le groupe ; rend ses photos. */
   const reload = useCallback(
     () =>
-      atelier.group(id).then((r) => {
+      atelier.group(id, aside).then((r) => {
         setGroup(r.group);
         setList(r.photos);
         return r.photos;
       }),
-    [id],
+    [id, aside],
   );
   useEffect(() => {
     reload().catch((e) => setError((e as Error).message));

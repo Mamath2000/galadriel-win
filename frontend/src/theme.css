@@ -1,5 +1,6 @@
 /* Thème sombre de Galadriel (maquettes « Galadriel — consultation »). */
 :root {
+  --top: 61px; /* hauteur du haut collant (barre + bandeaux), mesurée par App.tsx */
   color-scheme: dark;
   --bg: #0e1013;
   --surface: #12151a;
@@ -29,6 +30,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 /* --- socle --------------------------------------------------------------- */
 .shell { min-height: 100vh; display: flex; flex-direction: column; }
+/* le haut collant : barre de navigation et bandeaux (sauvegarde, PC non relié) */
+.top { position: sticky; top: 0; z-index: 10; background: var(--bg); }
+.top > .topbar { position: static; }
+.top > .notice {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 24px;
+  border-width: 0 0 1px; border-radius: 0; background: var(--surface);
+}
 .topbar {
   position: sticky; top: 0; z-index: 10;
   min-height: 60px; padding: 0 24px; display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
@@ -59,7 +67,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .body { flex: 1; min-height: 0; display: flex; }
 .side {
   width: 232px; flex: none; padding: 20px 12px; border-right: 1px solid var(--line); background: var(--surface);
-  display: flex; flex-direction: column; gap: 22px; position: sticky; top: 61px; height: calc(100vh - 61px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 22px; position: sticky; top: var(--top); max-height: calc(100vh - var(--top)); overflow-y: auto;
 }
 .side h2 { margin: 0; padding: 0 10px 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .side-list { display: flex; flex-direction: column; gap: 2px; }
@@ -168,7 +176,7 @@ a.side-item:hover { color: var(--text); }
 .pill[aria-current="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .tl-month { padding-bottom: 18px; }
 .tl-month-head {
-  position: sticky; top: 61px; z-index: 2; display: flex; align-items: baseline; gap: 12px;
+  position: sticky; top: var(--top); z-index: 2; display: flex; align-items: baseline; gap: 12px;
   padding: 14px 0 10px; background: var(--bg);
 }
 .tl-month-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
@@ -180,7 +188,7 @@ a.side-item:hover { color: var(--text); }
 .tl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); grid-auto-rows: 128px; grid-auto-flow: dense; gap: 4px; }
 .tl-cell .tile { width: 100%; height: 100%; border-radius: 3px; }
 .frise {
-  width: 152px; flex: none; position: sticky; top: 61px; height: calc(100vh - 61px);
+  width: 152px; flex: none; position: sticky; top: var(--top); max-height: calc(100vh - var(--top));
   padding: 14px 18px 18px 22px; border-left: 1px solid var(--line); background: var(--surface);
   display: flex; flex-direction: column;
 }
@@ -376,7 +384,7 @@ a.side-item:hover { color: var(--text); }
 .al-rule .op { margin-right: 6px; font-style: italic; }
 .al-rule .per { margin-left: 2px; }
 .page-head .al-rule { margin-top: 8px; }
-.al-editor { width: 392px; flex: none; position: sticky; top: 61px; height: calc(100vh - 61px); overflow-y: auto; padding: 22px 24px; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 18px; }
+.al-editor { width: 392px; flex: none; position: sticky; top: var(--top); max-height: calc(100vh - var(--top)); overflow-y: auto; padding: 22px 24px; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 18px; }
 .al-ed-head { display: flex; align-items: center; justify-content: space-between; }
 .al-ed-head h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .al-ed-head .icon-btn { width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }

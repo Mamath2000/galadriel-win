@@ -13,7 +13,7 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
-import { hostPublisher, hostServer, useHostReady } from "./library/hostWindow";
+import { hostPublisher, inHost, useHostLinked, useHostReady } from "./library/hostWindow";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
 import { Timeline } from "./library/Timeline";
@@ -64,11 +64,13 @@ export default function App() {
   // la fenêtre de GalWin peut s'annoncer après le premier rendu (`pywebviewready`)
   useHostReady();
   const publisher = hostPublisher() !== null;
-  const unpaired = useUnpaired(isOwner && editor && hostServer() !== null);
+  // GalWin : relier le PC au serveur est une option ; sans elle, ni partages ni publication (l'atelier, lui, reste)
+  const linked = useHostLinked();
+  const online = !inHost() || linked === true;
   const views = [
     ...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW),
-    ...(isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),
-    ...(isOwner && editor && publisher ? [PUBLISH_VIEW] : []),
+    ...(!online ? [] : isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),
+    ...(isOwner && editor && publisher && online ? [PUBLISH_VIEW] : []),
   ];
   const closed = closedBecause(route, canEdit, isOwner, editor);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -91,6 +93,7 @@ export default function App() {
     };
   }, []);
   const poll = useRef<number>();
+  const top = useTopHeight();
 
   const refresh = useCallback(() => {
     library.summary().then(setSummary).catch((e) => setError((e as Error).message));
@@ -137,6 +140,7 @@ export default function App() {
     <SlideshowProvider>
     <ViewerProvider onChanged={changed}>
     <div className="shell">
+      <div className="top" ref={top}>
       <header className="topbar">
         <a className="brand" href={href({ name: "years" })}>
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -176,14 +180,17 @@ export default function App() {
             />
           </label>
         </form>
-        <div className="user-menu">
-          <a className="who" href={href({ name: "account" })} title="Mon compte" aria-current={route.name === "account" ? "page" : undefined}>
-            {user.name || user.username} · {ROLE_LABEL[user.profile]}
-          </a>
-          <button className="btn small" onClick={logout}>
-            Déconnexion
-          </button>
-        </div>
+        {/* GalWin : un seul utilisateur, le propriétaire de ce PC, toujours connecté */}
+        {!inHost() && (
+          <div className="user-menu">
+            <a className="who" href={href({ name: "account" })} title="Mon compte" aria-current={route.name === "account" ? "page" : undefined}>
+              {user.name || user.username} · {ROLE_LABEL[user.profile]}
+            </a>
+            <button className="btn small" onClick={logout}>
+              Déconnexion
+            </button>
+          </div>
+        )}
       </header>
 
       {backup && (
@@ -192,12 +199,7 @@ export default function App() {
           <button className="btn small" onClick={() => setBackup(false)}>Fermer</button>
         </div>
       )}
-      {unpaired && route.name !== "settings" && (
-        <div className="notice" role="status">
-          Ce PC n'est pas encore relié au serveur : les photos des téléphones n'arrivent pas, et la publication attend.
-          <a className="btn small" href={href({ name: "settings", section: "server" })}>Relier ce PC</a>
-        </div>
-      )}
+      </div>
       {closed ? (
         <main className="page">
           <div className="notice">{closed}</div>
@@ -252,6 +254,26 @@ export default function App() {
     </ViewerProvider>
     </SlideshowProvider>
   );
+}
+
+/** Hauteur du haut collant (barre et bandeaux, qui passe sur deux lignes en fenêtre étroite), publiée dans `--top` :
+ * les colonnes collantes et les écrans pleine hauteur s'y calent, sans barre de défilement superflue. */
+function useTopHeight() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--top", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--top");
+    };
+  }, []);
+  return ref;
 }
 
 function Page({ route, version, onScan, onChanged }: { route: Route; version: number; onScan?: () => void; onChanged: () => void }) {
@@ -332,28 +354,3 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
   );
 }
 
-/** GalWin : ce PC n'est pas encore relié au serveur (Paramètres › Serveur). Relu de temps en temps. */
-function useUnpaired(on: boolean): boolean {
-  const [unpaired, setUnpaired] = useState(false);
-  useEffect(() => {
-    const server = hostServer();
-    if (!on || !server) {
-      setUnpaired(false);
-      return;
-    }
-    let stop = false;
-    const check = () => {
-      server
-        .status()
-        .then((l) => !stop && setUnpaired(!l.paired))
-        .catch(() => {});
-    };
-    check();
-    const t = window.setInterval(check, 15_000);
-    return () => {
-      stop = true;
-      window.clearInterval(t);
-    };
-  }, [on]);
-  return unpaired;
-}

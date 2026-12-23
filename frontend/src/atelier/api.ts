@@ -351,10 +351,13 @@ export const atelier = {
   plan: () => read<{ groups: Group[]; waiting: string[]; plan_error: string | null }>(`${base}/plan`),
   photos: (state?: PhotoState) =>
     read<{ photos: AtelierPhoto[]; plan_error: string | null }>(`${base}/photos${state ? `?state=${state}` : ""}`),
-  group: (id: string) => read<{ group: Group; photos: AtelierPhoto[] }>(`${base}/groups/${id}`),
+  /** Un groupe et ses photos ; `aside` : avec celles mises de côté pendant sa retouche, à leur place. */
+  group: (id: string, aside = false) => read<{ group: Group; photos: AtelierPhoto[] }>(`${base}/groups/${id}${aside ? "?aside=true" : ""}`),
   createGroup: (body: NewGroupBody) => call<Group>(`${base}/groups`, json("POST", body)),
   editGroup: (id: string, body: GroupBody) => call<Group>(`${base}/groups/${id}`, json("PATCH", body)),
   startGroup: (id: string, body: StartBody) => call<Group>(`${base}/groups/${id}/start`, json("POST", body)),
+  /** Valide d'un coup les photos du groupe pas encore retouchées ; ses options doivent être choisies. */
+  checkGroup: (id: string) => call<{ updated: number; failed: { id: string; error: string }[] }>(`${base}/groups/${id}/check`, { method: "POST" }),
   /** Réunit des groupes validés dans celui-ci ; `keep` : leurs photos gardent date, lieu et tags de leur groupe. */
   mergeGroups: (id: string, groups: string[], keep: boolean) => call<Group>(`${base}/groups/${id}/merge`, json("POST", { groups, keep })),
   /** Annule la retouche : le groupe revient à l'étape Trier et grouper, séparé par lot s'il en réunit plusieurs. */
