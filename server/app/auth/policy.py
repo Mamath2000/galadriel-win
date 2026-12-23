@@ -9,12 +9,16 @@ Niveaux :
   session   tout compte connecté : son compte, son mot de passe, ses sessions
   shared    un partage : la garde du partage décide (compte nommé, propriétaire ou cookie d'un lien secret)
   station   le PC GalWin (homelab#507) : son jeton de poste (`Authorization: Bearer`), ou la session du propriétaire ;
-            l'archive, le transfert de la boîte d'arrivée et l'appairage, rien d'autre
+            l'archive, le transfert de la boîte d'arrivée, l'appairage et le scan après publication, rien d'autre
   reader    consultation de la bibliothèque : tous les rôles
   operator  écritures de la bibliothèque, albums, corbeille, originaux, atelier d'import : opérateur et propriétaire
   owner     utilisateurs, paramètres, état et journal de l'instance, partages : propriétaire seulement
 
 Chaque rôle a les droits du précédent : lecteur (`reader`), opérateur (`operator`), propriétaire (`owner`).
+
+Rôle du processus (homelab#509, `Settings.role`) : le serveur (`viewer`) n'a pas les routes de `EDITOR_ONLY`, qui ne
+sont pas montées (404) : atelier, opérations sur les fichiers, écritures de métadonnées, favoris, albums. Elles
+n'existent que dans le moteur local de GalWin (`editor`). Le classement par rôle de compte ci-dessous vaut pour les deux.
 
 La gestion des instances n'est pas ici : elle appartient à la console, une autre application (docs/architecture.md).
 """
@@ -131,6 +135,9 @@ _add(
     "/api/library/undated",
 )
 
+# Scan de la bibliothèque : le poste GalWin le demande après une publication (homelab#508), le propriétaire aussi.
+_add("station", "POST", "/api/library/scan")
+
 # Écritures de la bibliothèque et fichiers d'origine : opérateur.
 _add("operator", "GET", "/api/library/photos/{uid}/original")
 _add(
@@ -138,7 +145,6 @@ _add(
     "POST",
     "/api/library/albums",
     "/api/library/albums/preview",
-    "/api/library/scan",
     "/api/library/tags/apply",
     "/api/library/edit",
 )
@@ -199,6 +205,20 @@ _add(
     "PUT",
     "/api/atelier/groups/{gid}/order",
     "/api/atelier/lots/{lid}/order",
+)
+
+# Routes du seul moteur local de GalWin (homelab#509) : toute modification de la bibliothèque et l'atelier. Le serveur
+# ne les monte pas. Albums désactivés : ils n'existent qu'en base, et la publication ne transporte que des fichiers.
+EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
+    {key for key in ROUTES if key[1].startswith(("/api/atelier/", "/api/library/ops", "/api/library/albums"))}
+    | {
+        ("PATCH", "/api/library/photos/{uid}"),
+        ("PUT", "/api/library/photos/{uid}/favorite"),
+        ("DELETE", "/api/library/photos/{uid}/favorite"),
+        ("POST", "/api/library/tags/apply"),
+        ("POST", "/api/library/edit"),
+        ("GET", "/api/library/places"),
+    }
 )
 
 # Ce qu'un compte au mot de passe temporaire peut faire avant de le remplacer.

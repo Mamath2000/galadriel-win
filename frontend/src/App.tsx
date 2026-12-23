@@ -10,7 +10,6 @@ import { Sort } from "./atelier/Sort";
 import { Retouch } from "./atelier/Retouch";
 import { fmt, library, photos, type ScanStatus, type Summary } from "./library/api";
 import { YearsView, YearView } from "./library/Explorer";
-import { AlbumPage, Albums, TagSidebar } from "./library/Albums";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
@@ -34,7 +33,6 @@ const VIEWS: View[] = [
   { label: "Explorer", route: { name: "years" }, match: ["years", "year"] },
   { label: "Chronologie", route: { name: "timeline" }, match: ["timeline"] },
   { label: "Dossiers", route: { name: "folders" }, match: ["folders", "folder"] },
-  { label: "Albums", route: { name: "albums" }, match: ["albums", "album"] },
   ATELIER_VIEW,
 ];
 const SHARES_VIEW: View = { label: "Partages", route: { name: "shares" }, match: ["shares", "share-form"] };
@@ -43,19 +41,24 @@ const MY_SHARES_VIEW: View = { label: "Partagés avec moi", route: { name: "my-s
 /** Écrans du seul propriétaire. */
 const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings"];
 
-/** À qui un écran est réservé, si ce n'est pas à ce compte. */
-function reservedTo(route: Route, canEdit: boolean, isOwner: boolean): string | null {
-  if (!isOwner && OWNER_ROUTES.includes(route.name)) return "au propriétaire de la photothèque";
-  if (!canEdit && (route.name.startsWith("atelier") || route.name === "history")) return "au propriétaire et aux opérateurs";
+/** Pourquoi un écran n'est pas ouvert à ce compte, s'il ne l'est pas. Les albums sont désactivés (homelab#509) ; l'atelier
+ * et l'historique n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
+function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
+  if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
+  if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
+  if (route.name.startsWith("atelier") || route.name === "history") {
+    if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
+    if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
+  }
   return null;
 }
 
 export default function App() {
   const route = useRoute();
-  const { user, canEdit, isOwner, instance, logout } = useAuth();
+  const { user, canEdit, isOwner, editor, instance, logout } = useAuth();
   // selon le rôle : l'Atelier demande de pouvoir éditer, Partages et les paramètres sont au propriétaire (le serveur vérifie aussi)
   const views = [...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW), ...(isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW])];
-  const reserved = reservedTo(route, canEdit, isOwner);
+  const closed = closedBecause(route, canEdit, isOwner, editor);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [scan, setScan] = useState<ScanStatus | null>(null);
   const [version, setVersion] = useState(0); // incrémenté après un scan : les vues rechargent leurs données
@@ -177,9 +180,9 @@ export default function App() {
           <button className="btn small" onClick={() => setBackup(false)}>Fermer</button>
         </div>
       )}
-      {reserved ? (
+      {closed ? (
         <main className="page">
-          <div className="notice">Cette page est réservée {reserved}.</div>
+          <div className="notice">{closed}</div>
         </main>
       ) : route.name === "my-shares" ? (
         <MyShares />
@@ -209,21 +212,19 @@ export default function App() {
         <GroupReview key={route.id} id={route.id} />
       ) : route.name === "timeline" ? (
         <Timeline year={route.year} month={route.month} filter={route.filter} version={version} />
-      ) : route.name === "albums" ? (
-        <Albums edit={route.edit} version={version} onChanged={changed} />
       ) : route.name === "folders" || route.name === "folder" ? (
         <Folders id={route.name === "folder" ? route.id : undefined} version={version} onChanged={changed} />
       ) : (
         <div className="body">
-          {route.name === "album" ? <TagSidebar version={version} /> : <Sidebar route={route} summary={summary} scan={scan} onScan={startScan} canEdit={canEdit} isOwner={isOwner} />}
+          <Sidebar route={route} summary={summary} scan={scan} onScan={startScan} canEdit={canEdit} isOwner={isOwner} />
           <main className="page">
             {error && <p className="error">{error}</p>}
             {!canEdit && summary?.total === 0 && (
               <p className="viewer-empty" role="status">
-                La photothèque est vide pour l'instant : les photos apparaîtront ici dès leur import.
+                La photothèque est vide pour l'instant : les photos apparaîtront ici dès leur {editor ? "import" : "publication depuis GalWin"}.
               </p>
             )}
-            <Page route={route} version={version} onScan={canEdit ? startScan : undefined} onChanged={changed} />
+            <Page route={route} version={version} onScan={isOwner ? startScan : undefined} onChanged={changed} />
           </main>
         </div>
       )}
@@ -245,8 +246,6 @@ function Page({ route, version, onScan, onChanged }: { route: Route; version: nu
       return <SearchPage q={route.q} version={version} />;
     case "tag":
       return <TagPage id={route.id} version={version} />;
-    case "album":
-      return <AlbumPage id={route.id} version={version} />;
     default:
       return null;
   }
@@ -277,21 +276,6 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
           </a>
         )}
       </div>
-      <div className="side-list">
-        <h2>Albums</h2>
-        {summary?.albums.length ? (
-          summary.albums.slice(0, 6).map((a) => (
-            <a key={a.id} className="side-item" href={href({ name: "album", id: a.id })} aria-current={route.name === "album" && route.id === a.id ? "page" : undefined}>
-              {a.name}
-            </a>
-          ))
-        ) : (
-          <div className="side-note">Aucun album pour l'instant.</div>
-        )}
-        <a className="side-item accent" href={href({ name: "albums" })}>
-          Voir les albums
-        </a>
-      </div>
       <div className="side-foot">
         {running && scan?.waiting ? (
           <span role="status">Indexation en attente : le serveur termine une autre tâche…</span>
@@ -310,7 +294,7 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
         ) : scan?.error ? (
           <span className="error">{scan.error}</span>
         ) : null}
-        {canEdit && (
+        {isOwner && (
           <button className="btn small" onClick={onScan} disabled={running}>
             Mettre à jour l'index
           </button>

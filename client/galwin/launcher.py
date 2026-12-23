@@ -295,7 +295,13 @@ def main() -> int:
 
     data = home / "data"
     data.mkdir(parents=True, exist_ok=True)
-    extra = {"GALADRIEL_DATA": str(data), "GALADRIEL_STATIC": str(web), "GALADRIEL_COOKIE_SECURE": "false"}
+    # Le moteur local est le seul éditeur de la bibliothèque (homelab#509) : le serveur, lui, est un visualiseur.
+    extra = {
+        "GALADRIEL_DATA": str(data),
+        "GALADRIEL_STATIC": str(web),
+        "GALADRIEL_COOKIE_SECURE": "false",
+        "GALADRIEL_ROLE": "editor",
+    }
     if library:
         extra["GALADRIEL_LIBRARY_" + INSTANCE.upper()] = str(library)
     if cfg.atelier_path():  # le dossier que Syncthing partage avec le serveur (homelab#507)

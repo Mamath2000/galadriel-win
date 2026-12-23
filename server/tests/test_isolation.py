@@ -20,7 +20,7 @@ from conftest import authed, front_operations, instance_operations, make_instanc
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.auth.policy import ROUTES
+from app.auth.policy import EDITOR_ONLY, ROUTES
 from app.auth.sessions import utcnow
 from app.config import Settings
 from app.db.core import SyncDevice, SyncFolder, SyncState, User
@@ -167,9 +167,11 @@ def fill(app, name: str) -> dict:
     }
 
 
-@pytest.fixture
-def twins(tmp_path):
-    settings = Settings(data=tmp_path / "data")
+@pytest.fixture(params=["editor", "viewer"])
+def twins(tmp_path, request):
+    """Les jumelles, remplies par le moteur local (`editor`), puis vues aussi comme sur le serveur (`viewer`,
+    homelab#509), sans les routes de l'atelier ni des modifications."""
+    settings = Settings(data=tmp_path / "data", role="editor")
     make_instance(settings, A)
     make_instance(settings, B)
     app = create_app(settings)
@@ -180,6 +182,16 @@ def twins(tmp_path):
     # des jumelles : même photo, même dossier, même album, même lot… d'où l'intérêt du test
     for key in ("uid", "folder_id", "album_id", "lid", "lot_id"):
         assert a["params"][key] == b["params"][key], key
+    a["role"] = b["role"] = request.param
+    if request.param == "viewer":  # le serveur rouvre les mêmes données : mêmes comptes, mêmes sessions
+        app.state.hub.dispose()
+        app = create_app(Settings(data=settings.data, role="viewer"))
+        for world in (a, b):
+            world["instance"] = served(app, world["name"]).instance
+            for who in ("admin", "reader"):
+                client = TestClient(app)
+                client.cookies = world[who].cookies
+                world[who] = client
     yield app, a, b
     app.state.hub.dispose()
 
@@ -216,8 +228,10 @@ def test_nothing_of_an_instance_is_read_from_another(twins):
         if pattern.startswith("/api/shared/"):  # le partage d'alpha reste le sien, beta (non nommé) n'y entre pas
             assert b["admin"].get(url).status_code == 404, url
             assert own.status_code == 200, (url, own.text)
-    # le test mord : alpha, elle, lit bien ses textes et ses images par ces mêmes adresses
-    assert len(texts) >= 20 and len(images) >= 8, (texts, images)
+    # le test mord : alpha, elle, lit bien ses textes et ses images par ces mêmes adresses (sans l'atelier ni les
+    # albums sur le serveur)
+    least = (20, 8) if a["role"] == "editor" else (12, 5)
+    assert len(texts) >= least[0] and len(images) >= least[1], (texts, images)
 
 
 def test_the_browser_cache_is_not_shared_between_sessions(twins):
@@ -344,9 +358,9 @@ def test_no_write_reaches_another_instance(twins, ids_of):
         assert set(writes) - set(done) == {
             ("DELETE", "/api/atelier/groups/{gid}"),
             ("POST", "/api/shared/{share_id}/import"),
-        }
+        } & set(writes)
     else:
-        assert len(done) >= 15, done
+        assert len(done) >= (15 if a["role"] == "editor" else 8), done
 
 
 def test_accounts_shares_and_sessions_of_another_instance_do_not_exist(twins):
@@ -379,9 +393,9 @@ def test_a_secret_link_opens_its_own_instance_whoever_is_connected(twins):
 
 def test_every_route_is_really_visited(twins):
     """Aucune route d'instance ne manque à l'appel : mêmes routes des deux côtés, toutes classées."""
-    app, _, _ = twins
+    app, a, _ = twins
     assert instance_operations(app, A) == instance_operations(app, B)
-    assert operations(app, A) == set(ROUTES)
+    assert operations(app, A) == (set(ROUTES) if a["role"] == "editor" else set(ROUTES) - EDITOR_ONLY)
     assert SKIP <= front_operations(app)  # aucune route d'une instance n'est sautée
 
 

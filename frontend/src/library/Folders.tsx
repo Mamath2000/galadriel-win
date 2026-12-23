@@ -29,7 +29,7 @@ const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label]));
 
 /** Écran 4 : arborescence, dossier courant (sous-dossiers, tags, photos) et sélection pour taguer. */
 export function Folders({ id, version, onChanged }: { id?: number; version: number; onChanged?: () => void }) {
-  const { canEdit } = useAuth(); // un lecteur ne tague ni ne sélectionne
+  const { canEdit, staff } = useAuth(); // un lecteur ne tague ni ne sélectionne ; le serveur ne modifie rien (homelab#509)
   const [folders, setFolders] = useState<FolderInfo[] | null>(null);
   const [detail, setDetail] = useState<FolderDetail | null>(null);
   const [refresh, setRefresh] = useState(0); // après une écriture de tags
@@ -248,7 +248,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                     Taguer tout le dossier
                   </button>
                 )}
-                {canEdit && detail.total > 0 && (
+                {staff && detail.total > 0 && (
                   <button className="btn" onClick={() => void slideshow.start(detail.id, title)}>
                     Présentation
                   </button>

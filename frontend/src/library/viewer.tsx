@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { href } from "../router";
 import { CATEGORIES, formatDate, library, type PhotoDetail, type PhotoItem, type YearDetail } from "./api";
-import { useCanEdit } from "../auth/AuthProvider";
+import { useCanEdit, useStaff } from "../auth/AuthProvider";
 import { PhotoEditor } from "./PhotoEditor";
 import { MiniMap } from "./MiniMap";
 import { useSource } from "./source";
@@ -103,7 +103,8 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
   const { client, share } = useSource();
   const slideshow = useSlideshow();
   const mayEdit = useCanEdit();
-  const canEdit = mayEdit && !share; // lecteur ou partage : consultation seule, ni modification ni fichiers d'origine
+  const canEdit = mayEdit && !share; // lecteur, serveur (homelab#509) ou partage : ni modification ni historique
+  const staff = useStaff() && !share; // opérateur ou propriétaire, même sur le serveur : présentation, fichiers d'origine
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [list, setList] = useState<PhotoItem[]>(p.source?.items ?? []);
   const [ended, setEnded] = useState(!p.source?.more);
@@ -281,7 +282,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
             <span className="s">{[when, position].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="vw-actions">
-            {detail && list.some((item) => item.uid === p.uid) && (canEdit || share) && (
+            {detail && list.some((item) => item.uid === p.uid) && (staff || share) && (
               <button
                 className="btn"
                 onClick={() =>
@@ -460,7 +461,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
             <dl className="vw-file">
               <dt>Fichier</dt>
               <dd>
-                {canEdit ? (
+                {staff ? (
                   <a href={library.original(detail.uid)} download>
                     {detail.file_name}
                   </a>
@@ -481,7 +482,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
                   <dt>Original</dt>
                   <dd>
                     {detail.raw_path ? (
-                      canEdit ? (
+                      staff ? (
                         <a href={library.original(detail.uid, true)} download>
                           RAW conservé ({detail.raw_path.split("/").pop()})
                         </a>

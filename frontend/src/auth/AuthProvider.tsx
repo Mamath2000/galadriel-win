@@ -8,9 +8,13 @@ import "./auth.css";
 
 interface Ctx {
   user: Me;
-  /** Peut importer et modifier (opérateur, propriétaire). Le serveur vérifie chaque requête : l'interface ne fait que
-   * masquer. */
+  /** Peut modifier la bibliothèque et faire l'atelier : opérateur ou propriétaire, et seulement dans GalWin (`editor`).
+   * Le serveur vérifie chaque requête : l'interface ne fait que masquer. */
   canEdit: boolean;
+  /** Opérateur ou propriétaire, même sur le serveur : présentation, fichiers d'origine, téléphone. */
+  staff: boolean;
+  /** Moteur local de GalWin (homelab#509) ; le serveur n'est qu'un visualiseur : ni atelier, ni modification. */
+  editor: boolean;
   /** Propriétaire de l'instance : en plus, les utilisateurs et les partages. */
   isOwner: boolean;
   /** Nom de l'instance ; aucun dans la console. */
@@ -33,7 +37,12 @@ export function useCanEdit(): boolean {
   return useContext(AuthContext)?.canEdit ?? false;
 }
 
-type Phase = { name: "loading" } | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean };
+/** Opérateur ou propriétaire (même sur le serveur), hors de `AuthGate` : non. */
+export function useStaff(): boolean {
+  return useContext(AuthContext)?.staff ?? false;
+}
+
+type Phase = { name: "loading" } | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean };
 
 const NO_ACCOUNTS =
   "Ce serveur n'a encore aucune photothèque. La première, avec son propriétaire, est créée par le gestionnaire du serveur, depuis la console de gestion des instances.";
@@ -54,7 +63,7 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
   const refresh = useCallback(async () => {
     try {
       const s = await auth.status();
-      setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail } : { name: "out", status: s });
+      setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail, editor: !!s.editor } : { name: "out", status: s });
     } catch {
       setPhase({ name: "out", status: null });
     }
@@ -81,9 +90,10 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
   const value = useMemo<Ctx | null>(
     () => {
       if (phase.name !== "in") return null;
-      const { user, instance, mail } = phase;
+      const { user, instance, mail, editor } = phase;
       const isOwner = user.profile === "owner";
-      return { user, isOwner, canEdit: isOwner || user.profile === "operator", instance, mail, logout };
+      const staff = isOwner || user.profile === "operator";
+      return { user, isOwner, staff, editor, canEdit: editor && staff, instance, mail, logout };
     },
     [phase, logout],
   );

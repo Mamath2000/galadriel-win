@@ -10,7 +10,7 @@ const when = (iso: string) => new Date(iso + "Z").toLocaleString("fr-FR", { date
 
 /** Mon compte : tout ce qui est propre à l'utilisateur connecté (profil, téléphone, notifications, mot de passe, sessions). */
 export function Account() {
-  const { user, canEdit, isOwner, instance, logout } = useAuth();
+  const { user, staff, isOwner, instance, logout } = useAuth();
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +44,7 @@ export function Account() {
       </div>
       <div className="ac-grid">
         <div className="ac-col ac-wide">
-          {canEdit && <MyPhone />}
+          {staff && <MyPhone />}
           <section className="ph-card" aria-labelledby="ac-sessions">
             <h2 id="ac-sessions">Sessions ouvertes</h2>
             {error && <p className="error" role="alert">{error}</p>}

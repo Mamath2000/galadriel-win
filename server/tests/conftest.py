@@ -149,8 +149,9 @@ def _dispose_hubs(monkeypatch):
 
 @pytest.fixture
 def settings(tmp_path):
-    """Configuration d'une instance `test` déjà inscrite au registre, sous `tmp_path`."""
-    s = Settings(data=tmp_path / "data")
+    """Configuration d'une instance `test` déjà inscrite au registre, sous `tmp_path`. Rôle `editor` (moteur local de
+    GalWin, homelab#509) : toutes les routes ; le serveur (`viewer`) a ses propres tests (`test_viewer.py`)."""
+    s = Settings(data=tmp_path / "data", role="editor")
     make_instance(s)
     return s
 

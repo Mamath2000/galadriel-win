@@ -42,6 +42,7 @@ export interface AuthStatus {
   no_accounts: boolean;
   cookie_secure: boolean;
   mail: boolean; // des e-mails peuvent partir
+  editor: boolean; // moteur local de GalWin (homelab#509) : seul lui modifie la bibliothèque, le serveur la consulte
 }
 
 export interface SessionInfo {

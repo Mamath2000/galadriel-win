@@ -273,6 +273,8 @@ def create_session_router(
             "cookie_secure": cookie_secure(request, settings),
             # des e-mails peuvent partir : invitation, « mot de passe oublié »
             "mail": mail_enabled(auth.db),
+            # moteur local de GalWin (homelab#509) : seul lui modifie la bibliothèque ; le serveur la consulte
+            "editor": settings.editor,
         }
 
     @router.post("/api/auth/login")

@@ -7,8 +7,9 @@ sessions, l'ouverture d'un lien secret et l'interface sont dans l'application fr
 
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from .archive import create_router as archive_router
@@ -16,6 +17,7 @@ from .atelier.api import create_router as atelier_router
 from .audit import record
 from .auth.api import CurrentUser, guard
 from .auth.api import create_router as users_router
+from .auth.policy import EDITOR_ONLY
 from .auth.service import AuthService
 from .config import Settings
 from .db import Database
@@ -68,8 +70,14 @@ def create_instance_app(
 
     scan_job, runner = instance.scan_job, instance.plan_run
 
-    app.include_router(users_router(auth, lambda by, summary: record(db, by, "account", summary)))
-    app.include_router(
+    def include(router: APIRouter, **kwargs) -> None:
+        """Sur le serveur (`viewer`, homelab#509), sans les routes du moteur local : elles n'existent pas (404)."""
+        if not settings.editor:
+            _drop(router.routes)
+        app.include_router(router, **kwargs)
+
+    include(users_router(auth, lambda by, summary: record(db, by, "account", summary)))
+    include(
         library_router(
             db,
             paths.library,
@@ -83,9 +91,9 @@ def create_instance_app(
     # Partages (homelab#426, #427) : gestion (propriétaire), et consultation limitée au périmètre du partage
     # (le même code que la bibliothèque, monté une seconde fois sans ses routes d'écriture).
     shares_admin, shares_info = shares_router(shares)
-    app.include_router(shares_admin)
-    app.include_router(shares_info, dependencies=[Depends(shares.guard)])
-    app.include_router(
+    include(shares_admin)
+    include(shares_info, dependencies=[Depends(shares.guard)])
+    include(
         library_router(
             db,
             paths.library,
@@ -98,20 +106,20 @@ def create_instance_app(
         ),
         dependencies=[Depends(shares.guard)],
     )
-    app.include_router(ops_router(instance.ops))
-    app.include_router(
+    include(ops_router(instance.ops))
+    include(
         atelier_router(instance.inbox, instance.previews, paths.library, runner, instance.recent_places, geonames=geo)
     )
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
-    app.include_router(archive_router(paths.archive))
+    include(archive_router(paths.archive))
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
     # Le PC GalWin (homelab#507) : appairage, et transfert de la boîte d'arrivée vers l'atelier qu'il partage.
-    app.include_router(sync_router(sync, instance.transfer))
+    include(sync_router(sync, instance.transfer))
 
     # État et journal de l'instance, pour son propriétaire.
-    app.include_router(overview_router(Overview(instance, auth.db)))
+    include(overview_router(Overview(instance, auth.db)))
 
     @app.put("/api/account/notifications")
     def notifications(body: Notifications, user: CurrentUser):
@@ -139,3 +147,16 @@ def create_instance_app(
         return scan_job.status()
 
     return app
+
+
+def _drop(routes: list) -> None:
+    """Retire d'un routeur, avant de l'inclure, les routes du moteur local (`EDITOR_ONLY`). Une route à plusieurs
+    méthodes ne garde que celles qui restent."""
+    kept = []
+    for route in routes:
+        if isinstance(route, APIRoute):
+            route.methods = {m for m in route.methods if (m, route.path) not in EDITOR_ONLY}
+            if not route.methods:
+                continue
+        kept.append(route)
+    routes[:] = kept

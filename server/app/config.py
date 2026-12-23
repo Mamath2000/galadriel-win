@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .db import sqlite_url
 
@@ -40,6 +41,14 @@ class Settings:
     trash_days: float = 30
     # Scans de bibliothèque menés en même temps, toutes instances confondues (homelab#459) ; les autres attendent.
     max_scans: int = 1
+    # Rôle du processus (homelab#509) : `viewer`, le serveur, consulte et partage la bibliothèque reçue de GalWin, sans
+    # aucune route qui modifie ses fichiers ni l'atelier ; `editor`, le moteur local de GalWin, a tout. Posé par le
+    # lanceur de GalWin seulement : sans réglage, c'est `viewer`.
+    role: Literal["viewer", "editor"] = "viewer"
+
+    @property
+    def editor(self) -> bool:
+        return self.role == "editor"
 
     @property
     def core_db(self) -> Path:
@@ -72,4 +81,5 @@ class Settings:
             trust_proxy=os.environ.get("GALADRIEL_TRUST_PROXY", "").strip(),
             trash_days=float(os.environ.get("GALADRIEL_TRASH_DAYS", "30")),
             max_scans=max(1, int(os.environ.get("GALADRIEL_MAX_SCANS", "1"))),
+            role="editor" if os.environ.get("GALADRIEL_ROLE", "").strip().lower() == "editor" else "viewer",
         )
