@@ -45,6 +45,8 @@ téléphone ──Syncthing──► serveur (inbox) ──Syncthing──► PC
 | Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). La suppression de l'inbox sur le PC ne doit pas se propager avant que les originaux soient dans l'archive du serveur. |
 | Nom de lot | Jamais de `:` (interdit sous Windows) ; une date et heure s'écrit `AAAA-MM-JJ HHhMM`. Le serveur nomme ses lots par mois de prise de vue (`AAAA-MM - <dossier>`, homelab#480) et lit toujours les anciens lots `AAAA-MM-JJ HH:MM`, sans les renommer. |
 | Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
+| Appairage | Avec le compte du propriétaire, puis échange des identifiants Syncthing par l'API : rien à saisir. Voir [Syncthing](syncthing.md#le-pc-galwin). |
+| Boîte d'arrivée | Téléphone ► serveur, qui ne fait que stocker ► PC. Le PC envoie les originaux à l'archive, puis demande la purge de l'arrivée. |
 | Hors-ligne | Pas au début ; accès distant par le reverse proxy. |
 | Reporté | Recadrage d'une photo déjà exportée (lien photo ↔ original, voir [Photo et original](#photo-et-original)). |
 
@@ -72,6 +74,11 @@ Le mot de passe du serveur se range chiffré (DPAPI) avec `python client/galwin/
 - **Conflit** : un nom déjà présent sur le serveur avec un autre contenu est signalé dans le journal, laissé en place
   des deux côtés.
 - **Serveur injoignable** : la passe s'arrête, la suivante reprend ; rien n'est supprimé du PC entre-temps.
+- **Purge de l'arrivée** : `POST /api/archive/release` reçoit `{"files": [{"path", "archive_path", "size", "sha256"}]}`
+  (200 au plus ; `path` dans la boîte d'arrivée, `archive_path` dans l'archive) et rend `{"released": [...], "kept":
+  [{"path", "reason"}]}`. Un fichier n'est supprimé que si l'arrivée et la copie désignée ont tous deux cette taille et
+  ce SHA-256 ; les dossiers restent. Raisons : `invalid_path`, `not_in_inbox`, `inbox_differs`, `not_archived`,
+  `archive_differs`, `delete_failed`. Sans la purge, un PC qui perd sa base Syncthing reprend toute l'arrivée.
 - **Contrat du serveur** (`app/archive.py`, routes réservées au propriétaire) :
   `POST /api/archive/check` reçoit `{"files": [{"path", "size", "sha256"}]}` et rend `{"missing": [...], "conflict": [...]}` ;
   `PUT /api/archive/files?path=<lot/fichier>` (en-tête `X-Sha256`, corps = le fichier) rend `201` créé, `200` déjà là,
@@ -129,7 +136,7 @@ vignettes non montées.
 | G0 | POC Windows | **Fait** : moteur, front, Syncthing, 26 000 photos, plein écran. |
 | G1 | Dépôt unique | **Fait** : `server/`, `client/`, `frontend/`, historique conservé. |
 | G2 | Mode local | **Fait** : connexion automatique du propriétaire, dossier de bibliothèque configurable (aujourd'hui `--library`), données dans `%LOCALAPPDATA%`, arrêt et reprise propres. |
-| G3 | Syncthing intégré | Appairage PC ↔ serveur, dossiers boîte d'arrivée et bibliothèque, serveur en réception seule pour la bibliothèque. **Archive** : **fait**, envoi par l'API (client et routes serveur). |
+| G3 | Syncthing intégré | Appairage PC ↔ serveur, dossiers boîte d'arrivée et bibliothèque, serveur en réception seule pour la bibliothèque. **Fait** : archive (client et serveur), appairage, partage de la boîte d'arrivée et purge côté serveur. **Reste** : côté client, et la bibliothèque. |
 | G4 | Publication avec aperçu | Bibliothèque en pause, écran de diff (journal des opérations, fichiers nouveaux et supprimés), « Publier », scan du serveur après synchro. |
 | G5 | Serveur léger | Mode du serveur sans atelier ni écriture de fichiers (classement dans `policy.py`), albums désactivés, favoris en fichiers. |
 | G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |

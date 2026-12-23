@@ -21,7 +21,7 @@ from ..auth.sessions import utcnow
 from ..backup import Freeze
 from ..config import Settings
 from ..db import Database, sqlite_url
-from ..db.core import AuthSession, ConsoleEvent, InstanceRecord, SyncInstance, User, UserProfile
+from ..db.core import AuthSession, ConsoleEvent, InstanceRecord, SyncInstance, SyncStation, User, UserProfile
 from ..db.models import Photo, ShareUser
 from ..images import is_supported
 from ..instance import InstancePaths, inbox_root
@@ -207,6 +207,7 @@ class Hosting:
             with self.core.session() as s:
                 users = list(s.scalars(select(User.id).where(User.instance_id == instance_id)))
                 s.execute(delete(SyncInstance).where(SyncInstance.instance_id == instance_id))
+                s.execute(delete(SyncStation).where(SyncStation.instance_id == instance_id))
                 s.execute(delete(User).where(User.instance_id == instance_id))
                 s.execute(delete(InstanceRecord).where(InstanceRecord.id == instance_id))
                 request_reconcile(s, instance_id, "instance supprimée")

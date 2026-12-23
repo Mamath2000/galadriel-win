@@ -21,6 +21,12 @@ class Pairing(BaseModel):
     code: str = Field(max_length=16)  # début de l'identifiant du téléphone
 
 
+class Station(BaseModel):
+    device_id: str = Field(max_length=80)  # identifiant de l'appareil Syncthing du PC
+    name: str = Field(default="", max_length=60)
+    replace: bool = False  # remplacer un autre PC déjà déclaré
+
+
 def create_router(sync: SyncSettings) -> APIRouter:
     """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`)."""
     router = APIRouter()
@@ -70,5 +76,20 @@ def create_router(sync: SyncSettings) -> APIRouter:
     def set_enabled(body: Enabled, user: CurrentUser):
         run(lambda: sync.set_enabled(user, body.enabled))
         return sync.overview()
+
+    @router.get("/api/sync/station")
+    def station():
+        """Le PC GalWin de l'instance (propriétaire) : connexion, ID du serveur, dossiers partagés."""
+        return sync.station()
+
+    @router.put("/api/sync/station")
+    def set_station(body: Station, user: CurrentUser):
+        run(lambda: sync.set_station(user, body.device_id, body.name, body.replace))
+        return sync.station()
+
+    @router.delete("/api/sync/station")
+    def remove_station(user: CurrentUser):
+        run(lambda: sync.remove_station(user))
+        return sync.station()
 
     return router

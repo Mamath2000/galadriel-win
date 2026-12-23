@@ -90,6 +90,9 @@ _add("operator", "POST,DELETE", "/api/sync/pairing")
 _add("operator", "DELETE", "/api/sync/devices/{device_id}", "/api/sync/folders/{sync_folder}")
 _add("operator", "POST", "/api/sync/folders/{sync_folder}/accept")
 
+# PC GalWin du propriétaire : il reçoit toute la boîte d'arrivée (homelab#507).
+_add("owner", "GET,PUT,DELETE", "/api/sync/station")
+
 # Paramètres de l'instance : synchro de tous les téléphones, état et journal.
 _add("owner", "GET,PUT", "/api/settings/sync")
 _add("owner", "GET", "/api/settings/status", "/api/settings/log")
@@ -98,8 +101,8 @@ _add("owner", "GET,POST", "/api/users")
 _add("owner", "POST", "/api/users/{user_id}/send-link")
 _add("owner", "PATCH,DELETE", "/api/users/{user_id}")
 
-# Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire.
-_add("owner", "POST", "/api/archive/check")
+# Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire, puis purge de l'arrivée.
+_add("owner", "POST", "/api/archive/check", "/api/archive/release")
 _add("owner", "PUT", "/api/archive/files")
 
 # Consultation : lecture seule, ouverte à tous les rôles.

@@ -257,6 +257,22 @@ class SyncDevice(CoreBase):
     error: Mapped[str | None] = mapped_column(String(300))  # partages du téléphone que la console n'a pas acceptés
 
 
+class SyncStation(CoreBase):
+    """Le PC GalWin du propriétaire (homelab#507), un seul par instance : la console l'ajoute aux dossiers des
+    téléphones de l'instance, d'où il reçoit la boîte d'arrivée. Déclaré par l'instance ; `connected` et `last_seen`
+    sont relevés par la console, seule à parler à Syncthing."""
+
+    __tablename__ = "sync_station"
+
+    instance_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(63), unique=True)  # forme canonique
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    added_at: Mapped[datetime] = mapped_column(DateTime)
+    connected: Mapped[bool] = mapped_column(default=False, server_default=false())
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+
+
 class SyncFolder(CoreBase):
     """Un partage créé sur le téléphone, reçu dans la boîte d'arrivée : `inbox/<instance>/<dirname>/`, un lot de
     l'atelier. En Réception seule, avec ce seul téléphone."""

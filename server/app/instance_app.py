@@ -102,7 +102,11 @@ def create_instance_app(
     )
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
-    app.include_router(archive_router(paths.archive))
+    app.include_router(
+        archive_router(
+            paths.archive, paths.inbox, instance.inbox.lock, lambda by, summary: record(db, by, "file", summary)
+        )
+    )
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
     app.include_router(sync_router(SyncSettings(auth.db, instance.id)))

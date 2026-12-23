@@ -7,7 +7,7 @@ import copy
 from pathlib import Path
 
 import pytest
-from conftest import authed, inst
+from conftest import authed, inst, make_instance
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -52,6 +52,8 @@ class FakeSyncthing:
         self.seen: dict[str, dict] = {}  # appareils inconnus qui se sont présentés
         self.offers: dict[str, dict[str, dict]] = {}  # téléphone -> partages qu'il propose
         self.calls: list[tuple[str, str]] = []
+        self.connected: set[str] = set()
+        self.last_seen: dict[str, str] = {}
         self.down = self.bad_key = False
 
     def request(self, method, path, body=None, **params):
@@ -63,6 +65,10 @@ class FakeSyncthing:
             self.calls.append((method, path))
         if path == "/rest/system/status":
             return {"myID": SERVER}
+        if path == "/rest/system/connections":
+            return {"connections": {d: {"connected": d in self.connected} for d in self.devices}}
+        if path == "/rest/stats/device":
+            return {d: {"lastSeen": self.last_seen.get(d, "1970-01-01T00:00:00Z")} for d in self.devices}
         if path == "/rest/system/version":
             return {"version": "v2.2.0"}
         if path == "/rest/system/browse":
@@ -476,3 +482,137 @@ def test_console_screen_shows_numbers_only(world, settings):
     body = client.get("/api/syncthing").json()
     assert body["settings"] == {"url": "http://syncthing:8384", "inbox": "/var/syncthing/inbox", "api_key": True}
     assert "clé" not in str(body)
+
+
+# --- poste GalWin (homelab#507) --------------------------------------------------------------------------------------
+
+PC = from_bytes(bytes(range(32)))
+PC2 = from_bytes(bytes(range(1, 33)))
+
+
+def declare(client, device=PC, **more):
+    return client.put("/api/sync/station", json={"device_id": device, "name": "Bureau d'été", **more})
+
+
+def shared_with(st, fid: str) -> set[str]:
+    return {d["deviceID"] for d in st.folders[fid]["devices"]}
+
+
+def phone_with_a_share(world, label="Scans") -> None:
+    app, st, sync, owner, operator, _ = world
+    enable(sync, owner)
+    pair(st, sync, operator)
+    st.offers[PHONE] = {"abc-123": offer(label)}
+    sync.run_once()
+
+
+def test_the_station_needs_an_enabled_sync_and_an_owner(world):
+    app, st, sync, owner, operator, reader = world
+    assert declare(owner).json()["detail"] == "sync_unavailable"
+    sync.check()
+    assert declare(owner).json()["detail"] == "sync_disabled"
+    enable(sync, owner)
+    for client in (operator, reader):
+        assert declare(client).status_code == 403
+        assert client.get("/api/sync/station").status_code == 403
+    assert declare(owner, device="pas un identifiant").status_code == 422
+    assert declare(owner, device=SERVER).json()["detail"] == "device_taken"
+    assert owner.delete("/api/sync/station").status_code == 404
+
+
+def test_the_station_receives_the_folders_of_the_phones(world):
+    app, st, sync, owner, operator, _ = world
+    phone_with_a_share(world)
+    r = declare(owner)
+    assert r.status_code == 200, r.text
+    assert r.json()["server_device_id"] == SERVER and r.json()["server_addresses"] == ["dynamic"]
+    assert r.json()["folders"] == [{"id": "abc-123", "label": "Scans", "lot": "test-operator - Scans"}]
+    sync.run_once()
+    assert shared_with(st, "abc-123") == {SERVER, PHONE, PC}
+    assert st.folders["abc-123"]["type"] == "receiveonly"
+    assert st.devices[PC]["name"] == "galadriel.test: Bureau d'été"
+    assert st.devices[PC]["introducer"] is False and st.devices[PC]["autoAcceptFolders"] is False
+    with app.state.core.session() as s:  # pas d'e-mail pour le PC : seulement celui du téléphone
+        assert [m.params["short"] for m in s.scalars(select(Mail).where(Mail.kind == SYNC_DEVICE))] == [PHONE[:7]]
+
+    # le passage complet garde le partage, et un partage créé ensuite par le téléphone est aussi donné au PC
+    st.offers[PHONE]["def-456"] = offer("Photos")
+    st.calls.clear()
+    sync.run_once(full=True)
+    assert shared_with(st, "abc-123") == shared_with(st, "def-456") == {SERVER, PHONE, PC}
+    st.calls.clear()
+    sync.run_once(full=True)
+    assert [c for c in st.calls if c[1] != "/rest/config/options"] == []
+
+
+def test_one_station_replaced_only_on_demand_then_removed(world):
+    app, st, sync, owner, operator, _ = world
+    phone_with_a_share(world)
+    assert declare(owner).status_code == 200
+    sync.run_once()
+    assert declare(owner).status_code == 200  # le même, déclaré à nouveau : sans effet
+    r = declare(owner, device=PC2)
+    assert r.status_code == 409 and r.json()["detail"] == "station_exists"
+    assert declare(owner, device=PC2, replace=True).status_code == 200
+    sync.run_once()
+    assert shared_with(st, "abc-123") == {SERVER, PHONE, PC2} and PC not in st.devices
+
+    assert owner.delete("/api/sync/station").json()["station"] is None
+    sync.run_once()
+    assert shared_with(st, "abc-123") == {SERVER, PHONE} and PC2 not in st.devices and PHONE in st.devices
+
+
+def test_a_phone_is_not_a_station_and_the_reverse(world, settings):
+    app, st, sync, owner, operator, _ = world
+    phone_with_a_share(world)
+    assert declare(owner, device=PHONE).json()["detail"] == "device_taken"
+    assert declare(owner).status_code == 200
+    st.seen[PC] = {"name": "PC"}
+    assert owner.post("/api/sync/pairing", json={"code": PC[:4]}).status_code == 201
+    sync.run_once()
+    body = owner.get("/api/sync").json()
+    assert body["devices"] == [] and body["pairing"]["error"] == "device_taken"
+
+
+def test_the_station_of_an_instance_is_out_of_reach_of_another(world, settings):
+    make_instance(settings, "other")
+    app = create_app(settings)
+    sync, owner = world[2], world[3]
+    enable(sync, owner)
+    assert declare(owner).status_code == 200
+    other = authed(app, "owner", "owner-other", instance="other")
+    assert other.put("/api/settings/sync", json={"enabled": True}).status_code == 200
+    assert other.get("/api/sync/station").json()["station"] is None
+    assert declare(other).json()["detail"] == "device_taken"
+    assert other.delete("/api/sync/station").status_code == 404
+
+
+def test_the_console_reports_the_connection_of_the_station(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    assert declare(owner).status_code == 200
+    sync.run_once()
+    station = owner.get("/api/sync/station").json()["station"]
+    assert station["connected"] is False and station["last_seen"] is None
+    st.connected, st.last_seen = {PC}, {PC: "2026-12-23T10:15:42+01:00"}
+    sync.run_once()
+    station = owner.get("/api/sync/station").json()["station"]
+    assert station["connected"] is True and station["last_seen"].startswith("2026-12-23T09:15:00")
+
+
+def test_the_console_does_not_trust_a_station_declared_by_a_former_owner(world):
+    app, st, sync, owner, *_ = world
+    phone_with_a_share(world)
+    assert declare(owner).status_code == 200
+    with app.state.core.session() as s:
+        s.query(User).filter(User.username == "test-owner").one().profile = UserProfile.READER
+    sync.run_once()
+    assert PC not in st.devices and shared_with(st, "abc-123") == {SERVER, PHONE}
+
+
+def test_a_backup_freezes_the_declaration(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    inst(app).frozen = True
+    assert declare(owner).status_code == 503
+    assert owner.get("/api/sync/station").status_code == 200

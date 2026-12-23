@@ -44,6 +44,10 @@ SKIP = {
 }
 
 
+def station_id(name: str) -> str:
+    return from_bytes(hashlib.sha256(f"pc-{name}".encode()).digest())
+
+
 def secret(name: str) -> str:
     return f"secret-{name}"
 
@@ -132,6 +136,7 @@ def fill(app, name: str) -> dict:
         s.add(folder)
         s.flush()
         sync_folder = folder.id
+    ok(admin.put("/api/sync/station", json={"device_id": station_id(name), "name": mark}))
     return {
         "name": name,
         "instance": inst,
@@ -264,6 +269,10 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("PUT", "/api/account/notifications"): {"inbox": False},
         ("PUT", "/api/settings/sync"): {"enabled": True},
         ("POST", "/api/sync/pairing"): {"code": "ABCD"},
+        ("PUT", "/api/sync/station"): {"device_id": station_id(w["name"]), "name": "intrus"},
+        ("POST", "/api/archive/release"): {
+            "files": [{"path": "attente/z.jpg", "archive_path": "lot/a.txt", "size": 1, "sha256": "0" * 64}]
+        },
         ("POST", "/api/archive/check"): {"files": [{"path": "lot/a.jpg", "size": 1, "sha256": "0" * 64}]},
     }
 
@@ -288,7 +297,7 @@ def snapshot(app, world: dict) -> dict:
         mails = c.execute("SELECT * FROM mail WHERE instance_id = ? ORDER BY id", (name,)).fetchall()
         sync = [
             c.execute(f"SELECT * FROM {table} WHERE instance_id = ? ORDER BY 1", (name,)).fetchall()
-            for table in ("sync_instance", "sync_pairing", "sync_device", "sync_folder")
+            for table in ("sync_instance", "sync_pairing", "sync_device", "sync_folder", "sync_station")
         ]
     return {"files": files, "rows": rows, "users": users, "sessions": sessions, "mails": mails, "sync": sync}
 

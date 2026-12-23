@@ -30,14 +30,15 @@ from ..db.core import (
     SyncRequest,
     SyncRequestStatus,
     SyncState,
+    SyncStation,
     User,
     UserProfile,
 )
 from ..mail.templates import one_line
 from .device_id import canonical
 
-ENABLE, DISABLE, DEVICE, FOLDER, RECONCILE = "enable", "disable", "device", "folder", "reconcile"
-KINDS = {ENABLE, DISABLE, DEVICE, FOLDER, RECONCILE}
+ENABLE, DISABLE, DEVICE, FOLDER, RECONCILE, STATION = "enable", "disable", "device", "folder", "reconcile", "station"
+KINDS = {ENABLE, DISABLE, DEVICE, FOLDER, RECONCILE, STATION}
 
 MAX_DEVICES = 10  # téléphones par instance
 MAX_FOLDERS = 20  # partages par téléphone
@@ -265,7 +266,94 @@ class SyncSettings:
             what = "retiré" if removed else "repris"
             _request(s, self.instance, FOLDER, f"partage « {row.label} » {what}", user)
 
+    # --- poste GalWin (homelab#507) ---
+    def station(self) -> dict:
+        """Le PC GalWin de l'instance et ce qui lui est partagé : les dossiers des téléphones, avec leur identifiant
+        Syncthing (à accepter sur le PC) et leur dossier dans la boîte d'arrivée."""
+        state = server_state(self.core)
+        with self.core.session() as s:
+            row = s.get(SyncInstance, self.instance)
+            station = s.get(SyncStation, self.instance)
+            folders = []
+            if station is not None and row is not None and row.enabled:
+                q = select(SyncFolder).where(SyncFolder.instance_id == self.instance, SyncFolder.removed_at.is_(None))
+                folders = [
+                    {"id": f.remote_id, "label": f.label, "lot": f.dirname}
+                    for f in s.scalars(q.order_by(SyncFolder.id))
+                ]
+            return {
+                **self._state(s, state, row),
+                "applied_at": row.applied_at if row else None,
+                "error": row.error if row else None,
+                # aucune adresse du serveur n'est connue de l'instance : le PC le trouve par la découverte de Syncthing
+                "server_addresses": ["dynamic"],
+                "station": {
+                    "device_id": station.device_id,
+                    "name": station.name,
+                    "added_at": station.added_at,
+                    "connected": station.connected,
+                    "last_seen": station.last_seen,
+                }
+                if station is not None
+                else None,
+                "folders": folders,
+            }
+
+    def set_station(self, user: User, device_id: str, name: str, replace: bool) -> None:
+        """Déclare le PC de l'instance. Un autre PC déjà déclaré n'est remplacé que sur demande explicite."""
+        self._owner(user)
+        try:
+            device = canonical(device_id)
+        except ValueError:
+            raise AuthError("invalid_device_id", 422) from None
+        state = server_state(self.core)
+        if not available(state):
+            raise AuthError("sync_unavailable", 409)
+        name = one_line(name, 60).strip() or "PC"
+        with self.core.session() as s:
+            row = s.get(SyncInstance, self.instance)
+            if row is None or not row.enabled:
+                raise AuthError("sync_disabled", 409)
+            current = s.get(SyncStation, self.instance)
+            if current is not None and current.device_id != device and not replace:
+                raise AuthError("station_exists", 409)
+            if current is not None and current.device_id == device and current.name == name:
+                return
+            # sert déjà de serveur, de téléphone ou au PC d'une autre instance : sans dire où
+            elsewhere = select(SyncStation.instance_id).where(
+                SyncStation.device_id == device, SyncStation.instance_id != self.instance
+            )
+            if device == state.server_device_id or s.get(SyncDevice, device) or s.scalar(elsewhere):
+                raise AuthError("device_taken", 409)
+            if current is None or current.device_id != device:
+                if current is not None:
+                    s.delete(current)
+                    s.flush()
+                s.add(
+                    SyncStation(
+                        instance_id=self.instance, device_id=device, user_id=user.id, name=name, added_at=utcnow()
+                    )
+                )
+            else:
+                current.name, current.user_id = name, user.id
+            _request(s, self.instance, STATION, f"poste GalWin « {name} » déclaré ({device[:7]})", user)
+
+    def remove_station(self, user: User) -> None:
+        self._owner(user)
+        with self.core.session() as s:
+            current = s.get(SyncStation, self.instance)
+            if current is None:
+                raise AuthError("station_not_found", 404)
+            s.delete(current)
+            summary = f"poste GalWin « {current.name} » retiré ({current.device_id[:7]})"
+            _request(s, self.instance, STATION, summary, user)
+
     # --- outils ---
+    @staticmethod
+    def _owner(user: User) -> None:
+        if user.profile is not UserProfile.OWNER:
+            raise AuthError("forbidden", 403)
+
     @staticmethod
     def _importer(user: User) -> None:
         if user.profile not in (UserProfile.OWNER, UserProfile.OPERATOR):

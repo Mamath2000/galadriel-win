@@ -79,6 +79,32 @@ affichée dans Mon compte. Les dossiers `galadriel.<instance>.<n>` créés avec 
 **Envoi seul côté téléphone, Réception seule côté serveur, toujours** : l'ouverture d'un lot *déplace* les fichiers hors de
 la boîte d'arrivée ; avec un partage dans les deux sens, cette suppression remonterait au téléphone.
 
+## Le PC GalWin
+
+Le propriétaire peut ajouter **son PC** ([GalWin](galwin.md)) : il reçoit la boîte d'arrivée de l'instance, pour faire
+l'atelier en local. Rien à saisir côté Syncthing : GalWin, connecté avec le compte du propriétaire, envoie l'identifiant
+de son Syncthing, et le serveur répond avec le sien.
+
+```text
+Téléphone (Envoi seul) ──► serveur (Réception seule) ──► PC (Réception seule)
+```
+
+La console ajoute le PC à **chaque dossier de téléphone** de l'instance, sans changer le type de ces dossiers côté
+serveur : il n'y a pas de dossier commun à toute la boîte d'arrivée. Elle le retire quand le poste est retiré ou la
+synchro coupée. Un seul PC par instance ; le remplacer est une demande explicite. Aucun e-mail n'est envoyé : la
+déclaration est inscrite au journal de l'instance.
+
+La synchro mobile doit être activée. Les fichiers posés hors d'un dossier de téléphone ne sont pas envoyés au PC.
+
+| Route (propriétaire) | Effet |
+|---|---|
+| `GET /api/sync/station` | poste déclaré (connecté, dernier vu), ID et adresses du serveur, dossiers à accepter |
+| `PUT /api/sync/station` | `{"device_id", "name", "replace"}` : déclare le PC. Même ID : même poste ; autre ID : `409 station_exists` sans `replace` |
+| `DELETE /api/sync/station` | retire le PC |
+
+Erreurs de la déclaration : `409 sync_unavailable` (la console n'a pas encore joint Syncthing), `409 sync_disabled`,
+`409 device_taken`, `422 invalid_device_id`. L'adresse du serveur est toujours `dynamic`.
+
 ## Réseau
 
 Le protocole de Syncthing n'est pas du HTTP : NPM ne peut pas le relayer (seule l'interface 8384 est du HTTP, et elle ne
@@ -128,6 +154,7 @@ Documentation officielle, `/rest/config/*` depuis Syncthing 1.12, vérifié dans
 |---|---|
 | ID du serveur, version | `GET /rest/system/status` (`myID`), `GET /rest/system/version` |
 | Montage de la boîte d'arrivée | `GET /rest/system/browse?current=/var/syncthing/inbox/.galadriel-mount` |
+| PC connecté, dernier vu | `GET /rest/system/connections`, `GET /rest/stats/device` |
 | Téléphones et partages proposés | `GET /rest/cluster/pending/devices`, `GET /rest/cluster/pending/folders` (depuis 1.13) |
 | Pas d'UPnP | `PATCH /rest/config/options` `{"natEnabled": false}` |
 | Appareils | `GET` / `POST /rest/config/devices`, `DELETE /rest/config/devices/{id}` |

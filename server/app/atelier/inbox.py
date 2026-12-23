@@ -178,6 +178,11 @@ class Inbox:
         self.shots = shots or Shots()
         self._lock = threading.Lock()
 
+    @property
+    def lock(self) -> threading.Lock:
+        """Tenu pendant une analyse : à prendre avant de toucher aux fichiers de la boîte d'arrivée."""
+        return self._lock
+
     # --- lots à ouvrir ---
     def lots(self, check: bool = False) -> list[InboxLot]:
         """Lots de la boîte d'arrivée. `check` : vérifie aussi que les images sont lisibles (plus lent)."""

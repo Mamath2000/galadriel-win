@@ -25,7 +25,7 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy import func, select, update
@@ -41,6 +41,7 @@ from ..db.core import (
     SyncRequest,
     SyncRequestStatus,
     SyncState,
+    SyncStation,
     User,
     UserProfile,
 )
@@ -79,6 +80,7 @@ class Wanted:
     dirs: list[str] = field(default_factory=list)  # dossiers de la boîte d'arrivée à créer
     added_by: dict[str, int] = field(default_factory=dict)  # ID d'appareil -> compte qui l'a déclaré
     refused: list[str] = field(default_factory=list)
+    station: str | None = None  # ID d'appareil du PC GalWin : pas un téléphone, pas d'e-mail
 
 
 class Reconciler:
@@ -215,7 +217,47 @@ class Reconciler:
                     "ignorePerms": True,
                     "paused": False,
                 }
+            self._add_station(s, instance_id, w)
         return w
+
+    def _add_station(self, s, instance_id: str, w: Wanted) -> None:
+        """Le PC GalWin (homelab#507) : déclaré, et ajouté à chaque dossier de téléphone de l'instance, qui reste en
+        Réception seule. Aucun autre appareil n'y gagne quoi que ce soit."""
+        station = s.get(SyncStation, instance_id)
+        if station is None:
+            return
+        user = s.get(User, station.user_id)
+        if user is None or user.instance_id != instance_id or user.profile is not UserProfile.OWNER:
+            w.refused.append("poste GalWin : déclaré par un compte qui n'est pas propriétaire de l'instance")
+            return
+        try:
+            pc = canonical(station.device_id)
+        except ValueError:
+            w.refused.append("poste GalWin : ID d'appareil invalide")
+            return
+        if pc == self.server_id or pc in w.devices or s.get(SyncDevice, pc) is not None:
+            w.refused.append("poste GalWin : ID d'appareil déjà pris")
+            return
+        w.station = pc
+        w.devices[pc] = device_name(instance_id, station.name)
+        for folder in w.folders.values():
+            folder["devices"] = [*folder["devices"], {"deviceID": pc}]
+
+    def refresh_stations(self) -> None:
+        """Relève pour chaque PC déclaré s'il est connecté et quand il a été vu ; n'écrit que ce qui change."""
+        with self.core.session() as s:
+            if s.scalar(select(SyncStation.instance_id).limit(1)) is None:
+                return
+        connections = (self.client.get("/rest/system/connections") or {}).get("connections") or {}
+        stats = self.client.get("/rest/stats/device") or {}
+        with self.core.session() as s:
+            for station in s.scalars(select(SyncStation)):
+                connected = bool((connections.get(station.device_id) or {}).get("connected"))
+                seen = _seen_at((stats.get(station.device_id) or {}).get("lastSeen"))
+                if station.connected != connected:
+                    station.connected = connected
+                if seen is not None and station.last_seen != seen:
+                    station.last_seen = seen
 
     def _owner_of(self, folder: dict) -> str | None:
         """L'instance d'un dossier de Syncthing géré ici, ou None."""
@@ -267,7 +309,9 @@ class Reconciler:
                     error = "sync_disabled"
                 elif len(found) > 1:
                     error = "pairing_ambiguous"
-                elif s.get(SyncDevice, found[0]) is not None:  # sert déjà, ici ou ailleurs : on ne dit pas où
+                elif s.get(SyncDevice, found[0]) is not None or s.scalar(  # sert déjà, ici ou ailleurs : sans dire où
+                    select(SyncStation.instance_id).where(SyncStation.device_id == found[0])
+                ):
                     error = "device_taken"
                 elif s.scalar(select(SyncDevice.device_id).where(SyncDevice.user_id == user.id).limit(1)) is not None:
                     error = "phone_already_linked"
@@ -364,6 +408,7 @@ class Reconciler:
                         set(ours.values())
                         | set(s.scalars(select(SyncInstance.instance_id)))
                         | set(s.scalars(select(SyncDevice.instance_id)))
+                        | set(s.scalars(select(SyncStation.instance_id)))
                     )
             out = {}
             for instance_id in instance_ids:
@@ -391,7 +436,7 @@ class Reconciler:
                 }
                 self.client.post("/rest/config/devices", body)
                 devices[phone], changed = body, True
-                if current is None:
+                if current is None and phone != w.station:
                     new_devices.append(phone)
         # 2. dossiers voulus : dossier hôte créé ici (même utilisateur que Galadriel), puis config de Syncthing
         for dirname in w.dirs:
@@ -422,8 +467,9 @@ class Reconciler:
         for fid, body in w.folders.items():
             got = {d["deviceID"] for d in folders.get(fid, {}).get("devices", [])}
             want = {d["deviceID"] for d in body["devices"]}
-            if not want <= got:
-                problems.append(f"{fid} : Syncthing n'a pas gardé le téléphone dans le dossier")
+            if missing := want - got:
+                who = "le PC" if missing == {w.station} else "le téléphone"
+                problems.append(f"{fid} : Syncthing n'a pas gardé {who} dans le dossier")
         if new_devices:
             self._tell_owners(instance_id, new_devices, w)
         return problems
@@ -452,7 +498,9 @@ class Reconciler:
         le nombre de demandes traitées."""
         with self._lock:
             self.discover()
-            return self._run_requests(full)
+            done = self._run_requests(full)
+            self.refresh_stations()
+            return done
 
     def _run_requests(self, full: bool) -> int:
         with self.core.session() as s:
@@ -538,6 +586,19 @@ class Reconciler:
         self._failures += 1
         self.paused_until, self.last_error = self.now() + wait, error
         log.warning("synchro du téléphone suspendue %s : %s", wait, error)
+
+
+def _seen_at(value: str | None) -> datetime | None:
+    """`lastSeen` de Syncthing (RFC 3339) en UTC sans fuseau, à la minute ; None s'il n'a jamais vu l'appareil."""
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if at.year < 2000:  # « 1970-01-01T00:00:00Z » : jamais vu
+        return None
+    if at.tzinfo is not None:
+        at = at.astimezone(UTC).replace(tzinfo=None)
+    return at.replace(second=0, microsecond=0)
 
 
 def _may_import(user: User, instance_id: str) -> bool:

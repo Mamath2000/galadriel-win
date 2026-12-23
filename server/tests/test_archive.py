@@ -1,6 +1,7 @@
 """Réception de l'archive de GalWin (homelab#507) : ajout seulement, empreinte vérifiée, propriétaire seul."""
 
 import hashlib
+import sys
 from urllib.parse import urlencode
 
 import pytest
@@ -107,6 +108,7 @@ def test_check_tells_missing_conflicting_and_present_files_apart(owner):
     assert r.json() == {"missing": ["lot/absent.jpg"], "conflict": ["lot/other.jpg", "lot/same-size.jpg"]}
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="`:` interdit sous Windows (flux NTFS)")
 def test_old_lot_names_with_a_colon_are_accepted(owner, archive):
     """Lots d'avant homelab#480 (`AAAA-MM-JJ HH:MM`) et forme portable `HHhMM`."""
     for lot in ("2026-11-28 14:05", "2026-11-28 14h05"):
@@ -139,3 +141,100 @@ def test_each_instance_has_its_own_archive(settings):
     assert put(two, data=b"autre").status_code == 201
     assert (inst(app).paths.archive / REL).read_bytes() == DATA
     assert (inst(app, "other").paths.archive / REL).read_bytes() == b"autre"
+
+
+# --- purge de la boîte d'arrivée -------------------------------------------------------------------------------------
+
+SOURCE = "test-op - Été/photo é.dng"
+
+
+@pytest.fixture
+def inbox(app, owner):
+    return inst(app).paths.inbox
+
+
+def drop(inbox, rel: str = SOURCE, data: bytes = DATA):
+    path = inbox / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def release(client, source: str = SOURCE, copy: str = REL, data: bytes = DATA):
+    item = {"path": source, "archive_path": copy, "size": len(data), "sha256": sha(data)}
+    return client.post("/api/archive/release", json={"files": [item]})
+
+
+def test_an_archived_file_leaves_the_inbox_but_not_its_folder(owner, inbox, archive):
+    drop(inbox)
+    assert put(owner).status_code == 201
+    assert release(owner).json() == {"released": [SOURCE], "kept": []}
+    assert files(inbox) == [] and (inbox / "test-op - Été").is_dir()
+    assert (archive / REL).read_bytes() == DATA
+    assert release(owner).json()["kept"] == [{"path": SOURCE, "reason": "not_in_inbox"}]
+
+
+@pytest.mark.parametrize(
+    ("archived", "asked", "reason"),
+    [
+        (None, DATA, "not_archived"),
+        (DATA[::-1], DATA, "archive_differs"),
+        (b"court", DATA, "archive_differs"),
+        (DATA, DATA[::-1], "inbox_differs"),
+    ],
+)
+def test_nothing_leaves_the_inbox_without_an_identical_copy(owner, inbox, archived, asked, reason):
+    drop(inbox)
+    if archived is not None:
+        assert put(owner, data=archived).status_code == 201
+    assert release(owner, data=asked).json() == {"released": [], "kept": [{"path": SOURCE, "reason": reason}]}
+    assert files(inbox) == [SOURCE]
+
+
+@pytest.mark.parametrize(
+    "bad", ["../x", "/etc/passwd", "lot\\x", "lot//x", ".stfolder/marker", "lot/.syncthing.a.tmp", ""]
+)
+def test_a_bad_path_releases_nothing(owner, inbox, bad):
+    drop(inbox)
+    drop(inbox, ".stfolder/marker")
+    assert put(owner).status_code == 201
+    assert release(owner, source=bad).json()["kept"] == [{"path": bad, "reason": "invalid_path"}]
+    assert release(owner, copy=bad).json()["kept"] == [{"path": SOURCE, "reason": "invalid_path"}]
+    assert files(inbox) == [".stfolder/marker", SOURCE]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lien symbolique")
+def test_a_link_never_leads_out_of_the_inbox(owner, inbox, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.dng").write_bytes(DATA)
+    inbox.mkdir(parents=True, exist_ok=True)
+    (inbox / "lien").symlink_to(outside)
+    assert put(owner).status_code == 201
+    assert release(owner, source="lien/a.dng").json()["kept"][0]["reason"] == "invalid_path"
+    assert (outside / "a.dng").exists()
+
+
+@pytest.mark.parametrize("role", ["reader", "operator"])
+def test_only_the_owner_releases(app, inbox, role):
+    drop(inbox)
+    assert release(authed(app, role)).status_code == 403
+    assert files(inbox) == [SOURCE]
+
+
+def test_a_backup_freezes_the_release(app, owner, inbox):
+    drop(inbox)
+    assert put(owner).status_code == 201
+    inst(app).frozen = True
+    assert release(owner).status_code == 503
+    assert files(inbox) == [SOURCE]
+
+
+def test_the_release_of_an_instance_only_sees_its_own_files(settings):
+    make_instance(settings, "other")
+    app = create_app(settings)
+    one, two = authed(app), authed(app, "owner", "owner-other", instance="other")
+    drop(inst(app).paths.inbox)
+    assert put(one).status_code == 201
+    assert release(two).json()["kept"][0]["reason"] == "not_in_inbox"
+    assert files(inst(app).paths.inbox) == [SOURCE]
