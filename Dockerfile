@@ -18,16 +18,19 @@ COPY --from=web /web/dist /app/static
 COPY --from=web /web/dist-console /app/static-console
 LABEL org.opencontainers.image.source="https://github.com/Mamath2000/galadriel" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
-# Le conteneur peut tourner avec un autre uid (user: "99:100" sur Unraid) et un système de fichiers en lecture seule :
-# rien n'est écrit hors de /data et /tmp (HOME et bytecode compris).
-# /data : console/core.db, shared/geonames/, instances/<id>/
+# Le conteneur peut tourner avec un autre uid (`user:` du compose) et un système de fichiers en lecture seule :
+# rien n'est écrit hors de ces volumes et de /tmp (HOME et bytecode compris).
 ENV GALADRIEL_STATIC=/app/static \
     GALADRIEL_CONSOLE_STATIC=/app/static-console \
-    GALADRIEL_DATA=/data \
+    GALADRIEL_CONSOLE_DATA=/data \
+    GALADRIEL_INSTANCES=/instances \
+    GALADRIEL_INBOX=/inbox \
+    GALADRIEL_ARCHIVES=/archives \
+    GALADRIEL_CONSOLE_SECRETS=/secrets \
     HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
-# 8000 : Galadriel. 8010 : la console, à lancer comme un second service (voir docker-compose.yml) et à garder sur le
+# 8000 : Galadriel. 8010 : la console, à lancer comme un second service (voir compose.sample.yml) et à garder sur le
 # réseau local.
 EXPOSE 8000 8010
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

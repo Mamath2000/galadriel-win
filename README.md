@@ -23,8 +23,8 @@ Essai de GalWin sous Windows : `client\poc\setup.ps1`, puis `client\poc\selftest
 ```
 Téléphone ──Syncthing──► boîte d'arrivée ──► atelier (trier et grouper, retoucher, exporter)
                                            │ exécution du plan
-                                           ├──► data/library/<année>/<groupe>/*.jpg ──► PhotoPrism / Nextcloud
-                                           └──► data/archive (originaux, RAW, JSON)
+                                           ├──► bibliothèque <année>/<groupe>/*.jpg ──► PhotoPrism / Nextcloud
+                                           └──► archives (originaux, RAW, JSON)
 ```
 
 - **Atelier** : les lots déposés dans la boîte d'arrivée sont triés et groupés en mosaïque (sens, ordre, mise de côté), retouchés photo par photo (cadre, couleurs, tags), puis les groupes validés sont complétés avant exécution du plan.
@@ -39,18 +39,22 @@ Téléphone ──Syncthing──► boîte d'arrivée ──► atelier (trier 
 
 ## Démarrage rapide
 
+Dans un dossier du serveur, avec `compose.sample.yml` et `.env.example` du dépôt :
+
 ```bash
-cp .env.example .env
-docker compose build
-docker compose up -d           # http://<serveur>:8010 (réseau local seulement) : créer le gestionnaire puis l'instance
+cp compose.sample.yml docker-compose.yml
+cp .env.example .env                       # PUID / PGID et emplacements
+mkdir -p data instances inbox archives secrets syncthing  # avant le premier démarrage, sinon Docker les crée pour root
+docker compose up -d                       # http://<serveur>:8010 (réseau local seulement) : gestionnaire puis instance
 ```
+
+Détails : [Installation](docs/installation.md).
 
 Il n'y a pas d'instance par défaut : la console crée l'instance et son propriétaire, dont le mot de passe temporaire
 n'est affiché qu'une fois. Galadriel sert toutes les instances, étanches entre elles : chacun se connecte à la même
 adresse et arrive dans la sienne.
 
-L'interface est sur le port 8000 ; l'administration de Syncthing sur le port 8384.
-Sur Android, utilisez **Syncthing-Fork** et voir [Syncthing et téléphone](docs/syncthing.md).
+L'interface est sur le port 8000. Synchro du téléphone (facultative, **Syncthing-Fork** sur Android) : [Syncthing et téléphone](docs/syncthing.md).
 
 ## Développement
 
@@ -58,10 +62,10 @@ Prérequis : Python ≥ 3.11, Node.js ≥ 22, `exiftool` (`sudo apt install libi
 
 ```bash
 make install                              # venv Python (server/.venv) + npm ci
-make instance-create ID=essai OWNER=moi   # crée une instance de test et son propriétaire
+make dev                                  # console http://localhost:5174, Galadriel http://localhost:5173 ; Ctrl-C arrête tout
+# dans la console : créer le gestionnaire, puis une instance (« essai ») et son propriétaire
 echo 'INSTANCE := essai' >> .env.local    # instance visée par make demo / scan / db-*
 make demo                                 # 3 scans fictifs dans sa boîte d'arrivée (ou vos propres scans, DNG compris)
-make dev                                  # API (rechargement auto) + interface ; Ctrl-C arrête tout
 ```
 
 L'API écoute sur le port 8000 et l'interface sur le 5173. Pour les changer, créez un `.env.local` (gitignoré) :

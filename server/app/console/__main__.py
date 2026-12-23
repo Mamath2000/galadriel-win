@@ -9,7 +9,7 @@
 
 Sauvegarde PBS, pilotée par Homelab Manager (homelab#462, `app/backup.py`) :
 
-- `instances --json` : les instances et ce qu'il faut envoyer de chacune (chemins relatifs à `GALADRIEL_DATA`) ;
+- `instances --json` : les instances et ce qu'il faut envoyer de chacune, par racine (`instances/…`, `inbox/…`) ;
 - `backup-prepare --instance <id>` : gèle les écritures de l'instance et écrit l'instantané de sa base ;
   `backup-prepare --core` : instantané de la base commune ;
 - `backup-release --instance <id>` : dégèle, à appeler même si l'envoi a échoué ;
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             case "instances":
                 records = registry.list()
                 if args.json:
-                    print(json.dumps(backup.describe(settings.instances, settings.data, records), indent=2))
+                    print(json.dumps(backup.describe(settings.roots, records), indent=2))
                 else:
                     for inst in records:
                         print(f"{inst.id}\t{inst.name}")
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if registry.get(args.instance) is None:
                     raise RegistryError(f"instance inconnue : {args.instance}")
-                paths = InstancePaths.under(settings.instances, args.instance)
+                paths = InstancePaths.under(settings.roots, args.instance)
                 idle = not registry.is_open(args.instance)
                 if args.cmd == "backup-prepare":
                     print(json.dumps(backup.prepare(paths, wait=args.wait, hours=args.hours, idle=idle)))

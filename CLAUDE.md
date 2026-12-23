@@ -25,7 +25,7 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
 |---|---|---|
 | Zone | `server/`, `frontend/`, `docs/`, Docker, releases | `client/` (GalWin), tests de portabilité Windows |
 | Vérifier | `make check` (lint + tests + build), exiftool installé | `client\poc\selftest.ps1` ; ruff, pytest, `npx tsc --noEmit` et `npm run build` lancés directement (pas de `make`) |
-| Interdit | Rien de Windows à valider ici | `make docker-*`, `make publish` (Docker et ssh Unraid sont sur dev-hub) |
+| Interdit | Rien de Windows à valider ici | `make docker-*`, `make publish` (Docker et l'accès ssh au serveur sont sur dev-hub) |
 
 - `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander (pas de merge ni de rebase décidé seul).
 - Un changement hors de sa zone passe par une **branche** (`feat/...`), à récupérer sur l'autre machine avant d'y toucher.
@@ -44,7 +44,7 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
   d'arrivée (`inbox/` de l'instance) vers l'atelier (`atelier/`), sans écraser (renommage en cas de conflit).
   L'exécution du plan écrit les JPEG finaux dans `library/<YYYY>/<YYYY-MM-DD - Label>/` et déplace les originaux,
   RAW compris, ainsi que les JSON dans `archive/`. Ces dossiers sont ceux de `InstancePaths`
-  (`GALADRIEL_DATA/instances/<id>/`).
+  (racines `GALADRIEL_INSTANCES`, `GALADRIEL_INBOX`, `GALADRIEL_ARCHIVES`, un sous-dossier `<id>/` chacune ; `GALADRIEL_DATA`, racine unique, pour GalWin seulement).
 - Les coins de recadrage sont **normalisés (0..1)**, ordre HG, HD, BD, BG ; l'image entière = pas de coins.
   `crop_ratio` verrouille un cadre rectangulaire (1:1, 4:3, 3:2 ou 16:9) ; dans ce mode, on déplace ou redimensionne
   le cadre sans déformer sa proportion.
@@ -66,8 +66,9 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
   Elle montre des tailles et des nombres, jamais une photo ni un nom de fichier ; Galadriel ne sert rien d'elle (deux builds
   Vite, `dist/` et `dist-console/`).
 - **Seule la console envoie les e-mails** (`app/mail/`, homelab#458) : Galadriel dépose avec `mail.queue.enqueue`, dans la
-  transaction de l'appelant, et ne reçoit aucun réglage SMTP. Jamais de lien, de jeton ni de texte rédigé dans la table
-  `mail` ; l'adresse des liens vient de `GALADRIEL_PUBLIC_URL`, jamais d'une requête.
+  transaction de l'appelant, et ne reçoit aucun réglage SMTP : compte SMTP et clé de Syncthing sont dans
+  `GALADRIEL_CONSOLE_SECRETS`, monté dans la console seulement, jamais dans la base commune ni renvoyés par l'API. Jamais de lien, de jeton ni de texte rédigé dans la table
+  `mail` ; l'adresse des liens vient de l'écran Réglages de la console (sinon `GALADRIEL_PUBLIC_URL`), jamais d'une requête.
 - Les photos sont identifiées par un hash de leur chemin relatif, jamais par un chemin fourni par le client.
 - Les **écrans de consultation servent aussi aux galeries de partage** (`frontend/src/gallery/`) : ils prennent leur
   client d'API et leurs liens de `useSource()` (`library/source.tsx`), jamais `library.*` ni `href()` en dur ; toute
@@ -79,7 +80,7 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
 - **Multi-instance** ([docs/architecture.md](docs/architecture.md), homelab#416) : instances étanches, le partage est le
   seul pont. Tout ce qui travaille sur une photothèque est porté par `app/instance.py` (`Instance`) ; **un chemin de
   fichier d'une instance se lit dans `InstancePaths`, jamais dans `Settings`**. Trois bases (commune `core`, `geo`,
-  `instance`), un arbre Alembic chacune ; pas d'instance par défaut (`make instance-create`).
+  `instance`), un arbre Alembic chacune ; pas d'instance par défaut (la créer dans la console).
 - **Une application FastAPI par instance** (`app/hub.py`, `app/instance_app.py`, homelab#459) : toute route qui touche une
   photothèque va dans `instance_app.py` et ne reçoit que les objets de son instance ; `main.py` n'a que la connexion, les
   sessions et l'ouverture d'un lien secret. Pas d'état global partagé entre instances. `tests/test_isolation.py` parcourt
@@ -93,20 +94,20 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
 
 ## Commandes
 
-`make help` liste tout. `make install`, `make dev` (API + interface), `make demo` (scans fictifs), `make check` (lint + tests + build).
+`make help` liste tout. `make install`, `make dev` (Galadriel et console : API + interface), `make demo` (scans fictifs), `make check` (lint + tests + build).
 Back : venv `server/.venv`, ruff (format + règles) et pytest. Front : `tsc` et vite.
 `exiftool` doit être installé ; les tests d'export sont ignorés sans lui.
 
 ## Release
 
 Sur le modèle de homelab-manager : `make docker-release[-minor|-major]` (build multi-arch, push Docker Hub canal dev, tag),
-`make docker-promote` (X.Y.Z et latest, release GitHub depuis `CHANGELOG.md`), `make publish` (Unraid : récupère la
+`make docker-promote` (X.Y.Z et latest, release GitHub depuis `CHANGELOG.md`), `make publish` (serveur de `.env.local`, `DEPLOY_SSH` / `DEPLOY_DIR` : récupère la
 dernière image `dev` et relance la stack, compose jamais épinglé par empreinte). La version est dans `server/pyproject.toml` (source unique). Toute fonction
 livrée ajoute une entrée à la section « Non publié » de `CHANGELOG.md`, avec sa référence `(homelab#N)`. Ces commandes
-demandent `docker login` et l'accès ssh à Unraid : elles se lancent depuis le poste de dev, pas depuis une session cloud.
+demandent `docker login` et l'accès ssh au serveur : elles se lancent depuis le poste de dev, pas depuis une session cloud.
 
 ## Ports
 
 Les ports (API 8000, interface 5173, console 8010 et 5174) sont figés dans `.env.local` (gitignoré, `override`) : ne jamais les passer en ligne
-de commande à `make dev` / `make start` / `make console`. Si un port est déjà utilisé, s'arrêter, indiquer quel processus l'occupe
+de commande à `make dev` / `make start`. Si un port est déjà utilisé, s'arrêter, indiquer quel processus l'occupe
 (`ss -ltnp`) et demander à l'utilisateur plutôt que d'en prendre un autre.

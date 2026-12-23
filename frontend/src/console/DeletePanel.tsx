@@ -19,7 +19,7 @@ export function DeletePanel({ instance, onDeleted, onClose }: { instance: Instan
     setError(null);
     try {
       const r = await hosting.remove(instance.id, typed);
-      onDeleted(`Instance « ${instance.name} » supprimée. Ses fichiers sont dans ${r.moved_to}/, dans le dossier de données du serveur.`);
+      onDeleted(`Instance « ${instance.name} » supprimée. Ses fichiers sont mis de côté dans ${r.moved_to}/, sous les dossiers des instances, des boîtes d'arrivée et des archives.`);
     } catch (err) {
       setError(authMessage(err));
       setBusy(false);
@@ -38,8 +38,8 @@ export function DeletePanel({ instance, onDeleted, onClose }: { instance: Instan
         )}
         <p className="notice cs-note">
           {count(instance.accounts)} {instance.accounts > 1 ? "comptes seront supprimés" : "compte sera supprimé"}, avec les partages et
-          la synchro du téléphone. Les fichiers ne sont pas effacés : ils sont déplacés dans deleted/, dans le dossier de données du
-          serveur.
+          la synchro du téléphone. Les fichiers ne sont pas effacés : ils sont déplacés dans .deleted/, sous les dossiers des
+          instances, des boîtes d'arrivée et des archives.
         </p>
         {!!files && (
           <label>

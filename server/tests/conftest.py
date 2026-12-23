@@ -118,7 +118,7 @@ def make_instance(settings: Settings, instance_id: str = INSTANCE) -> InstancePa
     """Inscrit une instance au registre (comme la console) et renvoie son arborescence."""
     core = open_core(settings)
     try:
-        registry = Registry(core, settings.instances)
+        registry = Registry(core, settings.roots)
         if registry.get(instance_id) is None:
             registry.create(instance_id, f"Instance {instance_id}")
         return registry.paths(instance_id)
@@ -159,7 +159,7 @@ def settings(tmp_path):
 @pytest.fixture
 def paths(settings) -> InstancePaths:
     """Les dossiers de l'instance de test."""
-    return InstancePaths.under(settings.instances, INSTANCE)
+    return InstancePaths.under(settings.roots, INSTANCE)
 
 
 @pytest.fixture

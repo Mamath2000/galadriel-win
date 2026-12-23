@@ -6,7 +6,7 @@
 - `admin1CodesASCII.txt`, `admin2Codes.txt`, `countryInfo.txt` : noms des régions, départements et pays, pour
   distinguer les homonymes (« Neuville-de-Poitou — Vienne, Nouvelle-Aquitaine »).
 
-Les fichiers sont gardés dans un cache (`GALADRIEL_DATA/shared/geonames/`, à côté de `geonames.db`) et retéléchargés
+Les fichiers sont gardés dans un cache (`GALADRIEL_CONSOLE_DATA/geonames/`, à côté de `geonames.db`) et retéléchargés
 seulement sur demande. L'import remplace tout le contenu des tables `geoplace` et `geoname`, dans une seule transaction.
 Les instances ne font que lire cette base.
 """

@@ -1,4 +1,4 @@
-"""Outils de release : version (tools/release-lib.sh), compose et publication Unraid."""
+"""Outils de release : version (tools/release-lib.sh), compose d'exemple et mise à jour d'un serveur."""
 
 import shutil
 import subprocess
@@ -50,18 +50,36 @@ def test_set_pyproject_version_rejects_bad_versions(tmp_path, bad):
     assert r.returncode != 0 and 'version = "0.1.0"' in f.read_text()
 
 
-def test_unraid_compose_is_hardened_and_runs_as_the_unraid_user():
-    text = (ROOT / "compose.unraid.yml").read_text()
-    assert 'user: "${PUID:-99}:${PGID:-100}"' in text
+def test_the_sample_compose_is_hardened_and_mounts_the_four_places():
+    text = (ROOT / "compose.sample.yml").read_text()
+    assert 'user: "${PUID:-1000}:${PGID:-1000}"' in text
     assert "read_only: true" in text and "cap_drop: [ALL]" in text and "no-new-privileges:true" in text
-    # une seule racine de données (base commune, GeoNames, instances) ; toutes les instances sont servies (homelab#459)
-    assert "}:/data\n" in text and "GALADRIEL_INSTANCE" not in text
+    env = (ROOT / ".env.example").read_text()
+    image = (ROOT / "Dockerfile").read_text()
+    for name, default, inside in (
+        ("GALADRIEL_CONSOLE_DATA", "./data", "/data"),
+        ("GALADRIEL_INSTANCES", "./instances", "/instances"),
+        ("GALADRIEL_INBOX", "./inbox", "/inbox"),
+        ("GALADRIEL_ARCHIVES", "./archives", "/archives"),
+    ):
+        assert f"- ${{{name}:-{default}}}:{inside} " in text
+        assert text.count(f"- ${{{name}:-{default}}}:{inside}") == 2  # galadriel et la console
+        assert f"\n{name}={default}\n" in env and f"{name}={inside} " in image
+
+
+def test_only_the_console_mounts_the_secrets():
+    text = (ROOT / "compose.sample.yml").read_text()
+    galadriel, rest = text.split("\n  console:\n")
+    console, syncthing = rest.split("\n  syncthing:\n")
+    mount = "- ${GALADRIEL_CONSOLE_SECRETS:-./secrets}:/secrets"
+    assert mount in console and "/secrets" not in galadriel.split("services:")[1] and "/secrets" not in syncthing
+    assert "GALADRIEL_CONSOLE_SECRETS=/secrets " in (ROOT / "Dockerfile").read_text()
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make absent")
 def test_make_publish_builds_the_ssh_commands():
     r = subprocess.run(
-        ["make", "-n", "publish", "YES=1", "UNRAID_SSH=tour", "UNRAID_DIR=/srv/galadriel"],
+        ["make", "-n", "publish", "YES=1", "DEPLOY_SSH=tour", "DEPLOY_DIR=/srv/galadriel"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -71,3 +89,15 @@ def test_make_publish_builds_the_ssh_commands():
     assert "ssh tour" in r.stdout and "cd /srv/galadriel" in r.stdout
     assert "docker compose -f docker-compose.yml pull galadriel" in r.stdout
     assert "docker compose -f docker-compose.yml up -d" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make absent")
+def test_make_publish_refuses_without_a_server():
+    r = subprocess.run(
+        ["make", "publish", "YES=1", "DEPLOY_SSH=", "DEPLOY_DIR="],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode != 0 and "DEPLOY_SSH et DEPLOY_DIR" in r.stdout and "Stack :" not in r.stdout

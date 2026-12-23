@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { authMessage } from "../auth/api";
 import { useAuth } from "../auth/AuthProvider";
-import { hosting, type MailInfo, type MailOverview } from "./api";
+import { hosting, type MailAccount, type MailInfo, type MailOverview } from "./api";
 import { when } from "../format";
 
 const KIND: Record<string, string> = {
@@ -17,8 +17,9 @@ const KIND: Record<string, string> = {
   test: "E-mail de test",
 };
 const SECURITY: Record<string, string> = { ssl: "SSL/TLS", starttls: "STARTTLS", none: "Aucun" };
+const PORT: Record<string, number> = { ssl: 465, starttls: 587, none: 25 };
 
-/** E-mails : réglages (lus dans l'environnement du serveur), e-mail de test et derniers envois (maquette 17). */
+/** E-mails : compte d'envoi, e-mail de test et derniers envois (maquette 17). */
 export function Mails() {
   const [data, setData] = useState<MailOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +48,7 @@ export function Mails() {
       {error && <p className="error" role="alert">{error}</p>}
       {data && (
         <div className="cs-columns">
-          <Settings data={data} onSent={load} />
+          <Settings data={data} onSent={load} onSaved={setData} />
           <section className="cs-panel cs-mails" aria-label="Derniers envois">
             <div className="cs-panel-head"><h2>Derniers envois</h2><span>Gardés 90 jours, sans leur contenu.</span></div>
             <div className="cs-scroll">
@@ -89,13 +90,7 @@ function State({ mail: m, paused, enabled }: { mail: MailInfo; paused: string | 
   return <span className="acc-badge is-warn">{retry ? `Nouvel essai le ${when(next)}` : "En attente"}</span>;
 }
 
-function Settings({ data, onSent }: { data: MailOverview; onSent: () => Promise<void> }) {
-  const { user } = useAuth();
-  const [saved, setSaved] = useState(user.email ?? "");
-  const [email, setEmail] = useState(saved);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const s = data.settings;
+function Settings({ data, onSent, onSaved }: { data: MailOverview; onSent: () => Promise<void>; onSaved: (d: MailOverview) => void }) {
   const state = !data.enabled
     ? { label: "Non réglé", cls: "is-warn" }
     : data.error
@@ -104,6 +99,36 @@ function Settings({ data, onSent }: { data: MailOverview; onSent: () => Promise<
         ? { label: "Fonctionne", cls: "cs-ok" }
         : { label: "Réglé, jamais essayé", cls: "is-admin" };
 
+  return (
+    <section className="cs-panel cs-form" aria-label="Envoi des e-mails">
+      <div className="auth-form">
+        <div className="cs-title"><h2>Envoi</h2><span className={`acc-badge ${state.cls}`}>{state.label}</span></div>
+        <span className="hint">Invitations, mot de passe oublié, partages reçus, alertes de sécurité et de sauvegarde.</span>
+        {data.problems.length > 0 && (
+          <div className="notice cs-note">
+            À compléter (l'adresse publique est dans <a href="#/reglages">Réglages</a>) :
+            <ul>{data.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+            D'ici là, un mot de passe temporaire s'affiche à la création d'un compte.
+          </div>
+        )}
+        {data.error && <p className="error" role="alert">{data.error}</p>}
+      </div>
+      <Account data={data} onSaved={onSaved} />
+      <MyAddress enabled={data.enabled} onSent={onSent} />
+    </section>
+  );
+}
+
+type Result = { ok: boolean; text: string } | null;
+
+function Outcome({ result }: { result: Result }) {
+  return result && <p className={result.ok ? "hint" : "error"} role={result.ok ? "status" : "alert"}>{result.text}</p>;
+}
+
+/** Une action à la fois, et ce qu'elle a donné. */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Result>(null);
   const run = async (fn: () => Promise<string>) => {
     setBusy(true);
     setResult(null);
@@ -115,6 +140,79 @@ function Settings({ data, onSent }: { data: MailOverview; onSent: () => Promise<
       setBusy(false);
     }
   };
+  return { busy, result, run };
+}
+
+/** Compte d'envoi, gardé sur le serveur hors de portée de Galadriel ; son mot de passe ne revient jamais ici. */
+function Account({ data, onSaved }: { data: MailOverview; onSaved: (d: MailOverview) => void }) {
+  const from = ({ settings: s }: MailOverview): MailAccount => ({
+    host: s.host, port: s.port, security: s.security, user: s.user, password: "", sender: s.sender, sender_name: s.sender_name,
+  });
+  const [form, setForm] = useState(() => from(data));
+  const { busy, result, run } = useAction();
+  const set = (change: Partial<MailAccount>) => setForm((f) => ({ ...f, ...change }));
+  const same = JSON.stringify(form) === JSON.stringify(from(data));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const after = await hosting.saveMailAccount(form);
+      onSaved(after);
+      setForm(from(after));
+      return after.settings.host ? "Compte d'envoi enregistré." : "Compte d'envoi effacé.";
+    });
+  };
+
+  return (
+    <form className="auth-form" onSubmit={submit} autoComplete="off">
+      <h3>Compte d'envoi</h3>
+      <label>
+        Serveur SMTP
+        <input value={form.host} onChange={(e) => set({ host: e.target.value })} placeholder="smtp.exemple.fr" autoCapitalize="none" spellCheck={false} />
+        {data.settings.host && <span className="hint">Vide : le compte est effacé, mot de passe compris.</span>}
+      </label>
+      <div className="cs-pair">
+        <label>
+          Chiffrement
+          <select className="select" value={form.security} onChange={(e) => set({ security: e.target.value, port: PORT[e.target.value] })}>
+            {Object.entries(SECURITY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label>
+          Port
+          <input type="number" min={1} max={65535} value={form.port ?? ""} placeholder={String(PORT[form.security])} onChange={(e) => set({ port: e.target.value ? Number(e.target.value) : null })} />
+        </label>
+      </div>
+      <label>
+        Identifiant
+        <input value={form.user} onChange={(e) => set({ user: e.target.value })} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </label>
+      <label>
+        Mot de passe
+        <input type="password" value={form.password} onChange={(e) => set({ password: e.target.value })} autoComplete="new-password" placeholder={data.settings.password_set ? "Enregistré" : ""} />
+        {data.settings.password_set && <span className="hint">Vide : inchangé. À ressaisir si le serveur change.</span>}
+      </label>
+      <label>
+        Adresse de l'expéditeur
+        <input type="email" value={form.sender} onChange={(e) => set({ sender: e.target.value })} autoCapitalize="none" />
+      </label>
+      <label>
+        Nom affiché
+        <input value={form.sender_name} onChange={(e) => set({ sender_name: e.target.value })} placeholder="Galadriel" />
+      </label>
+      <Outcome result={result} />
+      <div className="cs-foot">
+        <button className="btn primary" type="submit" disabled={busy || same}>{busy ? "En cours…" : "Enregistrer"}</button>
+      </div>
+    </form>
+  );
+}
+
+function MyAddress({ enabled, onSent }: { enabled: boolean; onSent: () => Promise<void> }) {
+  const { user } = useAuth();
+  const [saved, setSaved] = useState(user.email ?? "");
+  const [email, setEmail] = useState(saved);
+  const { busy, result, run } = useAction();
   const save = () =>
     run(async () => {
       const me = await hosting.setEmail(email);
@@ -133,41 +231,20 @@ function Settings({ data, onSent }: { data: MailOverview; onSent: () => Promise<
     });
 
   return (
-    <section className="cs-panel cs-form" aria-label="Envoi des e-mails">
-      <div className="auth-form">
-        <div className="cs-title"><h2>Envoi</h2><span className={`acc-badge ${state.cls}`}>{state.label}</span></div>
-        <span className="hint">Invitations, mot de passe oublié, partages reçus, alertes de sécurité et de sauvegarde.</span>
-        {data.problems.length > 0 && (
-          <div className="notice cs-note">
-            À compléter sur le serveur, puis relancer la console :
-            <ul>{data.problems.map((p) => <li key={p}>{p}</li>)}</ul>
-            D'ici là, un mot de passe temporaire s'affiche à la création d'un compte.
-          </div>
-        )}
-        {data.error && <p className="error" role="alert">{data.error}</p>}
-        <dl className="cs-settings">
-          <dt>Serveur</dt><dd>{s.host ? `${s.host}:${s.port}` : "—"}</dd>
-          <dt>Chiffrement</dt><dd>{SECURITY[s.security] ?? s.security}</dd>
-          <dt>Identifiant</dt><dd>{s.user || "—"}</dd>
-          <dt>Mot de passe</dt><dd>{s.password_set ? "défini" : "—"}</dd>
-          <dt>Expéditeur</dt><dd>{s.sender ? `${s.sender_name} <${s.sender}>` : "—"}</dd>
-          <dt>Adresse des liens</dt><dd>{s.public_url || "—"}</dd>
-        </dl>
-        <span className="hint">Ces réglages sont dans l'environnement du serveur, ils ne se modifient pas ici.</span>
-        <h3>Mon adresse</h3>
-        <label>
-          E-mail
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Facultatif" autoCapitalize="none" />
-          <span className="hint">Reçoit l'e-mail de test et les alertes destinées aux gestionnaires.</span>
-        </label>
-        {result && <p className={result.ok ? "hint" : "error"} role={result.ok ? "status" : "alert"}>{result.text}</p>}
-        <div className="cs-foot">
-          <button className="btn" type="button" onClick={save} disabled={busy || email.trim() === saved}>Enregistrer l'adresse</button>
-          <button className="btn primary" type="button" onClick={test} disabled={busy || !data.enabled || !saved || email.trim() !== saved}>
-            {busy ? "En cours…" : "Envoyer un e-mail de test"}
-          </button>
-        </div>
+    <div className="auth-form">
+      <h3>Mon adresse</h3>
+      <label>
+        E-mail
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Facultatif" autoCapitalize="none" />
+        <span className="hint">Reçoit l'e-mail de test et les alertes destinées aux gestionnaires.</span>
+      </label>
+      <Outcome result={result} />
+      <div className="cs-foot">
+        <button className="btn" type="button" onClick={save} disabled={busy || email.trim() === saved}>Enregistrer l'adresse</button>
+        <button className="btn primary" type="button" onClick={test} disabled={busy || !enabled || !saved || email.trim() !== saved}>
+          {busy ? "En cours…" : "Envoyer un e-mail de test"}
+        </button>
       </div>
-    </section>
+    </div>
   );
 }

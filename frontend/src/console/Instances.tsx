@@ -10,6 +10,8 @@ import { bytes, count, when } from "../format";
 import { InstanceForm } from "./InstanceForm";
 
 type Secret = { username: string; password: string };
+const HOLDS = { instances: "instances", inbox: "arrivée", archives: "archives" } as const;
+
 /** Panneau latéral ouvert. */
 type Panel = { kind: "create" } | { kind: "edit" | "delete"; id: string };
 
@@ -72,7 +74,7 @@ export function Instances() {
         {data && (
           <div className="sub">
             {count(data.instances.length)} {data.instances.length > 1 ? "instances" : "instance"} · {bytes(used)} utilisés ·{" "}
-            {bytes(data.disk.free)} libres sur {bytes(data.disk.total)}
+            {data.disks.map((d) => `${bytes(d.free)} libres sur ${bytes(d.total)}${data.disks.length > 1 ? ` (${d.holds.map((h) => HOLDS[h]).join(", ")})` : ""}`).join(" · ")}
           </div>
         )}
       </div>
@@ -103,7 +105,7 @@ export function Instances() {
                   <Row
                     key={i.id}
                     instance={i}
-                    total={data.disk.total}
+                    total={data.disks.reduce((n, d) => n + d.total, 0)}
                     mail={mail}
                     onEdit={() => setPanel({ kind: "edit", id: i.id })}
                     onDelete={() => setPanel({ kind: "delete", id: i.id })}

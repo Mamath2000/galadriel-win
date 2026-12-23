@@ -28,6 +28,7 @@ from .shares import create_link_router
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
+    settings.check_writable()
     # Deux bases communes, migrées au démarrage : registre, comptes et sessions ; lieux GeoNames (lus seulement).
     # Chaque instance a la sienne, ouverte par le hub.
     core = open_core(settings)
@@ -43,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     hub.transfers.start()  # boîte d'arrivée vers l'atelier du PC GalWin (homelab#507)
     if not hub.registry.list():
         logging.getLogger("galadriel").warning(
-            "aucune instance, en créer une avec la console (python -m app.console create-instance ID --owner COMPTE)"
+            "aucune instance : créer la première dans la console web (port 8010 ; avec make dev : 5174)"
         )
 
     # Garde globale : chaque route de l'API est classée dans auth/policy.py, tout le reste est refusé.

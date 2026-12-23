@@ -17,7 +17,7 @@ from . import SCHEMAS, Database, backup, sqlite_url
 def upgrade_all(settings: Settings) -> int:
     """Bases communes, puis celle de chaque instance du registre ; une instance en échec n'arrête pas les autres."""
     core = open_core(settings)
-    ids = [record.id for record in Registry(core, settings.instances).list()]
+    ids = [record.id for record in Registry(core, settings.roots).list()]
     core.dispose()
     geo = Database(settings.geo_url, "geo")
     geo.upgrade()

@@ -135,7 +135,7 @@ def world(settings):
     app = create_app(settings)
     set_enabled(app.state.core, True)
     st = FakeSyncthing(settings.data)
-    sync = Reconciler(app.state.core, settings.data, SyncthingSettings("http://syncthing:8384", "clé"), client=st)
+    sync = Reconciler(app.state.core, settings.roots, SyncthingSettings("http://syncthing:8384", "clé"), client=st)
     owner, operator, reader = authed(app), authed(app, "operator"), authed(app, "reader")
     with app.state.core.session() as s:
         for u in s.scalars(select(User)):
@@ -484,12 +484,7 @@ def test_console_screen_shows_numbers_only(world, settings):
     r = client.post("/api/syncthing/test")
     assert r.status_code == 200 and r.json()["server_device_id"] == SERVER
     body = client.get("/api/syncthing").json()
-    assert body["settings"] == {
-        "url": "http://syncthing:8384",
-        "inbox": "/var/syncthing/inbox",
-        "instances": "/var/syncthing/instances",
-        "api_key": True,
-    }
+    assert body["settings"] == {"url": "http://syncthing:8384", "api_key": True}
     assert "clé" not in str(body)
 
 

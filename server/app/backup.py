@@ -32,9 +32,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import fsutil
+from .config import Roots
 from .db import Database, sqlite_url
 from .db import backup as db_backup
-from .instance import InstancePaths, inbox_root
+from .instance import InstancePaths
 
 log = logging.getLogger("galadriel.backup")
 
@@ -42,11 +43,11 @@ FREEZE_HOURS = 2.0  # échéance d'une demande de gel : au-delà, l'instance se 
 POLL_SECONDS = 1.0
 
 # Ce qui part vers PBS, relatif au dossier de l'instance ; et ce qui se reconstruit, donc n'y part pas.
-INCLUDE = ["library", "archive", "state"]
+INCLUDE = ["library", "state"]
 # L'atelier d'avant homelab#507, s'il n'a pas pu être déplacé dans la boîte d'arrivée (`InstancePaths.migrate_atelier`).
 FORMER_ATELIER = "atelier"
-# La boîte d'arrivée est hors du dossier de l'instance (`inbox/<id>`, homelab#471) : chemin à part, relatif à
-# `GALADRIEL_DATA`, sans gel (Syncthing y écrit à tout moment) ; ses fichiers en cours de réception n'y partent pas.
+# La boîte d'arrivée est hors du dossier de l'instance (`inbox/<id>`, homelab#471) : chemin à part,
+# sans gel (Syncthing y écrit à tout moment) ; ses fichiers en cours de réception n'y partent pas.
 # Elle contient l'atelier (`inbox/<id>/.atelier`, homelab#507), que le PC GalWin modifie lui aussi à tout moment.
 INBOX_EXCLUDE = [".syncthing.*.tmp", "~syncthing~*.tmp", ".stversions"]
 EXCLUDE = [
@@ -233,24 +234,30 @@ def snapshot_core(core_db: Path) -> Path:
     return target
 
 
-def describe(instances_root: Path, data_root: Path, records) -> list[dict]:
-    """Pour le plugin : chaque instance et ce qu'il faut envoyer, en chemins relatifs à `GALADRIEL_DATA` (le
-    conteneur de l'agent ne voit pas les mêmes chemins absolus)."""
+def describe(roots: Roots, records) -> list[dict]:
+    """Pour le plugin : chaque instance et ce qu'il faut envoyer. Le conteneur de l'agent ne voit pas les mêmes chemins
+    absolus : le premier segment nomme la racine (`instances`, `inbox`, `archives`), à lui de savoir où elle est."""
     out = []
     for r in records:
-        base = (instances_root / r.id).relative_to(data_root)
-        inbox = (inbox_root(instances_root) / r.id).relative_to(data_root)
+        # la boîte d'arrivée (homelab#471) et, si elle a sa propre racine, l'archive
+        extra = [{"path": f"inbox/{r.id}", "exclude": INBOX_EXCLUDE}]
+        include = list(INCLUDE)
+        if roots.archives is None:
+            include.append("archive")
+        else:
+            extra.append({"path": f"archives/{r.id}", "exclude": []})
+        if (roots.instances / r.id / FORMER_ATELIER).is_dir():
+            include.append(FORMER_ATELIER)
         out.append(
             {
                 "id": r.id,
                 "name": r.name,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
                 "group": f"galadriel-{r.id}",
-                "root": base.as_posix(),
-                "include": INCLUDE + ([FORMER_ATELIER] if (instances_root / r.id / FORMER_ATELIER).is_dir() else []),
+                "root": f"instances/{r.id}",
+                "include": include,
                 "exclude": EXCLUDE,
-                # en plus de `root` : la boîte d'arrivée de l'instance, relative à GALADRIEL_DATA (homelab#471)
-                "extra": [{"path": inbox.as_posix(), "exclude": INBOX_EXCLUDE}],
+                "extra": extra,  # en plus de `root`
             }
         )
     return out

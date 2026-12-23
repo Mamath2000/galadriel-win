@@ -213,7 +213,7 @@ def run(tmp: Path) -> int:
         core = open_core(settings)
         console = Reconciler(
             core,
-            settings.data,
+            settings.roots,
             SyncthingSettings(
                 f"http://127.0.0.1:{sst.port}", sst.key, inbox=str(data / "inbox"), instances=str(data / "instances")
             ),

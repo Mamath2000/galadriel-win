@@ -120,7 +120,7 @@ le port 8010 peut remplir cet écran : le faire dès le premier démarrage, sur 
 mot de passe temporaire affiché une seule fois (jamais écrit dans les journaux) :
 
 ```bash
-docker compose exec console python -m app.console create-manager mathieu   # ou make manager-create MANAGER=mathieu
+docker compose exec console python -m app.console create-manager mathieu
 ```
 
 ### Écran des instances
@@ -131,7 +131,7 @@ docker compose exec console python -m app.console create-manager mathieu   # ou 
 | **Modifier** | Nom de l'instance, nom et adresse e-mail des propriétaires. Les identifiants (instance, compte) ne changent jamais. Changer l'adresse annule les liens déjà envoyés, et renvoie l'invitation d'un compte pas encore activé |
 | **Envoyer un lien de connexion** | [Lien à usage unique par e-mail](#e-mails) à un propriétaire : il choisit un mot de passe et se trouve connecté. Il faut l'envoi des e-mails réglé et une adresse ; sinon, `reset-password` en ligne de commande. Les autres comptes sont l'affaire du propriétaire |
 | **Désactiver** / **Réactiver** | Sessions fermées, connexion refusée, partages injoignables, synchro du téléphone retirée. Les fichiers ne bougent pas |
-| **Supprimer** | Instance désactivée seulement. Alerte si elle contient des photos, à confirmer en recopiant son identifiant. Comptes supprimés ; les dossiers sont **déplacés** dans `GALADRIEL_DATA/deleted/<id>-<date>/`, jamais effacés (à vider à la main) |
+| **Supprimer** | Instance désactivée seulement. Alerte si elle contient des photos, à confirmer en recopiant son identifiant. Comptes supprimés ; les dossiers sont **déplacés** dans `.deleted/<id>-<date>/` sous les dossiers des instances, des boîtes d'arrivée et des archives, jamais effacés (à vider à la main) |
 
 La liste donne le propriétaire, le nombre de comptes et de photos, et l'occupation du disque, mesurée en tâche de fond et
 gardée 10 minutes. **Le gestionnaire voit des tailles et des nombres, jamais les photos** ni un nom de fichier. Les actions
@@ -163,14 +163,14 @@ l'**e-mail de test** et les alertes (échecs de sauvegarde, avec homelab#462).
 
 ### Ligne de commande
 
-Les mêmes actions, dans le conteneur ou avec `make` :
+En secours, dans le conteneur ; `make` n'a que les mots de passe perdus :
 
 | Commande | Cible make | Effet |
 |---|---|---|
-| `python -m app.console create-manager <identifiant> [--name …]` | `make manager-create MANAGER=… [NAME=…]` | Crée un gestionnaire et affiche son mot de passe temporaire |
+| `python -m app.console create-manager <identifiant> [--name …]` | — | Crée un gestionnaire et affiche son mot de passe temporaire |
 | `python -m app.console reset-manager <identifiant>` | `make manager-reset MANAGER=…` | Nouveau mot de passe temporaire d'un gestionnaire ; ses sessions sont fermées |
-| `python -m app.console create-instance <id> --owner <compte> [--name …] [--owner-name …] [--email …]` | `make instance-create ID=… OWNER=… [NAME=…] [EMAIL=…]` | Crée une instance et son propriétaire |
-| `python -m app.console list` | `make instance-list` | Instances du registre et nombre de comptes |
+| `python -m app.console create-instance <id> --owner <compte> [--name …] [--owner-name …] [--email …]` | — | Crée une instance et son propriétaire |
+| `python -m app.console list` | — | Instances du registre et nombre de comptes |
 | `python -m app.console reset-password <compte>` | `make account-reset ACCOUNT=…` | Nouveau mot de passe temporaire d'un compte d'instance, quel que soit son rôle |
 
 Le propriétaire crée ensuite les autres comptes depuis **Paramètres › Utilisateurs**. Les identifiants de compte et les

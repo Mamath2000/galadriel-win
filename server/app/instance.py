@@ -2,7 +2,7 @@
 
 Ce que l'application construisait une seule fois pour LA bibliothèque est regroupé ici : chemins, base, verrou
 d'écriture, scan, opérations sur les fichiers, atelier, boîte d'arrivée. Deux instances ne partagent rien de tout cela.
-Chaque instance vit dans `GALADRIEL_DATA/instances/<id>/` avec sa base ; toutes sont créées par la console (pas
+Chaque instance vit dans `GALADRIEL_INSTANCES/<id>/` avec sa base ; toutes sont créées par la console (pas
 d'instance par défaut, `registry.py`). Un processus les sert toutes, chacune avec sa propre application (`hub.py`,
 homelab#459).
 
@@ -22,6 +22,7 @@ from .atelier.execute import PlanRun
 from .atelier.inbox import Inbox
 from .atelier.previews import Previews
 from .atelier.transfer import Transfer
+from .config import Roots
 from .db import Database, sqlite_url
 from .geo.recent import RecentPlaces
 from .library import Scanner
@@ -38,14 +39,14 @@ class InstancePaths:
     """Arborescence d'une instance. Tous ses chemins de fichiers en dérivent."""
 
     library: Path  # bibliothèque : arborescence de référence, indexée par la base
-    # Boîte d'arrivée : scans et photos du téléphone reçus. Hors du dossier de l'instance, sous `GALADRIEL_DATA/inbox/`
+    # Boîte d'arrivée : scans et photos du téléphone reçus. Hors du dossier de l'instance, sous `GALADRIEL_INBOX`
     # (homelab#471) : Syncthing monte ce seul parent et ne voit jamais une bibliothèque.
     inbox: Path
     # Atelier d'import : lots ouverts, JSON par photo, plan des groupes. Dans la boîte d'arrivée, dossier caché
     # `inbox/<id>/.atelier` (homelab#507) : Syncthing le voit (dossier partagé avec le PC GalWin), sans voir de
     # bibliothèque, et l'analyse de la boîte d'arrivée l'ignore (dossier caché).
     atelier: Path
-    archive: Path  # originaux, RAW et JSON après export
+    archive: Path  # originaux, RAW et JSON après export ; sa racine peut être un autre disque (`GALADRIEL_ARCHIVES`)
     state: Path  # miniatures, aperçus, lieux récents, sauvegardes JSON
 
     @property
@@ -75,21 +76,22 @@ class InstancePaths:
 
     @property
     def root(self) -> Path:
-        """Le dossier de l'instance (`instances/<id>/`) ; la boîte d'arrivée n'y est pas."""
+        """Le dossier de l'instance (`instances/<id>/`) ; la boîte d'arrivée et l'archive n'y sont pas."""
         return self.state.parent
 
     @classmethod
-    def under(cls, instances: Path, instance_id: str) -> InstancePaths:
-        """L'arborescence `instances/<id>/{library,archive,state}`, et la boîte d'arrivée `inbox/<id>/` à côté de
-        `instances/`, qui contient l'atelier (même racine de données, même système de fichiers : l'ouverture d'un lot
-        reste un lien dur)."""
-        base = instances / instance_id
-        inbox = inbox_override(instance_id) or inbox_root(instances) / instance_id
+    def under(cls, roots: Roots, instance_id: str) -> InstancePaths:
+        """`<instances>/<id>/{library,state}`, `<archives>/<id>/`, et `<inbox>/<id>/`, qui contient l'atelier (même
+        dossier, même système de fichiers : l'ouverture d'un lot reste un lien dur). Une surcharge par instance
+        (`GALADRIEL_<DOSSIER>_<ID>`, posée par GalWin : dossier choisi à l'installation) l'emporte sur la racine."""
+        base = roots.instances / instance_id
+        inbox = inbox_override(instance_id) or roots.inbox / instance_id
         return cls(
             library=library_override(instance_id) or base / "library",
             inbox=inbox,
             atelier=atelier_override(instance_id) or inbox / ATELIER_DIR,
-            archive=archive_override(instance_id) or base / "archive",
+            archive=archive_override(instance_id)
+            or (roots.archives / instance_id if roots.archives else base / "archive"),
             state=base / "state",
         )
 
@@ -158,7 +160,7 @@ def atelier_override(instance_id: str) -> Path | None:
 
 def inbox_override(instance_id: str) -> Path | None:
     """Boîte d'arrivée imposée à UNE instance par `GALADRIEL_INBOX_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la
-    place de `inbox/<id>` : dossier de dépôt choisi à l'installation de GalWin. Sur un autre disque que l'atelier,
+    place de `<inbox>/<id>` : dossier de dépôt choisi à l'installation de GalWin. Sur un autre disque que l'atelier,
     l'ouverture d'un lot copie puis supprime (pas de lien dur)."""
     name = "GALADRIEL_INBOX_" + instance_id.upper().replace("-", "_")
     value = os.environ.get(name, "").strip()
@@ -167,16 +169,11 @@ def inbox_override(instance_id: str) -> Path | None:
 
 def archive_override(instance_id: str) -> Path | None:
     """Archive imposée à UNE instance par `GALADRIEL_ARCHIVE_<ID>` (même forme que `GALADRIEL_LIBRARY_<ID>`), à la place
-    de `instances/<id>/archive` : dossier choisi à l'installation de GalWin. Sur un autre disque que l'atelier,
-    l'archivage copie puis supprime (pas de lien dur)."""
+    de `<archives>/<id>` (ou `instances/<id>/archive`) : dossier choisi à l'installation de GalWin. Sur un autre disque
+    que l'atelier, l'archivage copie puis supprime (pas de lien dur)."""
     name = "GALADRIEL_ARCHIVE_" + instance_id.upper().replace("-", "_")
     value = os.environ.get(name, "").strip()
     return Path(value).resolve() if value else None
-
-
-def inbox_root(instances: Path) -> Path:
-    """Parent commun des boîtes d'arrivée de toutes les instances : le seul dossier que voit Syncthing."""
-    return instances.parent / "inbox"
 
 
 class Instance:
@@ -227,11 +224,11 @@ class Instance:
 
     @classmethod
     def open(
-        cls, instances: Path, instance_id: str, *, trash_days: float = 30, scan_slots: ScanSlots | None = None
+        cls, roots: Roots, instance_id: str, *, trash_days: float = 30, scan_slots: ScanSlots | None = None
     ) -> Instance:
         """Ouvre une instance du registre : sa base est créée ou migrée au passage, sous un verrou de fichier (la
         console, Galadriel et une commande peuvent l'ouvrir en même temps)."""
-        paths = InstancePaths.under(instances, instance_id)
+        paths = InstancePaths.under(roots, instance_id)
         if moved := paths.migrate_inbox():
             logging.getLogger("galadriel.instance").info(
                 "instance %s : %d élément(s) repris de l'ancienne boîte d'arrivée", instance_id, moved

@@ -18,8 +18,22 @@ class ScanSlots:
     """Places de scan du serveur, communes à toutes les instances : lire et réduire des milliers de photos occupe le
     disque et les processeurs, deux familles ne doivent pas le faire en même temps."""
 
-    def __init__(self, count: int = 1):
-        self._places = threading.BoundedSemaphore(max(1, count))
+    def __init__(self, count: int | Callable[[], int] = 1):
+        """`count` : le plafond, ou de quoi le lire : il se change dans la console, sans redémarrage."""
+        self._limit = count if callable(count) else lambda: count
+        self._busy = 0
+        self._free = threading.Condition()
+
+    def _take(self) -> None:
+        with self._free:
+            while self._busy >= max(1, self._limit()):
+                self._free.wait(1.0)  # réveillé par une place rendue, ou relit le plafond
+            self._busy += 1
+
+    def _give_back(self) -> None:
+        with self._free:
+            self._busy -= 1
+            self._free.notify()
 
     @contextmanager
     def hold(self, write_lock: threading.Lock) -> Iterator[None]:
@@ -27,16 +41,16 @@ class ScanSlots:
         qui attend son tour ne bloque pas les écritures de son instance, et un scan qui attend une longue écriture de
         son instance ne prend pas la place d'une autre."""
         while True:
-            self._places.acquire()
+            self._take()
             if write_lock.acquire(blocking=False):
                 break
-            self._places.release()
+            self._give_back()
             time.sleep(0.2)
         try:
             yield
         finally:
             write_lock.release()
-            self._places.release()
+            self._give_back()
 
 
 class ScanJob:

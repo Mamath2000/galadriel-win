@@ -271,9 +271,9 @@ def test_delete_needs_a_disabled_instance_and_moves_the_files_aside(manager, app
     assert delete(manager).json()["detail"] == "confirmation_required"
     r = delete(manager, confirm="famille")
     assert r.status_code == 200, r.text
-    aside = blank.data / r.json()["moved_to"]
-    assert (aside / "instance" / "library" / "a.jpg").read_bytes() == b"x"
-    assert (aside / "inbox" / "b.dng").read_bytes() == b"y"
+    aside = r.json()["moved_to"]  # mis de côté dans chaque racine : elles peuvent être sur des disques différents
+    assert (blank.instances / aside / "library" / "a.jpg").read_bytes() == b"x"
+    assert (blank.inbox / aside / "b.dng").read_bytes() == b"y"
     assert not (blank.instances / "famille").exists()
     assert manager.get("/api/instances").json()["instances"] == []
     with app.state.core.session() as s:
@@ -304,7 +304,7 @@ def test_an_empty_instance_is_deleted_without_typing_its_name(manager):
 def test_usage_is_measured_in_the_background(manager, app, blank):
     create(manager)
     first = manager.get("/api/instances").json()
-    assert first["disk"]["total"] > 0
+    assert first["disks"][0]["total"] > 0
     # même si la mesure se termine avant la réponse : une taille absente est toujours annoncée comme à venir
     assert first["instances"][0]["size"] is None and first["measuring"] is True
     app.state.hosting.usage.wait()

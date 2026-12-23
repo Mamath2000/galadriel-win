@@ -5,14 +5,15 @@ import { Brand } from "../auth/Brand";
 import { Instances } from "./Instances";
 import { Journal } from "./Journal";
 import { Mails } from "./Mails";
+import { Settings } from "./Settings";
 import { Syncthing } from "./Syncthing";
 
-const VIEWS = { "": "Instances", mails: "E-mails", syncthing: "Syncthing", journal: "Journal" } as const;
+const VIEWS = { "": "Instances", mails: "E-mails", syncthing: "Syncthing", reglages: "Réglages", journal: "Journal" } as const;
 type View = keyof typeof VIEWS | "compte";
 
 const read = (): View => {
   const name = location.hash.replace(/^#\/?/, "");
-  return name === "mails" || name === "syncthing" || name === "journal" || name === "compte" ? name : "";
+  return name === "mails" || name === "syncthing" || name === "reglages" || name === "journal" || name === "compte" ? name : "";
 };
 
 /** Coquille de la console : sa propre navigation, sans rien des photothèques. */
@@ -41,7 +42,7 @@ export function Console() {
         </div>
       </header>
       <main className="page">
-        {view === "journal" ? <Journal /> : view === "mails" ? <Mails /> : view === "syncthing" ? <Syncthing /> : view === "compte" ? <Account /> : <Instances />}
+        {view === "journal" ? <Journal /> : view === "mails" ? <Mails /> : view === "syncthing" ? <Syncthing /> : view === "reglages" ? <Settings /> : view === "compte" ? <Account /> : <Instances />}
       </main>
     </div>
   );

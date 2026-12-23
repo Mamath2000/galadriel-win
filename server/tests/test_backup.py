@@ -27,7 +27,7 @@ def test_instances_are_described_for_the_plugin(settings, capsys, monkeypatch):
     assert console(["instances", "--json"]) == 0
     (item,) = json.loads(capsys.readouterr().out)
     assert item["id"] == INSTANCE and item["group"] == f"galadriel-{INSTANCE}"
-    assert item["root"] == f"instances/{INSTANCE}"  # relatif à GALADRIEL_DATA
+    assert item["root"] == f"instances/{INSTANCE}"  # premier segment : la racine
     assert "library" in item["include"] and "archive" in item["include"] and "inbox" not in item["include"]
     (inbox,) = item["extra"]
     assert inbox["path"] == f"inbox/{INSTANCE}" and ".syncthing.*.tmp" in inbox["exclude"]

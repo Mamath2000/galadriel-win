@@ -7,10 +7,15 @@ frontend/dist/
 frontend/dist-console/
 .env
 data/
+# déploiement lancé depuis le dépôt : compose copié et emplacements par défaut
+/docker-compose.yml
+/instances/
+/inbox/
+/archives/
+/secrets/
+/syncthing/
 *.egg-info/
 .env.local
-smtp.env
-syncthing.env
 .ruff_cache/
 data-images/
 build/

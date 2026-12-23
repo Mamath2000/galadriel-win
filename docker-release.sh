@@ -13,9 +13,9 @@
 #                   courante), images orphelines, cache buildx > 7 j (proposé aussi en fin de release, avec
 #                   confirmation ; YES=1 l'accepte d'office)
 #   direct        : contournement de Docker Hub : build amd64 sans identifiants (config Docker vide), image
-#                   transférée par ssh au serveur Unraid (docker save | docker load), puis compose up du service.
+#                   transférée par ssh au serveur (docker save | docker load), puis compose up du service.
 #                   Rien n'est publié ni commité ; tags locaux dev et X.Y.Z-<ref git>.
-#                   Variables : UNRAID_SSH (unraid), UNRAID_DIR (/mnt/user/appdata/galadriel), UNRAID_SERVICE (galadriel),
+#                   Variables : DEPLOY_SSH et DEPLOY_DIR (dossier du compose), obligatoires ; DEPLOY_SERVICE (galadriel),
 #                   YES=1 (sans confirmation)
 # Variables : DOCKER_USER (défaut mathmath350), PLATFORMS (défaut linux/amd64,linux/arm64)
 set -e
@@ -140,15 +140,15 @@ require_clean_tree() {
 }
 
 if [ "$action" = "direct" ]; then
-    UNRAID_SSH=${UNRAID_SSH:-"unraid"}
-    UNRAID_DIR=${UNRAID_DIR:-"/mnt/user/appdata/galadriel"}
-    UNRAID_SERVICE=${UNRAID_SERVICE:-"galadriel"}
-    remote() { ssh "$UNRAID_SSH" "sh -c '$1'"; }
+    DEPLOY_SSH=${DEPLOY_SSH:?hôte ssh du serveur requis}
+    DEPLOY_DIR=${DEPLOY_DIR:?dossier du compose sur le serveur requis}
+    DEPLOY_SERVICE=${DEPLOY_SERVICE:-"galadriel"}
+    remote() { ssh "$DEPLOY_SSH" "sh -c '$1'"; }
     require_clean_tree
     GIT_REF=$(git rev-parse --short HEAD)
     IMAGE="$DOCKER_USER/$APP_NAME"
     TAG="$VERSION-$GIT_REF"
-    TARGET="$UNRAID_SSH:$UNRAID_DIR (service $UNRAID_SERVICE)"
+    TARGET="$DEPLOY_SSH:$DEPLOY_DIR (service $DEPLOY_SERVICE)"
 
     # config Docker vide : buildkit tire les images de base en anonyme, sans la session Docker Hub
     DOCKER_CONFIG=$(mktemp -d)
@@ -171,15 +171,15 @@ if [ "$action" = "direct" ]; then
     docker save "$IMAGE:dev" "$IMAGE:$TAG" | gzip -1 | remote "gunzip | docker load"
 
     if [ "${YES:-}" != "1" ]; then
-        read -r -p "Recréer le service $UNRAID_SERVICE sur $TARGET avec $IMAGE:$TAG ? [o/N] " answer
-        case "$answer" in o|O|oui|y|Y) ;; *) echo "⏸️  Image chargée, service non redémarré (docker compose up -d $UNRAID_SERVICE dans $UNRAID_DIR)"; exit 0 ;; esac
+        read -r -p "Recréer le service $DEPLOY_SERVICE sur $TARGET avec $IMAGE:$TAG ? [o/N] " answer
+        case "$answer" in o|O|oui|y|Y) ;; *) echo "⏸️  Image chargée, service non redémarré (docker compose up -d $DEPLOY_SERVICE dans $DEPLOY_DIR)"; exit 0 ;; esac
     fi
     # pas de pull : compose prend l'image dev chargée localement
-    remote "cd $UNRAID_DIR && docker compose up -d --pull never $UNRAID_SERVICE"
+    remote "cd $DEPLOY_DIR && docker compose up -d --pull never $DEPLOY_SERVICE"
     sleep 5
-    remote "cd $UNRAID_DIR && docker compose ps $UNRAID_SERVICE"
+    remote "cd $DEPLOY_DIR && docker compose ps $DEPLOY_SERVICE"
     # le conteneur doit tourner sur ce commit (label de révision ; les ID d'image changent selon le stockage)
-    labels=$(remote "docker inspect --format {{.Config.Labels}} \$(cd $UNRAID_DIR && docker compose ps -q $UNRAID_SERVICE)")
+    labels=$(remote "docker inspect --format {{.Config.Labels}} \$(cd $DEPLOY_DIR && docker compose ps -q $DEPLOY_SERVICE)")
     case "$labels" in *"org.opencontainers.image.revision:$GIT_REF"*) ;; *) echo "❌ Le conteneur ne tourne pas sur $IMAGE:$TAG"; exit 1 ;; esac
     echo "✅ $IMAGE:$TAG déployée sur $TARGET (non publiée sur Docker Hub)"
     echo "⚠️  Un docker compose pull / make publish repasserait sur la dev de Docker Hub : faire la release Docker Hub dès que possible."
@@ -231,7 +231,7 @@ docker buildx build \
 git tag "v$NEW_VERSION"
 
 echo "✅ Version $NEW_VERSION publiée en dev : $DOCKER_USER/$APP_NAME:{dev,$NEW_VERSION-dev,$GIT_REF} ($PLATFORMS)"
-echo "   Unraid : make publish   ·   Prod : make docker-promote"
+echo "   Serveur : make publish   ·   Prod : make docker-promote"
 trap - ERR
 
 # The image is out: the release commit and its tag go to GitHub. A failure here leaves the release as it is.

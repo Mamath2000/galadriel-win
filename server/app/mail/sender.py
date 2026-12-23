@@ -13,6 +13,7 @@ import ssl
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -114,6 +115,7 @@ class Mailer:
         now: Callable[[], datetime] = utcnow,
     ):
         self.db, self.settings, self.transport, self.now = db, settings, transport, now
+        self.default_url = settings.public_url  # celle de l'environnement
         self.paused_until: datetime | None = None
         self.last_error: str | None = None  # panne en cours ; None dès qu'un envoi réussit
         self._failures = 0  # pannes de suite
@@ -123,12 +125,24 @@ class Mailer:
 
     # --- tâche de fond --------------------------------------------------------------------------------------
 
+    def use_public_url(self, url: str) -> None:
+        """Adresse réglée dans la console ; vide : celle de l'environnement. Vaut pour les prochains e-mails."""
+        self.settings = replace(self.settings, public_url=url or self.default_url)
+        self.publish()
+
+    def configure(self, account: MailSettings) -> None:
+        """Compte d'envoi saisi dans la console : pris en compte tout de suite, et une suspension est levée."""
+        self.settings = replace(account, public_url=self.settings.public_url)
+        self._recovered()
+        self.publish()
+        self.wake()
+
     def publish(self) -> None:
         """Dit à Galadriel, par la base commune, si des e-mails peuvent partir."""
         set_enabled(self.db, self.settings.enabled)
 
     def start(self) -> None:
-        if not self.settings.enabled or self._thread is not None:
+        if self._thread is not None:
             return
         self._thread = threading.Thread(target=self._loop, name="mailer", daemon=True)
         self._thread.start()
@@ -146,7 +160,8 @@ class Mailer:
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
-                self.run()
+                if self.settings.enabled:  # sinon la file attend : le compte peut être saisi à tout moment
+                    self.run()
             except Exception:  # noqa: BLE001 - la file doit survivre à tout (base verrouillée, disque absent…)
                 log.exception("file d'envoi interrompue, nouvel essai dans %d s", POLL)
             self._wake.wait(POLL)
@@ -216,9 +231,12 @@ class Mailer:
 
     def _transmit(self, message: EmailMessage) -> None:
         with self._sending:
+            settings = self.settings
             try:
-                self.transport(self.settings, message)
+                self.transport(settings, message)
             except Unavailable as e:
+                if settings.account() != self.settings.account():  # compte remplacé entre-temps : rien à suspendre
+                    raise
                 self.paused_until = self.now() + RETRY[min(self._failures, len(RETRY) - 1)]
                 self._failures += 1
                 self.last_error = self._clean(str(e))

@@ -4,6 +4,8 @@ import re
 import smtplib
 import socketserver
 import threading
+import time
+from dataclasses import replace
 from datetime import timedelta
 from email import message_from_bytes, policy
 
@@ -27,13 +29,13 @@ from app.main import create_app
 URL = "https://photos.example.org"
 SMTP_PASSWORD = "mot-de-passe-smtp"
 NEW = "un nouveau mot de passe assez long"
-ENV = {
-    "GALADRIEL_SMTP_HOST": "smtp.example.org",
-    "GALADRIEL_SMTP_USER": "facteur",
-    "GALADRIEL_SMTP_PASSWORD": SMTP_PASSWORD,
-    "GALADRIEL_SMTP_FROM": "facteur@example.org",
-    "GALADRIEL_PUBLIC_URL": URL + "/",
-}
+ACCOUNT = MailSettings(
+    host="smtp.example.org",
+    user="facteur",
+    password=SMTP_PASSWORD,
+    sender="facteur@example.org",
+    public_url=URL,
+)
 
 
 class Post:
@@ -90,7 +92,7 @@ def app(settings):
 @pytest.fixture
 def mailer(app, post, clock):
     """La console, réduite à son facteur, sur la même base commune que Galadriel."""
-    m = Mailer(app.state.core, MailSettings.from_env(ENV), transport=post, now=clock)
+    m = Mailer(app.state.core, ACCOUNT, transport=post, now=clock)
     m.publish()
     return m
 
@@ -129,29 +131,26 @@ def invite(app, **body) -> dict:
 # --- réglages ------------------------------------------------------------------------------------------------------
 
 
-def test_settings_come_from_the_environment():
-    s = MailSettings.from_env(ENV)
-    assert s.enabled and (s.port, s.security, s.sender_name) == (465, "ssl", "Galadriel")
-    assert s.public_url == URL
-    assert SMTP_PASSWORD not in repr(s)
-    assert MailSettings.from_env({**ENV, "GALADRIEL_SMTP_SECURITY": "starttls"}).port == 587
+def test_a_complete_account_can_send():
+    assert ACCOUNT.enabled and SMTP_PASSWORD not in repr(ACCOUNT)
+    assert "public_url" not in ACCOUNT.account() and MailSettings(**ACCOUNT.account(), public_url=URL) == ACCOUNT
 
 
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"GALADRIEL_SMTP_HOST": ""}, "SMTP_HOST"),
-        ({"GALADRIEL_SMTP_PORT": "abc"}, "SMTP_PORT"),
-        ({"GALADRIEL_SMTP_SECURITY": "tls"}, "SMTP_SECURITY"),
-        ({"GALADRIEL_SMTP_SECURITY": "none"}, "en clair"),
-        ({"GALADRIEL_SMTP_PASSWORD": ""}, "vont ensemble"),
-        ({"GALADRIEL_SMTP_FROM": "facteur"}, "SMTP_FROM"),
-        ({"GALADRIEL_PUBLIC_URL": ""}, "PUBLIC_URL"),
-        ({"GALADRIEL_PUBLIC_URL": "photos.example.org"}, "PUBLIC_URL"),
+        ({"host": ""}, "Serveur SMTP"),
+        ({"security": "tls"}, "Chiffrement"),
+        ({"security": "none"}, "en clair"),
+        ({"password": ""}, "vont ensemble"),
+        ({"sender": ""}, "expéditeur manquante"),
+        ({"sender": "facteur"}, "expéditeur invalide"),
+        ({"public_url": ""}, "Adresse publique"),
+        ({"public_url": "photos.example.org"}, "Adresse publique"),
     ],
 )
 def test_a_wrong_setting_is_named_and_disables_sending(change, named):
-    s = MailSettings.from_env({**ENV, **change})
+    s = replace(ACCOUNT, **change)
     assert not s.enabled and any(named in p for p in s.problems), s.problems
     assert SMTP_PASSWORD not in str(s.problems)
 
@@ -512,6 +511,34 @@ def test_the_log_is_kept_ninety_days(app, mailer, clock):
     assert rows(app) == []
 
 
+def test_an_account_typed_later_starts_the_sending(app, mailer, post):
+    """Fil lancé sans compte : la saisie dans la console suffit, et lève la suspension due à l'ancien."""
+    invite(app)
+    mailer.configure(MailSettings())
+    assert not mailer.settings.enabled and mailer.settings.public_url == URL
+    mailer.paused_until, mailer.last_error = mailer.now() + timedelta(hours=1), "535"
+    mailer.start()
+    mailer.configure(ACCOUNT)
+    for _ in range(100):
+        if post.messages:
+            break
+        time.sleep(0.05)
+    mailer.stop()
+    assert len(post.messages) == 1 and mailer.last_error is None and mailer.paused_until is None
+
+
+def test_an_old_account_failing_late_does_not_suspend_the_new_one(app, mailer):
+    invite(app)
+
+    def replaced_meanwhile(settings, message):
+        mailer.configure(replace(ACCOUNT, password="un autre"))
+        raise Unavailable("535 non")
+
+    mailer.transport = replaced_meanwhile
+    mailer._deliver(mailer._claim())
+    assert mailer.paused_until is None and mailer.last_error is None
+
+
 def test_the_thread_sends_and_stops(app, mailer, post):
     invite(app)
     mailer.start()
@@ -609,7 +636,7 @@ def test_a_closed_port_is_unavailable(smtp):
 
 @pytest.fixture
 def console(tmp_path, post):
-    app = create_console(Settings(data=tmp_path / "console"), MailSettings.from_env(ENV))
+    app = create_console(Settings(data=tmp_path / "console"), ACCOUNT)
     app.state.mailer.transport = post
     return app
 
