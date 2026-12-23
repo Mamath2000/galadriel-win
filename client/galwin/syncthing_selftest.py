@@ -33,6 +33,61 @@ def wait(what: str, cond, timeout: float = 90) -> None:
     raise SystemExit(f"Délai dépassé : {what}")
 
 
+def chain(tmp: Path) -> None:
+    """Téléphone (envoi seul) -> serveur (réception seule) -> PC (réception seule), le PC pouvant être éteint."""
+    pp, ps, pc = free_tcp(), free_tcp(), free_tcp()
+    phone, srv, pcs = Syncthing(tmp / "p"), Syncthing(tmp / "s"), Syncthing(tmp / "c")
+    try:
+        idp, ids, idc = phone.start(), srv.start(), pcs.start()
+        for st, port in ((phone, pp), (srv, ps), (pcs, pc)):
+            st.isolate(port)
+        phone.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
+        srv.add_device(idp, "tel", [f"tcp://127.0.0.1:{pp}"])
+        srv.add_device(idc, "pc", [f"tcp://127.0.0.1:{pc}"])
+        pcs.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
+        dp, ds, dc = tmp / "tel", tmp / "srv-inbox", tmp / "pc-inbox"
+        for d in (dp, ds, dc):
+            d.mkdir(parents=True)
+        phone.add_folder("c-inbox", "Arrivée", dp, "sendonly", [ids])
+        srv.add_folder("c-inbox", "Arrivée", ds, "receiveonly", [idp, idc])
+        pcs.add_folder("c-inbox", "Arrivée", dc, "receiveonly", [ids])
+
+        pcs.stop()  # PC éteint
+        (dp / "a.jpg").write_bytes(b"a" * 3000)
+        wait("tel -> serveur, PC éteint", lambda: (ds / "a.jpg").is_file())
+        print("OK chaîne : le téléphone se synchronise avec le serveur PC éteint")
+        pcs.start()
+        wait("serveur -> PC", lambda: (dc / "a.jpg").is_file(), 120)
+        print("OK chaîne : le PC rallumé récupère ce que le serveur stocke (dossier serveur en réception seule)")
+
+        (dc / "a.jpg").unlink()  # le PC « déplace vers l'atelier »
+        pcs.rescan("c-inbox")
+        time.sleep(10)
+        assert not (dc / "a.jpg").exists(), "le fichier déplacé ne doit pas être retéléchargé"
+        assert (ds / "a.jpg").is_file() and (dp / "a.jpg").is_file()
+        print("OK chaîne : fichier déplacé par le PC, non retéléchargé ; serveur et téléphone intacts")
+
+        pcs.stop()
+        pcs.start()
+        time.sleep(10)
+        assert not (dc / "a.jpg").exists(), "après redémarrage du PC, toujours pas retéléchargé"
+        print("OK chaîne : redémarrage du PC sans retéléchargement")
+
+        (ds / "a.jpg").unlink()  # purge de l'arrivée du serveur, une fois l'original archivé
+        srv.rescan("c-inbox")
+        time.sleep(10)
+        assert (dp / "a.jpg").is_file(), "la purge du serveur ne doit pas effacer le téléphone"
+        assert not (ds / "a.jpg").exists(), "le serveur ne doit pas le recevoir de nouveau"
+        print("OK chaîne : purge côté serveur, le téléphone garde sa photo, rien ne revient")
+
+        (dp / "b.jpg").write_bytes(b"b" * 3000)
+        wait("photo suivante", lambda: (dc / "b.jpg").is_file(), 120)
+        print("OK chaîne : les photos suivantes passent toujours jusqu'au PC")
+    finally:
+        for st in (phone, srv, pcs):
+            st.stop()
+
+
 def main() -> int:
     utf8_console()
     if not find_syncthing():
@@ -82,6 +137,7 @@ def main() -> int:
             b.stop()
         assert not a.running and not b.running
         print("OK arrêt propre")
+        chain(tmp)
     print("\nG3 Syncthing : OK")
     return 0
 
