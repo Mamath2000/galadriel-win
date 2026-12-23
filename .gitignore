@@ -17,3 +17,6 @@ build/
 dist/
 tmp/selftest-report.json
 selftest-server.log
+tools/exiftool/
+tools/syncthing/
+selftest-report.json
