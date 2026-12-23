@@ -194,7 +194,7 @@ def test_untouched_phone_jpeg_is_copied_with_its_exif(paths, client, settings, l
     assert len(out) == 2
     f = next(p for p in out.values() if p.name.endswith("001.jpg"))
     after = exif(f, "-Make", "-Model", "-FNumber", "-ISO", "-DateTimeOriginal", "-GPSLatitude", "-GPSLongitude")
-    assert after == {**before, "SourceFile": str(f)}  # EXIF d'origine identique, date et GPS compris
+    assert after == {**before, "SourceFile": f.as_posix()}  # EXIF d'origine identique, date et GPS compris
     assert np.array_equal(np.asarray(Image.open(f)), pixels)  # pixels intacts : pas de ré-encodage
     assert exif(f, "-XMP-iptcCore:Location")["Location"] == "Quiberon"  # ce qu'on saisit s'ajoute
     assert "week-end" in str(exif(f, "-XMP-dc:Subject"))

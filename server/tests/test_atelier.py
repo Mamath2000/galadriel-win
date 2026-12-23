@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 
 import pytest
 from pydantic import ValidationError
@@ -227,7 +228,9 @@ def test_atomic_write_keeps_old_file_on_failure(tmp_path, monkeypatch):
     write_json_atomic(path, {"n": 1})
     os.chmod(path, 0o640)
     write_json_atomic(path, {"n": 2})
-    assert json.loads(path.read_text()) == {"n": 2} and path.stat().st_mode & 0o777 == 0o640
+    assert json.loads(path.read_text()) == {"n": 2}
+    if sys.platform != "win32":  # POSIX permission bits do not exist on Windows
+        assert path.stat().st_mode & 0o777 == 0o640
 
     def boom(*a):
         raise OSError("disque plein")
