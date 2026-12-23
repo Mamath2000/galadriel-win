@@ -7,11 +7,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **GalWin, mode local (client)** : `client/galwin/launcher.py` lance le moteur local et la fenêtre, crée le compte du propriétaire, garde son mot de passe chiffré (DPAPI) et se connecte tout seul, y compris après expiration de la session. Réglages dans `%LOCALAPPDATA%\GalWin\config.json`. (homelab#506)
-- **GalWin, archive sur le serveur (client)** : réglage `archive_mode` de `config.json` (`local` par défaut, `remote`, `both`), avec `remote_url` et `remote_user`. `client/galwin/archive_sync.py` envoie les originaux, RAW et JSON de `archive/` au serveur par l'API, sans jamais écraser ni supprimer côté serveur ; en mode `remote`, le fichier du PC n'est retiré qu'après confirmation du serveur (taille et SHA-256). Le serveur n'a pas encore les routes `POST /api/archive/check` et `PUT /api/archive/files`. Voir [GalWin](docs/galwin.md#archive). (homelab#507)
+- **GalWin, archive sur le serveur (client)** : réglage `archive_mode` de `config.json` (`local` par défaut, `remote`, `both`), avec `remote_url` et `remote_user`. `client/galwin/archive_sync.py` envoie les originaux, RAW et JSON de `archive/` au serveur par l'API, sans jamais écraser ni supprimer côté serveur ; en mode `remote`, le fichier du PC n'est retiré qu'après confirmation du serveur (taille et SHA-256). Voir [GalWin](docs/galwin.md#archive). (homelab#507)
+- **Réception de l'archive (serveur)** : routes `POST /api/archive/check` et `PUT /api/archive/files`, réservées au propriétaire, pour l'archive envoyée par GalWin. Ajout seulement : un fichier présent n'est jamais écrasé ni supprimé, et l'empreinte SHA-256 est vérifiée avant de le garder. (homelab#507)
 - **Bibliothèque redirigeable par instance (serveur)** : `GALADRIEL_LIBRARY_<ID>` remplace `instances/<id>/library` pour cette seule instance (`InstancePaths`). (homelab#506)
 
 ### Modifié
 
+- **Nom de lot portable** : aucun lot ne porte plus de `:`, interdit sous Windows (lots nommés par mois depuis homelab#480) ; les anciens lots `AAAA-MM-JJ HH:MM` restent lus, sans être renommés. (homelab#507)
 - Dépôt unique serveur + client Windows : `backend/` devient `server/`, `galwin/` devient `client/` (homelab#505).
 - Fonctionne sous Windows : verrou de migration portable, `tzdata` installé sur Windows, nouvelle tentative sur les fichiers ouverts (`app/fsutil.py`), fichiers texte en UTF-8, noms de fichiers transmis à exiftool en UTF-8, noms de groupe refusés s'ils sont réservés par Windows ou finissent par un point (homelab#505).
 - **Atelier, Retoucher plus fluide** : plus rien n'est enregistré pendant la retouche d'une photo, seulement en la quittant. (homelab#498)

@@ -264,6 +264,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("PUT", "/api/account/notifications"): {"inbox": False},
         ("PUT", "/api/settings/sync"): {"enabled": True},
         ("POST", "/api/sync/pairing"): {"code": "ABCD"},
+        ("POST", "/api/archive/check"): {"files": [{"path": "lot/a.jpg", "size": 1, "sha256": "0" * 64}]},
     }
 
 
@@ -316,7 +317,13 @@ def test_no_write_reaches_another_instance(twins, ids_of):
     )
     for op in writes:
         method, pattern = op
-        r = b["admin"].request(method, url_of(pattern, target), json=payloads.get(op, {}))
+        url = url_of(pattern, target)
+        if op == ("PUT", "/api/archive/files"):  # corps brut : le fichier lui-même, et son empreinte
+            data = secret(target["name"]).encode()
+            headers = {"X-Sha256": hashlib.sha256(data).hexdigest()}
+            r = b["admin"].put(f"{url}?path=lot/a.txt", content=data, headers=headers)
+        else:
+            r = b["admin"].request(method, url, json=payloads.get(op, {}))
         assert secret(A) not in r.text, op
         if r.status_code < 300:
             done.append(op)

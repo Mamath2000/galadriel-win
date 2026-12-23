@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from .archive import create_router as archive_router
 from .atelier.api import create_router as atelier_router
 from .audit import record
 from .auth.api import CurrentUser, guard
@@ -53,12 +54,12 @@ def create_instance_app(
     @app.middleware("http")
     async def frozen_for_backup(request: Request, call_next):
         """Pendant une sauvegarde (homelab#462, quelques minutes) : la consultation continue, les écritures attendent.
-        Les aperçus (`…/preview`) et la recherche d'un destinataire ne font que lire."""
+        Les aperçus (`…/preview`), la recherche d'un destinataire et la vérification de l'archive ne font que lire."""
         if (
             instance.frozen
             and request.method not in ("GET", "HEAD", "OPTIONS")
             and not request.url.path.endswith("/preview")
-            and request.url.path != "/api/shares/recipient"
+            and request.url.path not in ("/api/shares/recipient", "/api/archive/check")
         ):
             return JSONResponse({"detail": "backup_in_progress"}, status_code=503, headers={"Retry-After": "120"})
         return await call_next(request)
@@ -99,6 +100,9 @@ def create_instance_app(
     app.include_router(
         atelier_router(instance.inbox, instance.previews, paths.library, runner, instance.recent_places, geonames=geo)
     )
+
+    # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
+    app.include_router(archive_router(paths.archive))
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
     app.include_router(sync_router(SyncSettings(auth.db, instance.id)))

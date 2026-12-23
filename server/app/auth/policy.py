@@ -98,6 +98,10 @@ _add("owner", "GET,POST", "/api/users")
 _add("owner", "POST", "/api/users/{user_id}/send-link")
 _add("owner", "PATCH,DELETE", "/api/users/{user_id}")
 
+# Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire.
+_add("owner", "POST", "/api/archive/check")
+_add("owner", "PUT", "/api/archive/files")
+
 # Consultation : lecture seule, ouverte à tous les rôles.
 _add(
     "reader",

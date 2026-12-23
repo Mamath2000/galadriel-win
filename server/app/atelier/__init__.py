@@ -6,7 +6,7 @@ photos sont dans `plan.json` à la racine de l'atelier.
 ```
 GALADRIEL_ATELIER/
   plan.json                 # groupes et leurs options, photos dans l'ordre (`<lot>/<nom de base>`)
-  2026-11-28 14:05/         # un lot (sous-dossier venu de la boîte d'arrivée)
+  2026-11 - Vacances/       # un lot : mois de prise de vue et dossier de la boîte d'arrivée
     20261128_140512.jpg
     20261128_140512.dng     # RAW de même nom de base : même photo
     20261128_140512.json    # JSON de la photo

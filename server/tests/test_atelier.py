@@ -331,3 +331,29 @@ def test_plan_cache(atelier):
     updated = atelier.update_plan(lambda pl: pl.groups[0].photos.clear())
     assert atelier.read_plan() is updated and updated.group_of(f"{LOT}/20261128_140512") is None
     assert first.group_of(f"{LOT}/20261128_140512") is not None  # le plan rendu avant n'a pas bougé
+
+
+# --- noms de lot (homelab#507) ---
+
+
+@pytest.mark.parametrize(
+    "lot",
+    [
+        "2026-11-28 14h05",
+        pytest.param("2026-11-28 14:05", marks=pytest.mark.skipif(sys.platform == "win32", reason="`:` interdit")),
+    ],
+)
+def test_lots_of_both_name_formats_are_read(tmp_path, lot):
+    """Les lots d'avant homelab#480 portaient un `:` : leurs photos, leurs JSON et `plan.json` restent lus."""
+    d = tmp_path / lot
+    d.mkdir()
+    (d / "a.jpg").write_bytes(b"x")
+    atelier = Atelier(tmp_path)
+    atelier.write_plan(Plan(groups=[group(photos=[f"{lot}/a"])]))
+    write_json_atomic(d / "a.json", PhotoFile(description="Plage").model_dump(mode="json"))
+
+    fresh = Atelier(tmp_path)
+    assert fresh.lots() == [lot]
+    [photo] = fresh.photos(lot)
+    assert photo.lot == lot and photo.data.description == "Plage" and photo.error is None
+    assert fresh.read_plan().groups[0].photos == [f"{lot}/a"]
