@@ -98,6 +98,7 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   serveur (moins de 30 s compris), reçus et en attente du délai avec l'heure prévue du transfert, en cours d'envoi vers
   ce PC, ou illisibles et restés sur le serveur. « Traiter maintenant » est dans ce message, qui se met à jour seul et
   disparaît quand il n'y a plus rien ; rien ne s'affiche si le PC n'est pas relié ou si le serveur est injoignable.
+  Lancer GalWin ne déclenche pas le transfert.
 - **Dossier atelier** : un par instance, `galadriel.<id>.atelier`, « Galadriel · atelier » sur le PC, partagé avec ce
   seul appareil, avec un **versionnage « corbeille » de 30 jours** côté serveur : l'export du PC déplace les originaux
   vers son archive, la suppression se propage et le serveur en garde la copie 30 jours dans `.atelier/.stversions/`.

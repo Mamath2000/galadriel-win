@@ -94,8 +94,11 @@ Ensuite elle :
 2. construit l'image **amd64 + arm64**, avec SBOM et provenance, et la pousse sous `dev`, `X.Y.Z-dev` et le hash du commit ;
 3. crée le tag git `vX.Y.Z` puis pousse le commit et le tag.
 
+Le tag déclenche le workflow `galwin.yml`, qui construit l'[installeur de GalWin](galwin.md#paquet-windows) et le joint à
+une **préversion** GitHub `vX.Y.Z` (une dizaine de minutes).
+
 `make docker-promote` (après confirmation, `YES=1` pour s'en passer) republie l'image `X.Y.Z-dev` **telle quelle, sans
-rebuild**, sous `X.Y.Z` et `latest`, puis crée la release GitHub `vX.Y.Z` : les notes sont la section « Non publié » du
+rebuild**, sous `X.Y.Z` et `latest`, puis fait de la préversion la release GitHub `vX.Y.Z`, que GalWin propose alors comme mise à jour : les notes sont la section « Non publié » du
 `CHANGELOG.md`, renommée en version et commitée. Une version déjà en prod est refusée.
 
 ### Mettre à jour un serveur

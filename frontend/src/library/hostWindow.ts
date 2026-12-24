@@ -16,6 +16,18 @@ interface HostApi {
   setup_pick?: (current: string) => Promise<string>;
   setup_save?: (values: SetupValues) => Promise<SetupAnswer>;
   setup_finish?: () => Promise<HostAnswer>;
+  update_status?: () => Promise<UpdateStatus>;
+  update_install?: () => Promise<UpdateStatus>;
+}
+
+/** Version de GalWin, et mise à jour proposée (homelab#511). */
+export interface UpdateStatus {
+  current: string;
+  latest: string | null; // plus récente et publiée ; null : à jour, ou pas encore vérifié
+  page: string | null; // ses nouveautés, sur GitHub
+  running: boolean; // téléchargement en cours ; GalWin se ferme ensuite tout seul
+  progress: number | null; // pourcentage
+  message: string; // pourquoi l'installation n'a pas eu lieu
 }
 
 /** Les dossiers choisis à l'installation de GalWin, et où vit l'archive. */
@@ -210,6 +222,27 @@ export function hostFullscreen(on: boolean): boolean {
   if (!api || typeof api.set_fullscreen !== "function") return false;
   void api.set_fullscreen(on).catch(() => {});
   return true;
+}
+
+/** Mise à jour de GalWin : son état, et le bouton qui l'installe. Null hors de GalWin. */
+export function useHostUpdate(): { state: UpdateStatus; install: () => void } | null {
+  useHostReady();
+  const on = typeof hostApi()?.update_status === "function";
+  const [state, setState] = useState<UpdateStatus | null>(null);
+  const running = state?.running ?? false;
+  useEffect(() => {
+    if (!on) return;
+    let stop = false;
+    const read = () => hostApi()!.update_status!().then((s) => !stop && setState(s)).catch(() => {});
+    void read();
+    const t = window.setInterval(read, running ? 500 : 30_000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [on, running]);
+  if (!state) return null;
+  return { state, install: () => void hostApi()?.update_install?.().then(setState).catch(() => {}) };
 }
 
 /** GalWin : ce PC est-il relié au serveur ? null tant que la réponse n'est pas venue (ou hors de GalWin). */

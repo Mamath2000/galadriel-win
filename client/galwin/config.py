@@ -2,7 +2,7 @@
 
     {"library": "W:\\\\Nos Photos", "owner": "proprietaire", "port": 0,
      "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire",
-     "atelier": null, "station_name": null, "server_addresses": null, "process_on_start": true}
+     "atelier": null, "station_name": null, "server_addresses": null}
 
 `library`, `inbox`, `atelier` et `archive` sont choisis à l'installation, dans la fenêtre (`firstrun.py`) ; `setup_done`
 passe à vrai une fois l'étape du serveur faite ou remise à plus tard. Absents (ancienne config) :
@@ -10,8 +10,7 @@ passe à vrai une fois l'étape du serveur faite ou remise à plus tard. Absents
 `<home>/data/inbox/galwin/.atelier` (le dossier que Syncthing partage avec le serveur, homelab#507) et
 `<home>/data/instances/galwin/archive`. `port` 0 : un port libre.
 `remote_user` ne sert qu'à l'appairage (`station.py pair`) : aucun mot de passe n'est gardé, juste un jeton de poste.
-`server_addresses` : adresses Syncthing du serveur (ex. `["tcp://serveur:22000"]`), sinon la découverte de Syncthing.
-`process_on_start` : au lancement, demande au serveur de transférer tout de suite la boîte d'arrivée vers l'atelier."""
+`server_addresses` : adresses Syncthing du serveur (ex. `["tcp://serveur:22000"]`), sinon la découverte de Syncthing."""
 
 from __future__ import annotations
 
@@ -48,7 +47,6 @@ class Config:
     atelier: str | None = None  # dossier atelier partagé avec le serveur (homelab#507)
     station_name: str | None = None  # nom du PC vu du serveur ; défaut : nom de l'hôte
     server_addresses: list[str] | None = None  # adresses Syncthing du serveur ; défaut : découverte
-    process_on_start: bool = True  # « traiter maintenant » au lancement
     inbox: str | None = None  # boîte d'arrivée locale : on y dépose des photos à trier
     archive: str | None = None  # dossier des originaux, RAW et JSON après export
     setup_done: bool = False  # installation terminée (dossiers choisis, serveur relié ou remis à plus tard)

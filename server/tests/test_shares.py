@@ -481,7 +481,11 @@ def named(env):
         "-RegionInfoMP={Regions=[{PersonDisplayName=Paul,Rectangle=0.1|,0.1|,0.2|,0.2}]}",
         "-XMP-dc:Description=Au bord de la mer",
     ]
-    done = subprocess.run(["exiftool", "-overwrite_original", *fields, str(src)], capture_output=True, text=True)
+    # Par l'entrée standard, en UTF-8 : sous Windows, la ligne de commande est lue dans la page de codes ANSI (« Zoé »).
+    args = "\n".join(["-overwrite_original", *fields, str(src)])
+    done = subprocess.run(
+        ["exiftool", "-charset", "filename=utf8", "-@", "-"], input=args, capture_output=True, encoding="utf-8"
+    )
     assert done.returncode == 0 and "Warning" not in done.stderr, done.stderr
     with inst(env["app"]).db.session() as s:
         tags = {
