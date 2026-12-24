@@ -98,8 +98,11 @@ def create_router(
     @router.get("/api/sync/station")
     def station():
         """Le PC GalWin de l'instance : connexion, ID du serveur, dossiers atelier et bibliothèque, dernier transfert,
-        sauvegarde en cours."""
-        return station_view()
+        ce qui attend dans la boîte d'arrivée (`inbox`, des nombres seulement), sauvegarde en cours."""
+        out = station_view()
+        pc = out["station"]
+        out["inbox"] = transfer.waiting(pc["transfer_delay"]) if transfer is not None and pc is not None else None
+        return out
 
     @router.post("/api/sync/station/pair")
     def pair(body: Pair, request: Request, user: CurrentUser):

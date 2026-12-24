@@ -38,6 +38,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 from collections.abc import Callable
@@ -160,6 +161,17 @@ class InboxLot:
 
 
 @dataclass
+class Waiting:
+    """Ce qui attend dans la boîte d'arrivée, en nombres (homelab#514). `last_at` : arrivée du plus récent fichier de
+    `waiting`, en secondes ; None s'il n'y en a pas."""
+
+    receiving: int = 0  # en cours de réception, ou arrivés depuis moins que le délai de stabilité
+    waiting: int = 0
+    unreadable: int = 0  # images illisibles ou incomplètes à la dernière analyse : elles ne partiront pas en l'état
+    last_at: float | None = None
+
+
+@dataclass
 class Hint:
     """Groupe proposé pour un nouveau lot venu d'un chemin daté (`2019/Noël/`, `2019/2019-12-25 - Noël/`) : date
     (celle d'un dossier nommé comme un groupe, ou l'année si aucune photo n'a d'EXIF de date) et nom."""
@@ -249,6 +261,7 @@ class Inbox:
         self.clock = clock
         self.shots = shots or Shots()
         self._lock = threading.Lock()
+        self._unreadable: dict[Path, tuple[int, int]] = {}  # images refusées par `_check` : taille et date d'alors
 
     @property
     def lock(self) -> threading.Lock:
@@ -266,6 +279,26 @@ class Inbox:
         if root.ready or root.pending or root.unsupported:
             out.append(root)
         out += self._lots_below(self.root, (), check, min_age)
+        return out
+
+    def waiting(self) -> Waiting:
+        """Nombre de fichiers en réception, en attente et illisibles. Lecture rapide, sans ouvrir les images ni prendre
+        le verrou : un fichier déplacé pendant la lecture n'est pas compté."""
+        out = Waiting()
+        for lot in self.lots():
+            if lot.error:  # jamais transféré
+                continue
+            out.receiving += sum(not p.name.lower().endswith(".json") for p in lot.pending)  # un JSON ne part jamais
+            for p in lot.ready:
+                try:
+                    st = p.stat()
+                except FileNotFoundError:
+                    continue
+                if self._unreadable.get(p) == (st.st_size, st.st_mtime_ns):
+                    out.unreadable += 1
+                    continue
+                out.waiting += 1
+                out.last_at = max(out.last_at or 0, st.st_mtime, st.st_ctime)
         return out
 
     def _lots_below(self, folder: Path, parents: tuple[str, ...], check: bool, min_age: float) -> list[InboxLot]:
@@ -316,9 +349,12 @@ class Inbox:
                 if not top:
                     lot.subfolders.append(p.name)  # retiré par `_lots_below` s'il forme lui-même un lot
                 continue
-            if not p.is_file():
+            try:
+                st = p.stat()
+            except FileNotFoundError:  # déplacé entre-temps par un transfert
                 continue
-            st = p.stat()
+            if not stat.S_ISREG(st.st_mode):
+                continue
             age = now - max(st.st_mtime, st.st_ctime)
             if age < self.stable_seconds:
                 lot.pending.append(Pending(p.name, "en cours d'écriture"))
@@ -421,18 +457,24 @@ class Inbox:
     ) -> None:
         """Ne laisse dans `ready` que les images lisibles ; les autres passent en attente."""
         total, done = sum(len(lot.ready) for lot in lots), 0
+        refused = {p: seen_as for p, seen_as in self._unreadable.items() if p.exists()}
         for lot in lots:
             files, lot.ready = lot.ready, []
             unsupported = set(lot.unsupported)
             for p in files:
                 if p.name in unsupported or readable(p):
+                    refused.pop(p, None)
                     lot.ready.append(p)
                     if seen and p.name not in unsupported:
                         seen(p)
                 else:
+                    if p.exists():
+                        st = p.stat()
+                        refused[p] = (st.st_size, st.st_mtime_ns)
                     lot.pending.append(Pending(p.name, "image illisible ou incomplète"))
                 done += 1
                 progress(done, total)
+        self._unreadable = refused
 
     def _place(
         self, lots: list[InboxLot], progress: Callable[[int, int], None]

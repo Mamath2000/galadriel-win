@@ -94,6 +94,10 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   compte réunis), sous un nom que Windows accepte. Le serveur n'y crée que des fichiers nouveaux ; il n'écrit ni
   `plan.json` ni JSON de photo, que seul le PC écrit. « Traiter maintenant » (GalWin) le fait tout de suite ; les 30 s
   de stabilité restent.
+- **Photos en attente** (homelab#514) : l'étape Lots de GalWin dit où en sont les fichiers : en cours de réception sur le
+  serveur (moins de 30 s compris), reçus et en attente du délai avec l'heure prévue du transfert, en cours d'envoi vers
+  ce PC, ou illisibles et restés sur le serveur. « Traiter maintenant » est dans ce message, qui se met à jour seul et
+  disparaît quand il n'y a plus rien ; rien ne s'affiche si le PC n'est pas relié ou si le serveur est injoignable.
 - **Dossier atelier** : un par instance, `galadriel.<id>.atelier`, « Galadriel · atelier » sur le PC, partagé avec ce
   seul appareil, avec un **versionnage « corbeille » de 30 jours** côté serveur : l'export du PC déplace les originaux
   vers son archive, la suppression se propage et le serveur en garde la copie 30 jours dans `.atelier/.stversions/`.
@@ -118,7 +122,7 @@ est signalé par e-mail à tous les propriétaires.
 
 | Route | Niveau | Effet |
 |---|---|---|
-| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress` |
+| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress`, et `inbox` : ce qui attend dans la boîte d'arrivée, en nombres seulement (`receiving`, `waiting`, `unreadable`, `transfer_at` ; `null` sans poste) |
 | `POST /api/sync/station/pair` | poste | `{"device_id", "name", "replace", "password"}` : appairage ; rend aussi `token` (nouveau jeton, une fois) |
 | `POST /api/sync/station/process` | poste | « traiter maintenant » : `202`, suivi dans `transfer` de `GET` |
 | `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |

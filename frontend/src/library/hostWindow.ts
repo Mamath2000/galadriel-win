@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 interface HostApi {
   set_fullscreen?: (on: boolean) => Promise<boolean>;
   process_inbox?: () => Promise<HostAnswer>;
+  server_inbox?: () => Promise<ServerInbox | null>;
   publish?: () => Promise<PublishStatus>;
   publish_status?: () => Promise<PublishStatus>;
   server_status?: () => Promise<ServerLink>;
@@ -45,6 +46,17 @@ export interface ServerLink {
   remote_user: string;
   station_name: string;
   connected: boolean | null; // Syncthing voit le serveur ; null : inconnu
+}
+
+/** Où en sont les photos des téléphones (homelab#514), en nombres de fichiers. */
+export interface ServerInbox {
+  receiving: number; // en cours de réception sur le serveur
+  waiting: number; // reçus, en attente du délai de transfert
+  unreadable: number; // illisibles ou incomplets : restent sur le serveur
+  transfer_at: string | null; // heure prévue du transfert de ceux en attente
+  transferring: boolean; // « Traiter maintenant » en cours
+  backup: boolean; // sauvegarde du serveur en cours : les transferts attendent
+  sending: number; // en route vers ce PC
 }
 
 /** Réponse à un appairage ; `code` = `station_exists` : un autre PC est relié, on peut le remplacer. */
@@ -141,6 +153,32 @@ export function hostProcessInbox(): (() => Promise<HostAnswer>) | null {
   const api = hostApi();
   if (!api || typeof api.process_inbox !== "function") return null;
   return () => api.process_inbox!().catch((e: unknown) => ({ ok: false, message: String(e) }));
+}
+
+/** Photos en attente sur le serveur, relues toutes seules (plus souvent quand il y en a) et à chaque changement de
+ * `kick`. Null hors de GalWin, si ce PC n'est pas relié, ou tant que la réponse n'est pas venue. */
+export function useServerInbox(kick: number): ServerInbox | null {
+  useHostReady();
+  const on = typeof hostApi()?.server_inbox === "function";
+  const [state, setState] = useState<ServerInbox | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let stop = false;
+    let t = 0;
+    const read = async () => {
+      const next = await hostApi()!.server_inbox!().catch(() => null);
+      if (stop) return;
+      setState(next);
+      const busy = next !== null && next.receiving + next.waiting + next.sending > 0;
+      t = window.setTimeout(() => void read(), busy ? 5000 : 15_000); // après la réponse : jamais deux à la fois
+    };
+    void read();
+    return () => {
+      stop = true;
+      window.clearTimeout(t);
+    };
+  }, [on, kick]);
+  return state;
 }
 
 /** « Publier » (homelab#508) : GalWin envoie la bibliothèque au serveur par Syncthing, puis le serveur la range.
