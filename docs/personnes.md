@@ -23,7 +23,8 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
    sélectionnées. Jamais lancé tout seul. Une photo déjà analysée ne l'est pas une seconde fois.
 2. L'écran **Personnes** (`#/personnes`) montre l'avancement, puis :
    - **À rattacher** : les groupes sans nom ;
-   - **Visages sans nom** : les visages isolés, à nommer ou à exclure par lot ;
+   - **Visages sans nom** : les visages isolés, à nommer ou à exclure par lot ; le nom d'une personne ressemblante est
+     proposé sous le visage, à confirmer d'un clic, et « Voir la photo » l'ouvre en entier avec ses informations ;
    - une page **par personne**, avec ses groupes ; ceux que GalWin lui a rattachés attendent une confirmation ;
    - **Visages exclus** : plus jamais proposés, récupérables.
 3. Sur un groupe : confirmer, rattacher à une autre personne (ou le glisser sur elle), retirer, séparer. « Séparer… »

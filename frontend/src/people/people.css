@@ -39,6 +39,9 @@
 .ppl-face img { display: block; width: 84px; height: 84px; border-radius: 8px; object-fit: cover; background: var(--field); }
 .ppl-faces.big { align-items: flex-start; }
 .ppl-faces.big img { width: 104px; height: 104px; }
+.ppl-cell { width: 126px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-bottom: 10px; }
+.ppl-cell .btn.small { padding: 0 6px; font-size: 12.5px; justify-content: center; min-width: 0; }
+.ppl-cell .btn.small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ppl-face:hover img { filter: brightness(1.12); }
 .ppl-face[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 

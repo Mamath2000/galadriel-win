@@ -187,8 +187,8 @@ function Cut(p: { group: Group; person?: Person; side: Set<number>; busy: boolea
   );
 }
 
-/** Grille de visages, à choisir d'un clic. `notes` : mention sous un visage. */
-export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<number>) => void; notes?: Record<number, string>; big?: boolean }) {
+/** Grille de visages, à choisir d'un clic. `actions` : boutons sous chaque visage. */
+export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<number>) => void; actions?: (f: Face) => React.ReactNode; big?: boolean }) {
   const [all, setAll] = useState(false);
   const limit = p.big ? FIRST * 5 : FIRST;
   const shown = all ? p.faces : p.faces.slice(0, limit);
@@ -196,7 +196,7 @@ export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<n
     <div className={`ppl-faces ${p.big ? "big" : ""}`}>
       {shown.map((f, i) => {
         const on = p.picked.has(f.id);
-        return (
+        const face = (
           <button
             key={f.id}
             className="ppl-face"
@@ -210,8 +210,14 @@ export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<n
             }}
           >
             <img src={people.image(f.id)} alt="" loading="lazy" draggable={false} />
-            {p.notes?.[f.id] && <span>{p.notes[f.id]}</span>}
           </button>
+        );
+        if (!p.actions) return face;
+        return (
+          <div key={f.id} className="ppl-cell">
+            {face}
+            {p.actions(f)}
+          </div>
         );
       })}
       {p.faces.length > shown.length && (

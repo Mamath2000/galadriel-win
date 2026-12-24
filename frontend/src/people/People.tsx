@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmt, photos } from "../library/api";
+import { useViewer } from "../library/viewer";
 import { href, type PeopleView } from "../router";
 import { DRAG, people, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
 import { Faces, GroupCard, nFaces, plural } from "./GroupCard";
@@ -298,9 +299,10 @@ function Name({ person, busy, act }: { person: Person; busy: boolean; act: Act }
 function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Overview; busy: boolean; act: Act }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [naming, setNaming] = useState(false);
+  const viewer = useViewer();
   const chosen = p.faces.filter((f) => picked.has(f.id)).map((f) => f.id);
   const all = chosen.length > 0 && chosen.length === p.faces.length;
-  const notes = Object.fromEntries(p.groups.filter((g) => g.guess).map((g) => [g.faces[0].id, `${g.guess!.name} ?`]));
+  const guesses = new Map(p.groups.map((g) => [g.faces[0].id, g.guess]));
   const done = async (a: Action) => {
     if (await p.act(a)) {
       setPicked(new Set());
@@ -315,7 +317,7 @@ function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Ove
           <div className="sub">
             {p.excluded
               ? "Ces visages ne sont plus proposés. Vous pouvez en reprendre un si besoin."
-              : "Des visages isolés, qui ne ressemblent à aucun groupe."}
+              : "Des visages isolés. Si l'un ressemble à quelqu'un, son nom est proposé sous le visage : un clic le confirme."}
           </div>
         </div>
       </div>
@@ -353,7 +355,29 @@ function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Ove
               onPick={(who) => done({ kind: "attach", faces: chosen, ...who })}
             />
           )}
-          <Faces faces={p.faces} picked={picked} onPick={setPicked} notes={notes} big />
+          <Faces
+            faces={p.faces}
+            picked={picked}
+            onPick={setPicked}
+            big
+            actions={(f) => {
+              const guess = guesses.get(f.id);
+              return (
+                <>
+                  {guess && (
+                    <button className="btn small primary" disabled={p.busy} title={`C'est ${guess.name}`} onClick={() => p.act({ kind: "attach", faces: [f.id], person: guess.id })}>
+                      <span>C'est {guess.name}</span>
+                    </button>
+                  )}
+                  {f.uid && (
+                    <button className="btn small" onClick={() => viewer.open(f.uid!, { items: [] })}>
+                      Voir la photo
+                    </button>
+                  )}
+                </>
+              );
+            }}
+          />
         </section>
       )}
     </>
