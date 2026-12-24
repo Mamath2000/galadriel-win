@@ -1,5 +1,5 @@
 # Makefile pour Galadriel — `make` ou `make help` liste les commandes
-.PHONY: help install dev dev-syncthing start stop logs demo lint fmt test build check audit clean version \
+.PHONY: help install dev dev-syncthing dev-syncthing-stop start stop logs demo lint fmt test build check audit clean version \
         docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish geonames-import-remote \
         db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench geonames-import \
         account-reset manager-reset
@@ -80,6 +80,11 @@ dev-syncthing: ## Lance un Syncthing d'essai sur les données de dev, à côté 
 		-v "$(DATA)/inbox:/var/syncthing/inbox" \
 		-v "$(DATA)/instances:/var/syncthing/instances" \
 		syncthing/syncthing:2
+
+dev-syncthing-stop: ## Arrête le Syncthing d'essai (make dev-syncthing) ; sa configuration et sa clé sont gardées
+	@id=$$(docker ps -q --filter 'name=^/?galadriel-dev-syncthing$$') || exit 1; \
+	if [ -z "$$id" ]; then echo "Rien à arrêter"; exit 0; fi; \
+	docker stop "$$id" >/dev/null && echo "Arrêté : galadriel-dev-syncthing"
 
 start: build ## Build du front puis API seule comme en production (interface servie sur le port de l'API)
 	@$(RUN_ENV) export GALADRIEL_STATIC=$(CURDIR)/frontend/dist; \
