@@ -1,4 +1,4 @@
-"""Application web de la console : `uvicorn app.console.app:create_app --factory --port 8010`.
+"""Application web de la console : `python -m app.console serve`, en HTTPS (`tls.py`).
 
 Même image que Galadriel, autre processus, autre port, jamais publié derrière le proxy (docs/architecture.md). Elle
 démarre sans aucune instance : c'est elle qui crée la première. Elle seule envoie les e-mails de la file (`app/mail/`).

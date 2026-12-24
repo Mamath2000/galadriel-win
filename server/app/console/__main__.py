@@ -1,5 +1,6 @@
 """Console en ligne de commande : `python -m app.console <commande>` (dans le conteneur : `docker compose exec …`).
 
+- `serve` : la console web, en HTTPS sur le port 8010 (certificat créé au besoin, `tls.py`) ;
 - `create-manager <identifiant>` : un gestionnaire, qui se connecte à la console web ;
 - `reset-manager <identifiant>` : nouveau mot de passe temporaire d'un gestionnaire, sessions fermées ;
 - `create-instance <id> --owner <compte>` : inscrit l'instance, crée son arborescence, sa base et son propriétaire ;
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -33,6 +35,8 @@ from ..config import Settings
 from ..db.core import User
 from ..instance import InstancePaths
 from ..registry import RegistryError, open_core
+from . import tls
+from .health import PORT
 from .hosting import Hosting
 from .managers import ManagerAuth
 
@@ -42,9 +46,31 @@ def _banner(title: str, lines: list[str]) -> None:
     print("\n".join(["", bar, f"  Galadriel : {title}", *(f"  {x}" for x in lines), bar, ""]))
 
 
+def serve(settings: Settings) -> int:
+    import uvicorn
+
+    from .app import create_app
+
+    settings.check_writable(console=True)
+    try:
+        cert, key = tls.ensure(settings.console_secrets)
+    except (tls.TlsError, OSError) as e:
+        print(f"HTTPS de la console : {e}", file=sys.stderr)
+        return 1
+    config = uvicorn.Config(create_app(settings), host="0.0.0.0", port=PORT, ssl_certfile=cert, ssl_keyfile=key)
+    config.load()
+    stop = threading.Event()
+    threading.Thread(target=tls.watch, args=(config.ssl, settings.console_secrets, stop), daemon=True).start()
+    server = uvicorn.Server(config)
+    server.run()
+    stop.set()
+    return 0 if server.started else 3
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m app.console")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("serve", help="lance la console web, en HTTPS")
     c = sub.add_parser("create-instance", help="crée une instance et son propriétaire")
     c.add_argument("id", help="identifiant figé : minuscules, chiffres, tirets (nom du dossier)")
     c.add_argument("--name", help="nom affiché (défaut : l'identifiant)")
@@ -79,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report["ok"] else 1
 
     settings = Settings.from_env()
+    if args.cmd == "serve":
+        return serve(settings)
     core = open_core(settings)
     hosting, managers = Hosting(core, settings), ManagerAuth(core)
     registry = hosting.registry

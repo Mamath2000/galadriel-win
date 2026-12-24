@@ -3,7 +3,7 @@
 #
 #   mkdir -p data instances inbox archives secrets syncthing     (avant le premier démarrage, pour PUID:PGID : sinon Docker les crée pour root)
 #   docker compose up -d
-#   http://<serveur>:8010                      créer le gestionnaire, puis la première instance et son propriétaire
+#   https://<serveur>:8010                     créer le gestionnaire, puis la première instance et son propriétaire
 #
 # Tout ce qui dépend du serveur est dans .env. Le compte qui envoie les e-mails et la connexion à Syncthing se saisissent
 # ensuite dans la console.
@@ -36,7 +36,7 @@ services:
   console:
     <<: *galadriel
     container_name: galadriel-console
-    command: ["uvicorn", "app.console.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8010"]
+    command: ["python", "-m", "app.console", "serve"]   # HTTPS, certificat créé au premier démarrage
     ports:
       - "${GALADRIEL_CONSOLE_PORT:-8010}:8010"
     environment:
@@ -48,10 +48,10 @@ services:
       - ${GALADRIEL_INSTANCES:-./instances}:/instances
       - ${GALADRIEL_INBOX:-./inbox}:/inbox
       - ${GALADRIEL_ARCHIVES:-./archives}:/archives
-      # mot de passe SMTP et clé de Syncthing : ne JAMAIS monter ce dossier dans galadriel, exposé sur Internet
+      # mot de passe SMTP, clé de Syncthing, certificat HTTPS : ne JAMAIS monter ce dossier dans galadriel, exposé sur Internet
       - ${GALADRIEL_CONSOLE_SECRETS:-./secrets}:/secrets
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/api/health', timeout=4)"]
+      test: ["CMD", "python", "-m", "app.console.health"]
 
   # Reçoit les scans des téléphones et la bibliothèque publiée par GalWin.
   # La console le pilote par son API. Interface d'administration : réseau local ou VPN seulement, y mettre un mot de

@@ -21,7 +21,7 @@ Le dépôt fournit `compose.sample.yml`, qui utilise l'image publiée sur Docker
    | `GALADRIEL_INSTANCES` | `./instances` | `<id>/library/` : bibliothèque ; `<id>/state/` : base de l'instance, miniatures (~4 Go pour 48 000 photos), aperçus |
    | `GALADRIEL_INBOX` | `./inbox` | `<id>/` : scans reçus ; `<id>/.atelier/` : [atelier](atelier.md) |
    | `GALADRIEL_ARCHIVES` | `./archives` | `<id>/` : originaux, RAW et JSON après export ; peut être sur un autre disque |
-   | `GALADRIEL_CONSOLE_SECRETS` | `./secrets` | Mot de passe SMTP et clé de Syncthing saisis dans la console ; monté dans son seul service, jamais dans `galadriel` |
+   | `GALADRIEL_CONSOLE_SECRETS` | `./secrets` | Mot de passe SMTP et clé de Syncthing saisis dans la console, et son certificat HTTPS ; monté dans son seul service, jamais dans `galadriel` |
 
 3. Créer ces dossiers **avant le premier démarrage**, avec l'utilisateur choisi, sinon Docker les crée pour `root` et
    Galadriel ne peut pas y écrire (il s'arrête alors en nommant la variable en cause, `docker compose logs console`) :
@@ -33,7 +33,8 @@ Le dépôt fournit `compose.sample.yml`, qui utilise l'image publiée sur Docker
    ```
 4. Démarrer : `docker compose up -d`. Trois services : Galadriel (port 8000), sa [console](comptes.md#console)
    (port 8010) et [Syncthing](syncthing.md) (port 8384).
-5. Ouvrir `http://<serveur>:8010` : créer le gestionnaire, puis la première instance et son propriétaire. Son mot de passe
+5. Ouvrir `https://<serveur>:8010` et accepter le certificat, créé tout seul au premier démarrage (voir
+   [HTTPS de la console](configuration.md#https-de-la-console)) : créer le gestionnaire, puis la première instance et son propriétaire. Son mot de passe
    temporaire n'est affiché qu'une fois.
 6. Le propriétaire se connecte sur `http://<serveur>:8000`.
 

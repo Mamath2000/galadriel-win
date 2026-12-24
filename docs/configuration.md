@@ -54,6 +54,21 @@ en compte sans redémarrage. Ils sont gardés dans `console.json` (mode 600), da
   Syncthing oblige à ressaisir le secret, pour qu'il ne parte jamais ailleurs que là où il a été donné.
 - Fichier illisible : la console refuse de démarrer en le nommant. L'effacer revient à tout ressaisir.
 
+## HTTPS de la console
+
+La console ne répond qu'en HTTPS (port 8010) : mots de passe et clés y sont saisis. Il n'y a rien à préparer :
+
+- **Au premier démarrage**, elle crée un certificat auto-signé, `console.crt` et `console.key` (mode 600), dans
+  `GALADRIEL_CONSOLE_SECRETS`. Le navigateur avertit : l'accepter une fois. Son empreinte SHA-256 est dans les journaux
+  (`docker compose logs console`), pour la comparer.
+- **Renouvellement** : contrôlé au démarrage puis chaque jour ; à moins de 60 jours de la fin (825 jours), le certificat est
+  refait et servi sans redémarrage. Le navigateur demande alors de l'accepter de nouveau.
+- **Un autre certificat** : le mettre à la place des deux fichiers, sous les mêmes noms. Il n'est jamais remplacé, et une
+  nouvelle version est prise en compte dans la journée. Inutilisable, il arrête le démarrage avec un message qui nomme le
+  fichier ; effacer les deux fichiers revient au certificat automatique.
+
+En développement (`make dev`), la console reste en HTTP.
+
 ## E-mails
 
 La **console** seule envoie les e-mails ([Architecture](architecture.md#e-mails)). S'il manque un réglage, rien n'est envoyé et
@@ -102,6 +117,7 @@ GALADRIEL_ARCHIVES/<id>/
   <lot>/<exécution>/           originaux, RAW et JSON des photos exportées ou écartées, jamais modifiés
 GALADRIEL_CONSOLE_SECRETS/     lu par la console seulement
   console.json                 compte SMTP et connexion à Syncthing
+  console.crt, console.key     certificat HTTPS de la console
 ```
 
 Une instance supprimée dans la console est mise de côté dans `.deleted/<id>-<date>/` des dossiers d'instances, d'arrivée et
@@ -120,7 +136,7 @@ Les trois bases sont en SQLite, voir [Base de données](base-de-donnees.md).
 | Port | Service |
 |---|---|
 | 8000 | API et interface (production : l'interface est servie par l'API) |
-| 8010 | Console de gestion des instances : réseau local seulement, jamais derrière le proxy |
+| 8010 | Console de gestion des instances, en [HTTPS](#https-de-la-console) : réseau local seulement, jamais derrière le proxy |
 | 5173 | Interface Vite en développement (`make dev`) |
 | 5174 | Interface Vite de la console en développement (`make dev`) |
 | 8384 | Administration de Syncthing |

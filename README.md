@@ -45,7 +45,7 @@ Dans un dossier du serveur, avec `compose.sample.yml` et `.env.example` du dép�
 cp compose.sample.yml docker-compose.yml
 cp .env.example .env                       # PUID / PGID et emplacements
 mkdir -p data instances inbox archives secrets syncthing  # avant le premier démarrage, sinon Docker les crée pour root
-docker compose up -d                       # http://<serveur>:8010 (réseau local seulement) : gestionnaire puis instance
+docker compose up -d                       # https://<serveur>:8010 (réseau local seulement) : gestionnaire puis instance
 ```
 
 Détails : [Installation](docs/installation.md).
