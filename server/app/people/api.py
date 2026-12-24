@@ -26,11 +26,14 @@ class Target(BaseModel):
 
 class Action(BaseModel):
     """`attach` : ces groupes ou visages sont cette personne (`person`, ou `name`) ; `detach` : ces groupes ne sont pas
-    leur personne ; `split` : ces visages sortent de leur groupe ; `exclude` / `restore` ; `rename` une personne."""
+    leur personne ; `split` : ces visages sortent de leur groupe ; `exclude` / `restore` ; `rename` une personne.
+    Depuis Retoucher : `name`, comme `attach`, pour un visage nommé sur sa photo ; `confirm` : noms proposés acceptés
+    tels qu'affichés (`pairs` : visage, personne)."""
 
-    kind: Literal["attach", "detach", "split", "exclude", "restore", "rename"]
+    kind: Literal["attach", "detach", "split", "exclude", "restore", "rename", "name", "confirm"]
     groups: list[int] = Field(default=[], max_length=MAX)
     faces: list[int] = Field(default=[], max_length=MAX)
+    pairs: list[tuple[int, int]] = Field(default=[], max_length=1000)
     person: int | None = None
     name: str | None = Field(default=None, max_length=300)
 
@@ -56,6 +59,28 @@ def create_router(people: People, db: Database) -> APIRouter:
     def overview():
         """Personnes, comptes de ce qui attend un nom, analyse et écriture des noms en cours."""
         return people.overview()
+
+    @r.get("/job")
+    def job():
+        """Analyse en cours ou dernière faite."""
+        return people.job.as_dict()
+
+    def _photo(uid: str):
+        try:
+            return people.atelier.atelier.find(uid)
+        except (FileNotFoundError, ValueError):
+            raise HTTPException(404, "photo introuvable") from None
+
+    @r.get("/atelier/{uid}")
+    def atelier_photo(uid: str):
+        """Visages d'une photo de l'atelier, cadres dans le repère de l'original ; pas encore analysée : elle
+        passe devant."""
+        return people.atelier.look(_photo(uid))
+
+    @r.post("/atelier/{uid}/detect")
+    def atelier_detect(uid: str):
+        """Cherche (ou cherche de nouveau) les visages de cette photo, même si son groupe n'est pas identifié."""
+        return people.atelier.detect(_photo(uid))
 
     @r.get("/persons/{person_id}")
     def person(person_id: int):
@@ -85,7 +110,7 @@ def create_router(people: People, db: Database) -> APIRouter:
         return FileResponse(path, media_type="image/jpeg", headers=headers)
 
     @r.post("/analyze", status_code=202)
-    def analyze(target: Target, request: Request):
+    def analyze(target: Target):
         """Cherche les visages d'un dossier ou de photos, en tâche de fond. Aucune photo n'est modifiée."""
         if (target.uids is None) == (target.folder is None):
             raise HTTPException(422, "donner soit des photos (uids), soit un dossier (folder)")
@@ -104,7 +129,7 @@ def create_router(people: People, db: Database) -> APIRouter:
                 label = f"{len(ids)} photo{'s' if len(ids) > 1 else ''}"
         if not ids:
             raise HTTPException(422, "aucune photo dans ce dossier")
-        _call(lambda: people.analyze(ids, label, _user(request)))
+        _call(lambda: people.analyze(ids, label))
         return people.job.as_dict()
 
     @r.post("/stop")
@@ -121,12 +146,14 @@ def create_router(people: People, db: Database) -> APIRouter:
             if a.person is None or not a.name:
                 raise HTTPException(422, "donner la personne et son nouveau nom")
             return _call(lambda: people.rename(a.person, a.name, user))
+        if a.kind == "confirm":
+            return _call(lambda: people.confirm(a.pairs, user))
         if not a.groups and not a.faces:
             raise HTTPException(422, "rien de choisi")
-        if a.kind == "attach":
+        if a.kind in ("attach", "name"):
             if (a.person is None) == (not a.name):
                 raise HTTPException(422, "donner une personne ou un nom")
-            return _call(lambda: people.attach(a.groups, a.faces, a.person, a.name, user))
+            return _call(lambda: people.attach(a.groups, a.faces, a.person, a.name, user, lone=a.kind == "name"))
         if a.kind == "exclude":
             return _call(lambda: people.exclude(a.groups, a.faces, user))
         if a.kind == "detach":

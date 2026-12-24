@@ -24,6 +24,7 @@ export function CropTool(p: {
   locked?: boolean;
   onChange?: (corners: Point[] | null) => void; // absent : image seule, sans cadre
   onSize?: (natural: [number, number]) => void;
+  children?: React.ReactNode; // posé sur l'image affichée (visages)
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -238,6 +239,7 @@ export function CropTool(p: {
             ))}
           </>
         )}
+        {p.children}
       </div>
       {!natural && <div className="at-loading">Chargement…</div>}
     </div>

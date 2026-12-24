@@ -167,13 +167,23 @@ _add(
     "operator",
     "GET",
     "/api/people",
+    "/api/people/atelier/{uid}",
     "/api/people/excluded",
     "/api/people/faces/{face_id}/image",
     "/api/people/groups",
     "/api/people/groups/{group_id}/cut",
+    "/api/people/job",
     "/api/people/persons/{person_id}",
 )
-_add("operator", "POST", "/api/people/actions", "/api/people/analyze", "/api/people/stop", "/api/people/undo")
+_add(
+    "operator",
+    "POST",
+    "/api/people/actions",
+    "/api/people/analyze",
+    "/api/people/atelier/{uid}/detect",
+    "/api/people/stop",
+    "/api/people/undo",
+)
 
 # Atelier d'import : opérateur (il manipule les fichiers bruts de la boîte d'arrivée).
 _add(

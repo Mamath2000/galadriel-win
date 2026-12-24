@@ -60,3 +60,24 @@
   .body:has(> .ppl-side) { flex-direction: column; }
   .side.ppl-side { display: flex; position: static; width: 100%; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Personnes dans Retoucher */
+.ppl-frame { position: absolute; z-index: 1; border: 2px solid var(--accent); border-radius: 6px; pointer-events: none; }
+.ppl-frame.sure { border-color: #fff; }
+.ppl-frame.on { box-shadow: 0 0 0 2px var(--accent); }
+.ppl-frame.off, .ppl-frame.out { border-style: dashed; opacity: .55; }
+.ppl-tag { position: absolute; top: calc(100% + 4px); left: 50%; z-index: 3; transform: translateX(-50%); display: flex; white-space: nowrap; pointer-events: auto; border-radius: 8px; background: rgba(10, 11, 13, .85); overflow: hidden; }
+.ppl-frame:has(.ppl-tag) { z-index: 3; }
+.ppl-tag button { min-height: 28px; padding: 0 9px; border: 0; background: none; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.ppl-tag button:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.ppl-tag button:disabled { cursor: default; }
+.ppl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ppl-row > img { border-radius: 8px; object-fit: cover; }
+.ppl-row.off > img { opacity: .5; }
+.ppl-row .btn.small { padding: 0 8px; }
+.ppl-row .ppl-who { flex: 1 1 90px; font-size: 12px; }
+.ppl-choose { flex-basis: 100%; }
+.ppl-panel > .btn { align-self: flex-start; }
+.ppl-peek { max-width: min(1100px, 94vw); }
+.ppl-peek img { max-width: 100%; max-height: 74vh; object-fit: contain; margin: auto; }
+.ppl-peek .ppl-meta { margin-right: auto; }

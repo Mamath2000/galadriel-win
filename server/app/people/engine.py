@@ -35,6 +35,9 @@ SFACE = (
 )
 
 
+TURNS = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
 class ModelError(RuntimeError):
     """Modèle impossible à télécharger, ou fichier inattendu."""
 
@@ -80,8 +83,12 @@ class Engine:
         self._det = cv2.FaceDetectorYN.create("onnx", model(YUNET, models), none, (320, 320), SCORE, 0.3, 500)
         self._rec = cv2.FaceRecognizerSF.create("onnx", model(SFACE, models), none)
 
-    def faces(self, path: Path) -> list[Found]:
+    def faces(self, path: Path, rotate: int = 0) -> list[Found]:
+        """`rotate` : sens donné à la photo dans l'atelier (0, 90, 180, 270) ; les cadres restent dans le repère de
+        l'original, les vignettes sont à l'endroit."""
         img = _load(path)
+        if rotate:
+            img = cv2.rotate(img, TURNS[rotate])
         h, w = img.shape[:2]
         self._det.setInputSize((w, h))
         rows = self._det.detect(img)[1]
@@ -95,8 +102,14 @@ class Engine:
             if not norm:
                 continue
             box = (x / w, y / h, bw / w, bh / h)
-            out.append(Found(box, float(row[14]), vec / norm, crop(img, box)))
+            out.append(Found(unrotated(box, rotate), float(row[14]), vec / norm, crop(img, box)))
         return out
+
+
+def unrotated(box: tuple[float, float, float, float], rotate: int) -> tuple[float, float, float, float]:
+    """Cadre trouvé dans l'image tournée de `rotate` degrés (sens horaire), ramené au repère de l'original."""
+    x, y, w, h = box
+    return {0: box, 90: (y, 1 - x - w, h, w), 180: (1 - x - w, 1 - y - h, w, h), 270: (1 - y - h, x, h, w)}[rotate]
 
 
 def _load(path: Path, orientation: int | None = None) -> np.ndarray:

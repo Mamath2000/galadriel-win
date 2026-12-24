@@ -6,7 +6,7 @@ sidebar_position: 8
 
 # Personnes
 
-GalWin retrouve les personnes sur les photos d'un dossier. Tout se passe **sur le PC** : aucune photo n'est envoyée, et le
+GalWin retrouve les personnes sur les photos d'un dossier, à la demande, et sur celles qui arrivent dans l'atelier. Tout se passe **sur le PC** : aucune photo n'est envoyée, et le
 serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
 
 ## Vocabulaire
@@ -20,7 +20,7 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
 ## Utilisation
 
 1. **Dossiers**, menu du dossier, « Identifier les personnes » (sous-dossiers compris), ou la même action sur des photos
-   sélectionnées. Jamais lancé tout seul. Une photo déjà analysée ne l'est pas une seconde fois.
+   sélectionnées. Jamais lancé tout seul sur la bibliothèque (l'[atelier](#dans-latelier), si). Une photo déjà analysée ne l'est pas une seconde fois.
 2. L'écran **Personnes** (`#/personnes`) montre l'avancement, puis :
    - **À rattacher** : les groupes sans nom ;
    - **Visages sans nom** : les visages isolés, à nommer ou à exclure par lot ; le nom d'une personne ressemblante est
@@ -33,6 +33,18 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
 
 **Un nom n'est écrit dans les photos qu'une fois confirmé.** Il devient un tag `Personnes|<nom>`, comme un tag posé à la
 main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées dans « Publier ».
+
+## Dans l'atelier
+
+- Les visages sont cherchés **dès l'arrivée des photos**, en tâche de fond ; on peut trier pendant ce temps.
+- **Boîte de départ de la retouche** : l'interrupteur « Identifier les personnes », activé au départ, puis repris du
+  dernier choix fait dans le lot. Coupé, GalWin oublie les visages du groupe ; « Détecter sur cette photo » les cherche
+  sur une seule.
+- **Retoucher** : chaque visage est encadré avec le nom proposé. Un clic sur le nom le change, la croix ignore le visage,
+  un second clic le reprend. « Valider, suivante » accepte les noms sûrs affichés ; un nom douteux attend un « Oui ».
+- « Valider tout le groupe » n'accepte aucun nom : les photos n'ont pas été vues. Ils restent à confirmer dans Personnes.
+- À l'export, les noms confirmés deviennent des tags, et les visages suivent la photo dans la bibliothèque. Un visage dont
+  le centre est hors du recadrage ne donne ni tag ni visage.
 
 :::caution Partages
 Un tag de personne d'une photo publiée est visible des destinataires d'un partage, à l'écran et dans le fichier.
@@ -52,7 +64,7 @@ Un tag de personne d'une photo publiée est visible des destinataires d'un parta
 ## Moteur
 
 YuNet (détection) et SFace (empreinte), par OpenCV, sur le processeur. Les deux modèles (39 Mo) sont téléchargés de
-`huggingface.co` au premier usage, vérifiés par leur SHA-256, et gardés dans `<data>/shared/models/`. Réglages dans
+`huggingface.co` au premier usage (l'arrivée de photos dans l'atelier compte), vérifiés par leur SHA-256, et gardés dans `<data>/shared/models/`. Réglages dans
 `app/people/engine.py` (image réduite à 1600 px, visage de 40 px au moins) et `app/people/cluster.py` (ressemblance
 moyenne d'au moins 0,36 entre deux groupes).
 
@@ -69,5 +81,6 @@ serveur ne s'en sert pas. Sans serveur relié, cette copie ne protège pas de la
 a encore été analysé : attendre la fin de la synchronisation avant la première identification. Sinon la copie reçue est
 gardée à côté (`people-<identifiant>.db`), jamais écrasée.
 
-Une photo est suivie par l'empreinte de son image, sans ses métadonnées : la taguer, la renommer ou la déplacer ne lui
+Une photo de l'atelier est suivie par son lot et son nom ; rien n'est ajouté à son JSON ni à `plan.json`. Dans la
+bibliothèque, une photo est suivie par l'empreinte de son image, sans ses métadonnées : la taguer, la renommer ou la déplacer ne lui
 fait pas perdre ses visages.

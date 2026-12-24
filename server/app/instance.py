@@ -232,6 +232,8 @@ class Instance:
             paths.people_backup,
             models or paths.state / "models",
             journal=self.ops.journal,
+            atelier=self.atelier,
+            previews=self.previews,
         )
         self.transfer = Transfer(self.inbox)  # vers l'atelier du PC GalWin, s'il y en a un (homelab#507)
 

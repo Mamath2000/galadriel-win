@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmt, photos } from "../library/api";
-import { useViewer } from "../library/viewer";
 import { href, type PeopleView } from "../router";
 import { DRAG, people, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
+import { useFacePhoto } from "./FacePhoto";
 import { Faces, GroupCard, nFaces, plural } from "./GroupCard";
 import { PersonPicker } from "./PersonPicker";
 import "./people.css";
@@ -299,7 +299,7 @@ function Name({ person, busy, act }: { person: Person; busy: boolean; act: Act }
 function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Overview; busy: boolean; act: Act }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [naming, setNaming] = useState(false);
-  const viewer = useViewer();
+  const photo = useFacePhoto();
   const chosen = p.faces.filter((f) => picked.has(f.id)).map((f) => f.id);
   const all = chosen.length > 0 && chosen.length === p.faces.length;
   const guesses = new Map(p.groups.map((g) => [g.faces[0].id, g.guess]));
@@ -369,8 +369,8 @@ function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Ove
                       <span>C'est {guess.name}</span>
                     </button>
                   )}
-                  {f.uid && (
-                    <button className="btn small" onClick={() => viewer.open(f.uid!, { items: [] })}>
+                  {(f.uid || f.atelier) && (
+                    <button className="btn small" onClick={() => photo.open(f)}>
                       Voir la photo
                     </button>
                   )}
@@ -380,6 +380,7 @@ function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Ove
           />
         </section>
       )}
+      {photo.dialog}
     </>
   );
 }

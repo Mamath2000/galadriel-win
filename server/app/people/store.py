@@ -22,17 +22,18 @@ from .. import fsutil
 
 log = logging.getLogger("galadriel.people")
 
-VERSION = 1
+VERSION = 2
 UNDO_DEPTH = 50
 SCHEMA = """
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
 -- Photo analysée. `pid`, `rel`, `size`, `mtime_ns` : où elle se trouve dans l'index ; `sig` : empreinte de l'image
 -- seule, qui la fait reconnaître après un déplacement ; `checked` : « taille:date » du fichier déjà analysé.
+-- `atelier` : clé d'une photo de l'atelier (`people/atelier.py`), NULL dans la bibliothèque ; `pid` vaut alors 0.
 CREATE TABLE photo (
     id INTEGER PRIMARY KEY, pid INTEGER NOT NULL, rel TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,
     sig TEXT NOT NULL, orientation INTEGER NOT NULL, checked TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0,
-    refused TEXT
+    refused TEXT, atelier TEXT
 );
 CREATE INDEX photo_pid ON photo (pid);
 CREATE INDEX photo_sig ON photo (sig);
@@ -64,9 +65,18 @@ CREATE TABLE apart (
 -- Noms écrits par nous dans les photos : seuls ceux-là peuvent en être retirés, jamais un tag posé à la main.
 CREATE TABLE written (photo INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (photo, name)) WITHOUT ROWID;
 
+-- Photos de l'atelier à ne pas identifier (`<lot>/<nom>`), et lots où c'est le dernier choix (`<lot>/`).
+CREATE TABLE skip (key TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE UNIQUE INDEX photo_atelier ON photo (atelier);
+
 CREATE TABLE action (id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT NOT NULL);
 CREATE TABLE undo (seq INTEGER PRIMARY KEY AUTOINCREMENT, action INTEGER NOT NULL, sql TEXT NOT NULL);
 """
+# Passage à la version suivante d'une base existante, par version de départ.
+UPGRADES = {
+    1: "ALTER TABLE photo ADD COLUMN atelier TEXT; CREATE UNIQUE INDEX photo_atelier ON photo (atelier);"
+    " CREATE TABLE skip (key TEXT PRIMARY KEY) WITHOUT ROWID;",
+}
 # Tables dont les modifications s'annulent, et leurs colonnes.
 UNDOABLE = {
     "person": ("id", "name", "key"),
@@ -145,6 +155,10 @@ class Store:
             return
         if version > VERSION:
             raise RuntimeError(f"base des visages d'une version plus récente ({version}) : mettre GalWin à jour")
+        if version:
+            for v in range(version, VERSION):
+                c.executescript(f"BEGIN; {UPGRADES[v]} PRAGMA user_version = {v + 1}; COMMIT;")
+            return
         c.executescript(f"BEGIN; {SCHEMA} {_triggers()} PRAGMA user_version = {VERSION}; COMMIT;")
         c.execute("INSERT INTO meta VALUES ('uid', ?)", (secrets.token_hex(8),))
 

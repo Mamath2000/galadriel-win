@@ -13,6 +13,7 @@ export interface Job {
   failed_examples: string[];
   stopped: boolean;
   error: string | null;
+  atelier: boolean; // photos de l'atelier, lancée toute seule
 }
 
 export interface PersonInfo {
@@ -38,7 +39,8 @@ export interface Overview {
 
 export interface Face {
   id: number;
-  uid: string | null; // photo
+  uid: string | null; // photo de la bibliothèque
+  atelier: { id: string; lot: string } | null; // photo encore dans l'atelier
   year: number | null;
   taken_at: string | null;
 }
@@ -57,6 +59,22 @@ export interface Person {
   groups: Group[];
 }
 
+/** Visage d'une photo de l'atelier. `state` : confirmé, `auto` (nom sûr, à accepter), `guess` (nom douteux). */
+export interface AtelierFace {
+  id: number;
+  box: [number, number, number, number]; // x, y, largeur, hauteur (0..1), repère de l'original
+  excluded: boolean;
+  state: "confirmed" | "auto" | "guess" | null;
+  person: { id: number; name: string } | null;
+}
+
+export interface Look {
+  status: "done" | "waiting" | "off" | "error";
+  error: string | null;
+  rotate: number; // sens de la photo pour lequel ces visages ont été cherchés
+  faces: AtelierFace[];
+}
+
 /** Type de données d'un groupe glissé sur une personne. */
 export const DRAG = "application/x-galadriel-group";
 
@@ -64,6 +82,8 @@ export type Who = { person: number } | { name: string };
 type Chosen = { groups?: number[]; faces?: number[] };
 export type Action =
   | ({ kind: "attach" } & Chosen & Who)
+  | ({ kind: "name"; faces: number[] } & Who) // un visage, nommé sur sa photo
+  | { kind: "confirm"; pairs: [number, number][] } // noms proposés acceptés : visage, personne
   | { kind: "detach"; groups: number[] }
   | { kind: "split" | "restore"; faces: number[] }
   | ({ kind: "exclude" } & Chosen)
@@ -73,6 +93,9 @@ export const people = {
   overview: () => call<Overview>("/api/people"),
   // sondage de fond : il ne repousse pas le délai d'inactivité de la session
   poll: () => call<Overview>("/api/people", { headers: { "X-Galadriel-Background": "1" } }),
+  job: () => call<Job>("/api/people/job", { headers: { "X-Galadriel-Background": "1" } }),
+  look: (photo: string) => call<Look>(`/api/people/atelier/${photo}`),
+  detect: (photo: string) => call<Look>(`/api/people/atelier/${photo}/detect`, { method: "POST" }),
   person: (id: number) => call<Person>(`/api/people/persons/${id}`),
   groups: (lone: boolean) => call<Group[]>(`/api/people/groups?lone=${lone}`),
   excluded: () => call<Face[]>("/api/people/excluded"),

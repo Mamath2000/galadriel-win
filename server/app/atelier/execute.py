@@ -30,16 +30,18 @@ import re
 import shutil
 import tempfile
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
 from sqlalchemy import select
 
 from .. import fsutil
 from ..db import Database
-from ..db.models import Photo
+from ..db.models import Photo, TagCategory
 from ..images import is_supported, load_image_ex, orientation_for, rotate_image, warp_quad
 from ..library import thumbs
 from ..library.exiftool import ExifTool
@@ -47,11 +49,14 @@ from ..library.scanner import Entry, Scanner
 from ..library.writer import UNSET, Change, WriteError, write_lock
 from ..service import photo_id as library_photo_id
 from .files import Atelier, InvalidFile, PhotoEntry, PhotoState
-from .groups import Geo, Group, PartialDate, PhotoTag, Plan
+from .groups import Geo, Group, PartialDate, PhotoTag, Plan, merge_tags
 from .inbox import _move, _plan_names, _remove_if_empty
 from .previews import Previews
 from .shots import Shot, Shots, source_of
 from .values import GroupDate, exif_mode, group_dates, resolve
+
+if TYPE_CHECKING:
+    from ..people.atelier import AtelierPeople
 
 log = logging.getLogger("galadriel.atelier")
 
@@ -77,6 +82,7 @@ class Item:
     change: Change
     keep_exif: bool = False  # EXIF d'origine gardé
     shot: Shot = field(default_factory=Shot)  # prise de vue lue dans l'EXIF de la source
+    people: list[str] = field(default_factory=list)  # personnes confirmées sur ses visages
 
     @property
     def copies(self) -> bool:
@@ -136,7 +142,7 @@ def blockers(plan: Plan, dates: dict[str, GroupDate]) -> dict[str, list[str]]:
 
 
 def change_for(
-    entry: PhotoEntry, group: Group, shot: Shot | None = None
+    entry: PhotoEntry, group: Group, shot: Shot | None = None, people: Sequence[str] = ()
 ) -> tuple[PartialDate, str | None, list[PhotoTag], Geo | None, Change]:
     """Date, lieu, tags (du groupe puis de la photo), coordonnées et métadonnées à écrire ; `WriteError` si un tag ou un
     texte est refusé.
@@ -146,15 +152,16 @@ def change_for(
     """
     d = entry.data
     v = resolve(d, group)
+    tags = merge_tags(v.tags, [PhotoTag(name=n, category=TagCategory.PERSON) for n in people])
     assert v.date is not None  # un groupe sans date n'est pas exporté
     change = Change(
-        add=[(t.category, t.name) for t in v.tags],
+        add=[(t.category, t.name) for t in tags],
         date=UNSET if v.keeps_date(shot) else v.date.iso,
         place=v.place if v.place else UNSET,
         description=d.description if d.description else UNSET,
         gps=(v.geo.lat, v.geo.lon) if v.geo and not v.keeps_gps(shot) else UNSET,
     ).normalized()
-    return v.date, v.place, v.tags, v.geo, change
+    return v.date, v.place, tags, v.geo, change
 
 
 def prepare(
@@ -163,9 +170,11 @@ def prepare(
     library: Path,
     kept_exif: dict[str, Shot],
     blocked: list[str],
+    names: dict[str, list[str]] | None = None,
 ) -> Prepared:
     """`group` : avec sa date effective ; `kept_exif` : prise de vue des photos dont l'EXIF est gardé, par identifiant ;
-    `blocked` : ce qui empêche l'export du groupe (`blockers`)."""
+    `blocked` : ce qui empêche l'export du groupe (`blockers`) ; `names` : personnes confirmées sur les photos, par
+    identifiant."""
     if blocked:
         return Prepared(group, [], [], 1, False, blocked)
     items: list[Item] = []
@@ -183,11 +192,11 @@ def prepare(
             continue
         shot = kept_exif.get(e.id)
         try:
-            when, place, tags, geo, change = change_for(e, group, shot)
+            when, place, tags, geo, change = change_for(e, group, shot, people := (names or {}).get(e.id, []))
         except WriteError as err:
             skipped.append({"id": e.id, "name": e.stem, "reason": str(err)})
             continue
-        items.append(Item(e, when, place, tags, geo, change, shot is not None, shot or Shot()))
+        items.append(Item(e, when, place, tags, geo, change, shot is not None, shot or Shot(), people))
     folder = library / group.path
     first = next_rank(folder, group.name)
     return Prepared(group, items, skipped, first, folder.is_dir())
@@ -380,6 +389,7 @@ class PlanRun:
         self.thumbs_root = thumbs_root
         self.previews = previews
         self.exiftool = exiftool
+        self.people: AtelierPeople | None = None  # personnes sur les photos : moteur local de GalWin seulement
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._status: RunStatus | None = None
@@ -418,7 +428,8 @@ class PlanRun:
         groups.sort(key=lambda g: g.name.casefold())
         wanted = [index[k] for g in groups for k in g.photos if k in index]
         shots = self.shots.get([e for e in wanted if exif_mode(plan, e) == "keep"])
-        prepared = [prepare(g, index, self.library, shots, blocked[g.id]) for g in groups]
+        names = self.people.names(wanted) if self.people else {}
+        prepared = [prepare(g, index, self.library, shots, blocked[g.id], names) for g in groups]
         return prepared, discarded_to_archive(self.atelier), ready
 
     # --- archivage d'un lot ---
@@ -552,6 +563,7 @@ class PlanRun:
             rank += 1
             result.exported.append({"id": e.id, "name": e.stem, "file": dest.name})
             self._index(dest, meta, status)
+            self._faces_follow(item, p.group, dest, status)
             try:
                 archive_photo(e, self.archive, status.stamp)
                 touched.add(e.lot)
@@ -562,6 +574,15 @@ class PlanRun:
             self._remove_from_plan(e.key, status)
             status.done += 1
         self._drop_group_if_done(p.group.id, status)
+
+    def _faces_follow(self, item: Item, group: Group, dest: Path, status: RunStatus) -> None:
+        if self.people is None:
+            return
+        typed = {t.name.casefold() for t in resolve(item.entry.data, group).tags}
+        try:
+            self.people.exported(item.entry, dest, [n for n in item.people if n.casefold() not in typed])
+        except Exception as err:  # noqa: BLE001 - la photo est exportée, avec ses noms
+            status.warn(f"{dest.name} : visages non suivis dans la bibliothèque ({err})")
 
     def _fix_date(self, group: Group, status: RunStatus) -> None:
         """Inscrit la date effective du groupe dans le plan : la photo dont elle vient va quitter l'atelier."""

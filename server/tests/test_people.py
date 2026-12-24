@@ -2,20 +2,25 @@
 et copie pour le serveur. La reconnaissance elle-même est simulée : chaque photo de test a ses visages annoncés."""
 
 import sqlite3
+import time
 
+import cv2
 import numpy as np
 import pytest
 from conftest import authed, inst
 from PIL import Image
 from sqlalchemy import select
 
+from app.atelier.files import PhotoFile
 from app.db.models import LibraryOp, Photo
+from app.images import rotate_image
 from app.library import Scanner
 from app.library.exiftool import run_once
 from app.library.ops import Request
 from app.main import create_app
 from app.metadata import exiftool_available
 from app.people import cluster, engine
+from app.people.atelier import placed
 from app.people.engine import Found
 from app.people.service import People
 from app.people.store import Backup, Store
@@ -44,7 +49,7 @@ class FakeEngine:
     def __init__(self, _models):
         pass
 
-    def faces(self, path):
+    def faces(self, path, rotate=0):
         self.seen.append(path.name)
         if path.name not in self.shown:
             raise OSError("illisible")
@@ -520,3 +525,245 @@ def test_the_server_never_opens_the_faces(settings, paths):
     app = create_app(Settings(data=settings.data, role="viewer"))
     assert authed(app).get("/api/people").status_code == 404
     assert not paths.people.exists()
+
+
+# --- atelier ---
+
+
+class Workshop(World):
+    """Des photos arrivées du téléphone, analysées et rangées dans l'atelier, avec les personnes connues du dossier
+    « Plage »."""
+
+    def __init__(self, app, paths):
+        super().__init__(app, paths)
+        inst(app).inbox.stable_seconds = 0
+
+    def arrive(self, **photos):
+        """Dépose des photos (nom -> visages) dans la boîte d'arrivée, et attend l'atelier puis l'identification."""
+        for i, (name, faces) in enumerate(photos.items()):
+            FakeEngine.shown[f"{name}.jpg"] = faces
+            jpeg(self.paths.inbox / "tel" / f"{name}.jpg", 1000 + i)
+        r = self.client.post("/api/atelier/inbox/analyze")
+        assert r.status_code == 202, r.text
+        deadline = time.time() + 30
+        while any(j["running"] for j in self.client.get("/api/atelier/jobs").json()["jobs"]):
+            assert time.time() < deadline
+            time.sleep(0.02)
+        time.sleep(0.05)
+        self.people.wait()
+        lots = self.client.get("/api/atelier/lots").json()["lots"]
+        self.lot = self.client.get(f"/api/atelier/lots/{lots[0]['id']}").json()
+        self.ids = {p["name"]: p["id"] for p in self.lot["photos"]}
+
+    def look(self, name: str) -> dict:
+        r = self.client.get(f"/api/people/atelier/{self.ids[name]}")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def who(self, name: str) -> list[tuple]:
+        return [(f["person"] and f["person"]["name"], f["state"]) for f in self.look(name)["faces"]]
+
+    def patch(self, name: str, **body):
+        r = self.client.patch(f"/api/atelier/photos/{self.ids[name]}", json=body)
+        assert r.status_code == 200, r.text
+
+    def start(self, identify=None):
+        gid = self.lot["groups"][0]["id"]
+        body = {"options": {}, "label": "Fête", "date": "2020"} | ({} if identify is None else {"identify": identify})
+        r = self.client.post(f"/api/atelier/groups/{gid}/start", json=body)
+        assert r.status_code == 200, r.text
+        self.people.wait()
+        return gid
+
+
+@pytest.fixture
+def workshop(world):
+    w = Workshop(world.app, world.paths)
+    w.analyze("Plage")
+    for g in w.loose():
+        w.act("attach", groups=[g["id"]], name="Paul" if len(g["faces"]) == 3 and _is(w, g, "paul") else "Luc")
+    assert {p["name"] for p in w.see()["people"]} == {"Paul", "Luc"}
+    return w
+
+
+def _is(w, group, who):
+    with w.people.store.tx() as c:
+        v = np.frombuffer(
+            c.execute("SELECT vector FROM face WHERE id = ?", (group["faces"][0]["id"],)).fetchone()[0], np.float32
+        )
+    return int(np.argmax(v[: len(WHO)])) == WHO[who]
+
+
+def test_arrivals_are_identified_on_their_own(workshop):
+    workshop.arrive(a=[("paul", 21)], b=[("paul", 22), ("jeanne", 23)], c=[])
+    assert workshop.who("a") == [("Paul", "auto")]
+    assert workshop.who("b") == [("Paul", "auto"), (None, None)]
+    assert workshop.look("c") == {"status": "done", "error": None, "rotate": 0, "faces": []}
+    assert workshop.see()["names"]["pending"] == 0  # rien à écrire pour une photo de l'atelier
+    waiting = [
+        g
+        for p in workshop.see()["people"]
+        if p["name"] == "Paul"
+        for g in workshop.client.get(f"/api/people/persons/{p['id']}").json()["groups"]
+    ]
+    face = next(f for g in waiting for f in g["faces"] if f["atelier"])
+    assert face["uid"] is None and face["atelier"]["id"] in workshop.ids.values()
+    # déjà analysées : un retour sur l'écran Lots ne refait rien
+    seen = len(FakeEngine.seen)
+    workshop.client.post("/api/atelier/arrivals")
+    workshop.people.wait()
+    assert len(FakeEngine.seen) == seen
+
+
+def test_naming_one_face_leaves_its_lookalikes_open(workshop):
+    """Nommer un visage dans Retoucher ne dit rien de ceux des autres photos : ils sont proposés, jamais écartés."""
+    workshop.arrive(a=[("jeanne", 31)], b=[("jeanne", 32)], c=[("paul", 33)], d=[("paul", 34)])
+    face = workshop.look("a")["faces"][0]
+    workshop.act("name", faces=[face["id"]], name="Jeanne")
+    assert workshop.who("a") == [("Jeanne", "confirmed")]
+    assert workshop.who("b") == [("Jeanne", "auto")]
+    paul = workshop.look("c")["faces"][0]
+    workshop.act("confirm", pairs=[[paul["id"], paul["person"]["id"]]])
+    assert workshop.who("c") == [("Paul", "confirmed")] and workshop.who("d") == [("Paul", "auto")]
+    # ce qui n'est plus tel qu'affiché n'est pas confirmé
+    other = workshop.look("d")["faces"][0]
+    assert workshop.act("confirm", pairs=[[other["id"], face["id"] + 999]])["summary"] == "rien à confirmer"
+    assert workshop.who("d") == [("Paul", "auto")]
+    # une correction, elle, est retenue
+    luc = next(p["id"] for p in workshop.see()["people"] if p["name"] == "Luc")
+    workshop.act("name", faces=[other["id"]], person=luc)
+    assert workshop.who("d") == [("Luc", "confirmed")]
+
+
+def test_ignoring_a_face_and_taking_it_back(workshop):
+    workshop.arrive(a=[("paul", 41), ("nora", 42)])
+    nora = workshop.look("a")["faces"][1]["id"]
+    workshop.act("exclude", faces=[nora])
+    assert [f["excluded"] for f in workshop.look("a")["faces"]] == [False, True]
+    assert workshop.look("a")["status"] == "done"
+    workshop.act("restore", faces=[nora])
+    assert [f["excluded"] for f in workshop.look("a")["faces"]] == [False, False]
+
+
+def test_not_identifying_a_group(workshop):
+    workshop.arrive(a=[("paul", 51)], b=[("paul", 52)])
+    assert workshop.lot["identify"] is True
+    workshop.start(identify=False)
+    assert workshop.look("a") == {"status": "off", "error": None, "rotate": 0, "faces": []}
+    lot = workshop.client.get(f"/api/atelier/lots/{workshop.lot['lot']['id']}").json()
+    assert lot["identify"] is False  # proposé aux groupes suivants
+    with workshop.people.store.tx() as c:
+        assert c.execute("SELECT count(*) FROM photo WHERE atelier <> ''").fetchone()[0] == 0
+    workshop.client.post("/api/atelier/arrivals")
+    workshop.people.wait()
+    assert workshop.look("a")["status"] == "off"
+    # sur une photo, à la demande
+    workshop.client.post(f"/api/people/atelier/{workshop.ids['a']}/detect")
+    workshop.people.wait()
+    assert workshop.who("a") == [("Paul", "auto")] and workshop.look("b")["status"] == "off"
+    # et retour en arrière pour tout le groupe
+    workshop.start(identify=True)
+    assert workshop.who("b") == [("Paul", "auto")]
+
+
+def test_a_photo_set_aside_keeps_its_names(workshop):
+    workshop.arrive(a=[("nora", 61)], b=[("paul", 62)])
+    workshop.act("name", faces=[workshop.look("a")["faces"][0]["id"]], name="Nora")
+    workshop.patch("a", state="discarded")
+    nora = next(p for p in workshop.see()["people"] if p["name"] == "Nora")
+    assert nora["faces"] == 1  # celui de la bibliothèque, proposé
+    workshop.patch("a", state="todo")
+    seen = len(FakeEngine.seen)
+    workshop.look("a")
+    workshop.people.wait()
+    assert workshop.who("a") == [("Nora", "confirmed")] and len(FakeEngine.seen) == seen
+
+
+def test_turning_a_photo_searches_again(workshop):
+    workshop.arrive(a=[("paul", 71)])
+    seen = len(FakeEngine.seen)
+    workshop.patch("a", rotate=90)
+    assert workshop.look("a")["status"] == "waiting"
+    workshop.people.wait()
+    assert workshop.look("a")["status"] == "done" and len(FakeEngine.seen) == seen + 1
+
+
+@needs_exiftool
+def test_export_writes_confirmed_names_and_faces_follow(workshop):
+    """Cadres simulés : le 1er visage en x 0,1–0,3, le 2e en 0,4–0,6, le 3e en 0,7–0,9."""
+    workshop.arrive(a=[("paul", 81), ("luc", 82), ("jeanne", 83)], b=[("paul", 84)])
+    faces = workshop.look("a")["faces"]
+    workshop.act("confirm", pairs=[[f["id"], f["person"]["id"]] for f in faces[:2]])
+    workshop.act("name", faces=[faces[2]["id"]], name="Jeanne")
+    gid = workshop.start(identify=True)
+    # Paul est coupé par le cadre ; b est validée sans que son nom proposé soit confirmé
+    crop = [[0.35, 0], [1, 0], [1, 1], [0.35, 1]]
+    workshop.patch("a", corners=crop, rotate=0, state="checked", tags=[{"category": "person", "name": "Jeanne"}])
+    workshop.patch("b", state="checked")
+    plan = workshop.client.get("/api/atelier/execute/preview", params={"group": gid}).json()
+    assert [[t["name"] for t in p["tags"]] for p in plan["groups"][0]["files"]] == [["Jeanne", "Luc"], []]
+    r = workshop.client.post("/api/atelier/execute", json={"groups": [gid]})
+    assert r.status_code == 202, r.text
+    inst(workshop.app).plan_run.wait(60)
+    status = workshop.client.get("/api/atelier/execute").json()["status"]
+    assert not status["error"] and not status["warnings"], status
+    out = sorted((workshop.paths.library / "2020").rglob("*.jpg"))
+    tags = [str(run_once(["-json", "-XMP-dc:Subject", str(f)])) for f in out]
+    assert "Luc" in tags[0] and "Jeanne" in tags[0] and "Paul" not in tags[0] and "Paul" not in tags[1]
+    with workshop.people.store.tx() as c:
+        rows = c.execute(
+            "SELECT p.id, p.rel, p.atelier, p.missing FROM photo p WHERE p.rel LIKE '2020/%' ORDER BY rel"
+        ).fetchall()
+        assert [(r["atelier"], r["missing"]) for r in rows] == [(None, 0), (None, 0)]
+        x = [r["x"] for r in c.execute("SELECT x FROM face WHERE photo = ? ORDER BY x", (rows[0]["id"],))]
+        assert np.allclose(x, [0.05 / 0.65, 0.35 / 0.65])
+        written = {r["name"] for r in c.execute("SELECT name FROM written WHERE photo = ?", (rows[0]["id"],))}
+        assert written == {"Luc"}  # Jeanne est aussi un tag posé à la main : jamais retiré
+    # pas analysées une seconde fois, et le nom resté en attente s'écrit quand on le confirme
+    seen = len(FakeEngine.seen)
+    paul = next(p for p in workshop.see()["people"] if p["name"] == "Paul")
+    group = next(
+        g for g in workshop.client.get(f"/api/people/persons/{paul['id']}").json()["groups"] if g["state"] == "auto"
+    )
+    workshop.act("attach", groups=[group["id"]], person=paul["id"])
+    assert "Paul" in str(run_once(["-json", "-XMP-dc:Subject", str(out[1])]))
+    assert len(FakeEngine.seen) == seen
+
+
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+def test_faces_are_placed_in_the_final_image(rotate):
+    """Le cadre remis à l'endroit (`unrotated`) puis replacé dans l'image tournée revient au même."""
+    box = (0.1, 0.2, 0.3, 0.15)
+    assert np.allclose(placed(engine.unrotated(box, rotate), PhotoFile(rotate=rotate)), box)
+    assert np.allclose(
+        placed(engine.unrotated(box, rotate), PhotoFile(rotate=rotate, flip=True)), (0.6, 0.2, 0.3, 0.15)
+    )
+    img = np.zeros((40, 60), np.uint8)
+    img[4:12, 6:12] = 255  # HG
+    turned = np.asarray(rotate_image(Image.fromarray(img), rotate))
+    ys, xs = np.nonzero(turned)
+    u, v, w, h = placed((0.1, 0.1, 0.1, 0.2), PhotoFile(rotate=rotate))
+    assert np.allclose(
+        (u, v, u + w, v + h),
+        (
+            xs.min() / turned.shape[1],
+            ys.min() / turned.shape[0],
+            (xs.max() + 1) / turned.shape[1],
+            (ys.max() + 1) / turned.shape[0],
+        ),
+    )
+    assert np.array_equal(turned, cv2.rotate(img, engine.TURNS[rotate]) if rotate else img)
+
+
+def test_a_database_of_the_first_version_is_upgraded(tmp_path):
+    store = Store(tmp_path / "people.db")
+    with store.tx() as c:
+        c.execute("INSERT INTO person (name, key) VALUES ('Paul', 'paul')")
+        c.executescript(
+            "DROP INDEX photo_atelier; ALTER TABLE photo DROP COLUMN atelier; DROP TABLE skip;"
+            " PRAGMA user_version = 1; BEGIN;"
+        )
+    with store.tx() as c:
+        assert c.execute("SELECT name FROM person").fetchone()[0] == "Paul"
+        assert c.execute("SELECT count(*) FROM photo WHERE atelier IS NULL").fetchone()[0] == 0
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 2

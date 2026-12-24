@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fmt } from "../library/api";
-import { useViewer } from "../library/viewer";
 import { DRAG, people, type Action, type Face, type Group, type Person, type PersonInfo } from "./api";
+import { useFacePhoto } from "./FacePhoto";
 import { PersonPicker } from "./PersonPicker";
 
 export const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
@@ -15,7 +15,7 @@ export function GroupCard(p: { group: Group; person?: Person; people: PersonInfo
   const [choosing, setChoosing] = useState(false);
   const [cut, setCut] = useState<Set<number> | null>(null); // visages du nouveau groupe
   const [error, setError] = useState<string | null>(null);
-  const viewer = useViewer();
+  const photo = useFacePhoto();
 
   const chosen = g.faces.filter((f) => picked.has(f.id));
   const part = chosen.length > 0 && chosen.length < g.faces.length; // une partie du groupe seulement
@@ -111,8 +111,8 @@ export function GroupCard(p: { group: Group; person?: Person; people: PersonInfo
           <span className="ppl-bar-text">
             {nFaces(chosen.length)} choisi{chosen.length > 1 ? "s" : ""}
           </span>
-          {chosen.length === 1 && chosen[0].uid && (
-            <button className="btn" onClick={() => viewer.open(chosen[0].uid!, { items: [] })}>
+          {chosen.length === 1 && (chosen[0].uid || chosen[0].atelier) && (
+            <button className="btn" onClick={() => photo.open(chosen[0])}>
               Voir la photo
             </button>
           )}
@@ -132,6 +132,7 @@ export function GroupCard(p: { group: Group; person?: Person; people: PersonInfo
           </button>
         </div>
       )}
+      {photo.dialog}
       {choosing && !cut && (
         <PersonPicker
           ask={part ? (chosen.length > 1 ? "Ces visages sont :" : "Ce visage est :") : "Ce groupe est :"}

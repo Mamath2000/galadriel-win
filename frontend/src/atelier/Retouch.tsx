@@ -93,6 +93,7 @@ export function Retouch({ id, group, n }: { id: string; group?: string; n?: numb
           key={target.id}
           group={target}
           preset={data.lot.preset}
+          identify={data.identify}
           onClose={() => location.replace(href({ name: "atelier-edit", id }))}
           onStarted={() => setBegun(target.id)}
         />

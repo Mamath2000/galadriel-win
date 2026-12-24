@@ -112,12 +112,21 @@ def create_instance_app(
     # Publication vers le serveur (homelab#508), moteur local seulement : aperçu, préparation, fin.
     include(publish_router(db, paths.library, paths.state))
     include(
-        atelier_router(instance.inbox, instance.previews, paths.library, runner, instance.recent_places, geonames=geo)
+        atelier_router(
+            instance.inbox,
+            instance.previews,
+            paths.library,
+            runner,
+            instance.recent_places,
+            geonames=geo,
+            people=instance.people.atelier if settings.editor else None,
+        )
     )
 
     # Personnes sur les photos, moteur local seulement ; les écritures interrompues par un arrêt reprennent.
     include(people_router(instance.people, db))
     if settings.editor:
+        runner.people = instance.people.atelier
         instance.people.resume()
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.

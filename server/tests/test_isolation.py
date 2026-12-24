@@ -188,7 +188,7 @@ class OneFace:
     def __init__(self, _models):
         pass
 
-    def faces(self, path):
+    def faces(self, path, rotate=0):
         vector = np.zeros(128, np.float32)
         vector[sum(path.name.encode()) % 128] = 1
         return [Found((0.1, 0.1, 0.5, 0.5), 0.9, vector, path.read_bytes())]
@@ -226,7 +226,7 @@ def twins(tmp_path, request, monkeypatch):
 
 def url_of(pattern: str, world: dict) -> str:
     params = dict(world["params"])
-    if pattern.startswith("/api/atelier/photos/"):
+    if pattern.startswith(("/api/atelier/photos/", "/api/people/atelier/")):
         params["uid"] = world["pids"][0]
     return re.sub(r"\{(\w+)\}", lambda m: str(params[m.group(1)]), pattern) + (
         f"?q={secret(world['name'])}" if pattern.endswith("/search") else ""
