@@ -13,7 +13,7 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
-import { hostPublisher, inHost, useHostLinked, useHostReady } from "./library/hostWindow";
+import { hostPublisher, inHost, useHostLinked, useHostReady, useHostUpdate } from "./library/hostWindow";
 import { People } from "./people/People";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
@@ -58,6 +58,28 @@ function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor:
     if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
   }
   return null;
+}
+
+/** GalWin : une version plus récente est publiée (homelab#511). Rien ne s'installe sans le clic. */
+function UpdateNotice() {
+  const update = useHostUpdate();
+  const [later, setLater] = useState<string | null>(null);
+  if (!update?.state.latest || later === update.state.latest) return null;
+  const { current, latest, page, running, progress, message } = update.state;
+  return (
+    <div className="notice" role="status">
+      {running ? (
+        <span>Téléchargement de GalWin {latest}… {progress ?? 0} %. GalWin va se fermer, puis se rouvrir tout seul.</span>
+      ) : (
+        <>
+          <span>GalWin {latest} est disponible (version installée : {current}).{page && <> <a href={page} target="_blank" rel="noreferrer">Nouveautés</a></>}</span>
+          {message && <span className="error">{message}</span>}
+          <button className="btn small primary" onClick={update.install}>Installer et rouvrir</button>
+          <button className="btn small" onClick={() => setLater(latest)}>Plus tard</button>
+        </>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
@@ -196,6 +218,7 @@ export default function App() {
         )}
       </header>
 
+      <UpdateNotice />
       {backup && (
         <div className="notice" role="status">
           Sauvegarde de la photothèque en cours : la consultation continue, les modifications reprennent dans quelques minutes.

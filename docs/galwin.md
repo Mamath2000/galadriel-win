@@ -228,6 +228,43 @@ Les écrans de consultation passent par `useSource()` (client d'API et liens). `
 (`VirtualGrid`) : seules les lignes visibles sont dans la page. Limite : la navigation à la tabulation n'atteint pas les
 vignettes non montées.
 
+## Paquet Windows
+
+`GalWin-Setup-X.Y.Z.exe` est joint à chaque [release GitHub](https://github.com/Mamath2000/galadriel-win/releases), avec la
+même version que l'image du serveur. Il s'installe **pour l'utilisateur courant, sans droits d'administrateur**, dans
+`%LOCALAPPDATA%\Programs\GalWin`. Windows 10 (1809) ou 11, 64 bits, avec WebView2 (présent d'origine sur Windows 11).
+
+**Il n'est pas signé** : au premier lancement, SmartScreen affiche « Windows a protégé votre ordinateur » ; Informations
+complémentaires, puis Exécuter quand même.
+
+Les réglages (`%LOCALAPPDATA%\GalWin`) et les photos sont ailleurs : ni la mise à jour ni la désinstallation n'y touchent.
+Un GalWin installé reprend donc les réglages d'un GalWin lancé depuis le dépôt ; pour garder les deux séparés, lancer
+celui du dépôt avec `client\galwin\run.ps1 --home DOSSIER`.
+
+**Mise à jour** (`client/galwin/update.py`) : au lancement, puis toutes les 12 heures, GalWin lit la dernière release du
+dépôt. Une version plus récente est annoncée en haut de la fenêtre. « Installer et rouvrir » télécharge l'installeur,
+vérifie l'empreinte SHA-256 que donne GitHub, arrête le moteur et Syncthing, remplace le programme et rouvre GalWin.
+C'est refusé pendant un export ou une publication. Rien ne s'installe sans le clic. Seules les versions **promues** sont
+proposées (`make docker-promote`) : mettre à jour le serveur d'abord, les PC ensuite.
+
+**Sans console** : le raccourci lance `python\GalWin.exe` (le `pythonw.exe` signé de Python, renommé). Les messages vont
+dans `%LOCALAPPDATA%\GalWin\launcher.log`, à côté de `galwin.log` (moteur) ; une erreur au démarrage s'affiche dans une
+boîte de message. Un second lancement montre la fenêtre déjà ouverte.
+
+**Construction** (`client/package/`), avec Python 3.13 x64, après `npm run build` :
+
+```powershell
+python client\package\build.py               # build\GalWin : dossier autonome, contrôlé
+python client\galwin\smoke.py --app build\GalWin
+python client\package\build.py --installer   # puis l'installeur ; demande Inno Setup 6
+python client\package\build.py --lock        # après un changement de dépendances de server/pyproject.toml
+```
+
+Python embarqué, exiftool et Syncthing sont figés dans `versions.json`, les dépendances dans `requirements.txt`, avec
+leurs empreintes. Pas de PyInstaller : le code tourne comme dans le dépôt. Le workflow `galwin.yml` construit le paquet
+à chaque pull request qui le touche, puis l'installe, le met à jour et le désinstalle ; sur un tag `vX.Y.Z`, il joint
+l'installeur à une préversion GitHub.
+
 ## Jalons
 
 | # | Jalon | Contenu |
@@ -239,7 +276,7 @@ vignettes non montées.
 | G4 | Publication avec aperçu | **Fait** (homelab#508) : bibliothèque en pause, écran « Publier » (aperçu), reprise de la synchro, scan du serveur. Vérifié par `station_e2e.py` (publication vers un serveur vide, dossier partagé renommé puis republié, sauvegarde en cours). |
 | G5 | Serveur visualiseur | **Fait** (homelab#509) : rôle `viewer` / `editor`, routes de modification non montées sur le serveur, albums désactivés, favoris et identité des dossiers dans `.galadriel.json`. |
 | G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |
-| G7 | Paquet Windows | Moteur Python, exiftool et Syncthing embarqués (PyInstaller), installeur, mises à jour. |
+| G7 | Paquet Windows | **Fait** (homelab#511) : moteur Python, exiftool et Syncthing embarqués, installeur, mise à jour en un clic, construits et essayés en CI. Voir [Paquet Windows](#paquet-windows). |
 | — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
 
 Plus tard : recadrage après coup, hors-ligne avec file d'attente, commande de partage depuis GalWin, miniatures générées

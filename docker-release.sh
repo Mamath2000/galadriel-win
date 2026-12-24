@@ -74,16 +74,31 @@ if [ "$action" = "build" ]; then
     exit 0
 fi
 
+# publish_release TAG DÉPÔT ÉTAT options… : crée la release (ÉTAT none) ou publie la préversion (ÉTAT true)
+publish_release() {
+    local tag="$1" repo="$2" state="$3"
+    shift 3
+    if [ "$state" = "true" ]; then
+        gh release edit "$tag" -R "$repo" --title "$tag" --prerelease=false --latest "$@"
+    else
+        gh release create "$tag" -R "$repo" --title "$tag" --verify-tag "$@"
+    fi
+}
+
 # github_release VERSION : release GitHub vX.Y.Z (notes = section « Non publié » du CHANGELOG.md, renommée en
-# version et commitée), sans bloquer en cas d'échec : l'image est déjà publiée
+# version et commitée), sans bloquer en cas d'échec : l'image est déjà publiée. Le workflow « GalWin (Windows) » a créé
+# une préversion avec l'installeur : elle devient la release, que GalWin propose alors comme mise à jour.
 github_release() {
-    local tag="v$1" repo prev notes day
+    local tag="v$1" repo prev notes day state
     repo=$(git remote get-url origin | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')
-    if gh api "repos/$repo/releases/tags/$tag" >/dev/null 2>&1; then
+    state=$(gh api "repos/$repo/releases/tags/$tag" --jq '.prerelease' 2>/dev/null || echo none)
+    if [ "$state" = "false" ]; then
         echo "⚠️  Release GitHub $tag déjà existante, ignorée"
         return 0
     fi
-    prev=$(gh api "repos/$repo/releases" --jq '[.[] | select(.draft | not)][0].tag_name // empty' 2>/dev/null || true)
+    gh api "repos/$repo/releases/tags/$tag" --jq '.assets[].name' 2>/dev/null | grep -q '^GalWin-Setup-' \
+        || echo "⚠️  Installeur de GalWin absent de $tag : le workflow « GalWin (Windows) » l'ajoutera en finissant (gh run list -R $repo)"
+    prev=$(gh api "repos/$repo/releases" --jq '[.[] | select((.draft or .prerelease) | not)][0].tag_name // empty' 2>/dev/null || true)
     notes=$(awk '/^## Non publié/{f=1;next} /^## /{f=0} f' CHANGELOG.md | sed '/./,$!d')
     if [ -n "$notes" ]; then
         day=$(date +%F)
@@ -92,12 +107,14 @@ github_release() {
         git commit -q -m "📝 Changelog $1" CHANGELOG.md && git push -q origin HEAD \
             || { echo "⚠️  Changelog $1 non commité/poussé : à faire à la main"; return 0; }
         echo "📌 CHANGELOG.md : « Non publié » devient $1 ($day)"
-        printf '%s\n' "$notes" | gh release create "$tag" -R "$repo" --title "$tag" --notes-file - --verify-tag \
+        printf '%s\n' "$notes" | publish_release "$tag" "$repo" "$state" --notes-file - \
             && echo "✅ Release GitHub $tag créée (notes : CHANGELOG)" \
             || echo "⚠️  Release GitHub $tag non créée : gh release create $tag -R $repo --generate-notes"
     else
         echo "⚠️  Section « Non publié » vide : notes générées par GitHub"
-        gh release create "$tag" -R "$repo" --title "$tag" --generate-notes --verify-tag ${prev:+--notes-start-tag "$prev"} \
+        # la préversion n'a rien d'autre que l'installeur : ses notes sont demandées à GitHub, puis posées
+        gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" ${prev:+-f previous_tag_name="$prev"} --jq .body \
+            | publish_release "$tag" "$repo" "$state" --notes-file - \
             && echo "✅ Release GitHub $tag créée (notes générées depuis ${prev:-le début})" \
             || echo "⚠️  Release GitHub $tag non créée : gh release create $tag -R $repo --generate-notes"
     fi
