@@ -132,18 +132,27 @@ class People:
     def close(self) -> None:
         self._closing.set()
         self._stop.set()
-        for t in (self._job_thread, self._write_thread):
+        for t in (self._job(), self._writer()):
             if t is not None:
                 t.join(30)
         self.backup.flush()
 
+    # Lus sous le verrou qui les crée et les démarre : un fil pas encore démarré ne peut pas être attendu.
+    def _job(self) -> threading.Thread | None:
+        with self._job_lock:
+            return self._job_thread
+
+    def _writer(self) -> threading.Thread | None:
+        with self._write_lock:
+            return self._write_thread
+
     def wait(self, timeout: float = 60) -> None:
         """Attend la fin des analyses et de l'écriture des noms (tests)."""
-        while (t := self._job_thread) is not None:
+        while (t := self._job()) is not None:
             t.join(timeout)
-            if t is self._job_thread:
+            if t is self._job():
                 break
-        if (t := self._write_thread) is not None:
+        if (t := self._writer()) is not None:
             t.join(timeout)
 
     # --- analyse ---
@@ -153,7 +162,7 @@ class People:
         if self.job.running and self.job.atelier:  # lancée toute seule : elle laisse la place, et reprendra ensuite
             self.atelier.yield_to()
             self._stop.set()
-            if (t := self._job_thread) is not None:
+            if (t := self._job()) is not None:
                 t.join(30)
             self.atelier.resume_after()
         self._start(

@@ -2,6 +2,7 @@
 et copie pour le serveur. La reconnaissance elle-même est simulée : chaque photo de test a ses visages annoncés."""
 
 import sqlite3
+import threading
 import time
 
 import cv2
@@ -22,7 +23,7 @@ from app.metadata import exiftool_available
 from app.people import cluster, engine
 from app.people.atelier import placed
 from app.people.engine import Found
-from app.people.service import People
+from app.people.service import Job, People
 from app.people.store import Backup, Store
 
 needs_exiftool = pytest.mark.skipif(not exiftool_available(), reason="exiftool absent")
@@ -249,6 +250,30 @@ def test_a_photo_is_analyzed_once_and_an_unreadable_one_is_reported(world):
     n = len(FakeEngine.seen)
     job = world.analyze("Plage")
     assert job["skipped"] == 6 and FakeEngine.seen[n:] == ["rien.jpg"]
+
+
+@pytest.mark.parametrize("name", ["galadriel-people", "galadriel-names"])
+def test_a_thread_about_to_start_can_be_waited_for(world, monkeypatch, name):
+    """Attendre (ou fermer) pendant que l'analyse ou l'écriture des noms démarre : pas de fil joint avant son départ."""
+    people, starting, real = world.people, threading.Event(), threading.Thread.start
+
+    def slow(thread):
+        if thread.name == name:
+            starting.set()
+            time.sleep(0.3)
+        real(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", slow)
+    launch = {
+        "galadriel-people": lambda: people._start(Job(label="essai"), lambda job: None),
+        "galadriel-names": lambda: people._kick("essai"),
+    }[name]
+    caller = threading.Thread(target=launch)
+    caller.start()
+    assert starting.wait(10)
+    people.wait(10)
+    caller.join(10)
+    assert not people.job.running and people._writer() is None
 
 
 def test_missing_folder_and_empty_requests_are_refused(world):
