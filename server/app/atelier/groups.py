@@ -410,12 +410,14 @@ class Plan(BaseModel):
         return sorted(stems, key=lambda s: (pos.get(s, len(pos)), s))
 
     def forget(self, key: str) -> None:
-        """Retire une photo (`<lot>/<nom de base>`) de son groupe et de l'ordre de son lot."""
+        """Retire une photo (`<lot>/<nom de base>`) de son groupe, de l'attente, des photos mises de côté et de l'ordre
+        de son lot : elle quitte l'atelier (export, archive)."""
         lot, stem = key.split("/", 1)
         for g in self.groups:
             if key in g.photos:
                 g.photos.remove(key)
         self.waiting[:] = [w for w in self.waiting if w.photo != key]
+        self.aside[:] = [a for a in self.aside if a.photo != key]
         if stem in self.lots.get(lot, []):
             self.lots[lot].remove(stem)
             if not self.lots[lot]:
