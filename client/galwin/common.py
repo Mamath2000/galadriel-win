@@ -105,12 +105,6 @@ def static_dir() -> Path | None:
     return None
 
 
-def default_data() -> Path:
-    if IS_WIN:
-        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GalWin" / "data"
-    return Path.home() / ".local" / "share" / "galwin" / "data"
-
-
 def find_exiftool() -> str | None:
     cands = [
         os.environ.get("GALWIN_EXIFTOOL", ""),

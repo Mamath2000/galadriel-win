@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Corrigé
+
+- **GalWin, première installation sur un poste de développement** : l'écran de choix des dossiers s'affiche toujours. Le GalWin lancé depuis le dépôt garde désormais ses réglages dans `%LOCALAPPDATA%\GalWin-dev`, et le GalWin installé ne les reprend plus. Un poste déjà utilisé avec le dépôt renomme une fois `GalWin` en `GalWin-dev`. Voir [GalWin](docs/galwin.md#paquet-windows). (homelab#511)
+
 ## 1.0.0 - 2026-12-24
 
 ### Ajouté

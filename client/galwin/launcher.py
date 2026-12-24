@@ -2,7 +2,7 @@
 
     python client/galwin/launcher.py [--home DOSSIER] [--library DOSSIER] [--browser | --publish]
 
-- Réglages dans `<home>/config.json` (défaut `%LOCALAPPDATA%\\GalWin`) ; `--library` les met à jour.
+- Réglages dans `<home>/config.json` (défaut : voir `config.py`) ; `--library` les met à jour.
 - La bibliothèque est celle de `config.json` (variable `GALADRIEL_LIBRARY_GALWIN`, lue par `InstancePaths`), sinon
   `<home>/data/instances/galwin/library`. Aucune jonction.
 - Premier lancement : la fenêtre montre l'écran d'installation (`firstrun.py`) ; le moteur tourne sans instance tant
@@ -485,9 +485,7 @@ def open_window(
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--home", type=Path, default=default_home(), help="dossier de GalWin (défaut : %%LOCALAPPDATA%%\\GalWin)"
-    )
+    ap.add_argument("--home", type=Path, default=default_home(), help="dossier de GalWin (défaut : %(default)s)")
     ap.add_argument("--library", help="dossier de la bibliothèque : installe sans écran (config.json)")
     ap.add_argument("--browser", action="store_true", help="navigateur par défaut au lieu de la fenêtre WebView2")
     ap.add_argument("--headless", action="store_true", help="ni fenêtre ni navigateur (smoke.py) : attend Ctrl-C")

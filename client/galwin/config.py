@@ -1,4 +1,5 @@
-"""Réglages de GalWin (homelab#506) : `<home>/config.json`, `<home>` = `%LOCALAPPDATA%\\GalWin` par défaut.
+"""Réglages de GalWin (homelab#506) : `<home>/config.json`, `<home>` = `%LOCALAPPDATA%\\GalWin` par défaut pour le
+GalWin installé, `%LOCALAPPDATA%\\GalWin-dev` pour celui du dépôt : ils ne partagent rien.
 
     {"library": "W:\\\\Nos Photos", "owner": "proprietaire", "port": 0,
      "archive_mode": "both", "remote_url": "https://…", "remote_user": "proprietaire",
@@ -19,7 +20,7 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from common import IS_WIN
+from common import IS_WIN, PACKAGED
 
 INSTANCE = "galwin"
 ARCHIVE_MODES = ("local", "remote", "both")
@@ -27,7 +28,8 @@ ARCHIVE_MODES = ("local", "remote", "both")
 
 def default_home() -> Path:
     if IS_WIN:
-        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GalWin"
+        name = "GalWin" if PACKAGED else "GalWin-dev"  # jamais les réglages de l'autre
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / name
     return Path.home() / ".local" / "share" / "galwin"
 
 

@@ -156,6 +156,7 @@ def check() -> None:
         "import sys, pathlib, app.main, app.console.app, app.people.engine, cv2, rawpy, imagecodecs, webview, clr\n"
         "import imagecodecs; imagecodecs.jpegxl_version(); import launcher, common\n"
         "root = pathlib.Path(sys.argv[1]); assert common.PACKAGED and common.version()\n"
+        "import config; assert config.default_home().name == 'GalWin', config.default_home()\n"
         "bad = [m.__name__ for m in list(sys.modules.values()) if getattr(m, '__file__', None) and m.__name__ != 'clr'"
         " and root not in pathlib.Path(m.__file__).resolve().parents]\n"
         "assert not bad, bad\n"

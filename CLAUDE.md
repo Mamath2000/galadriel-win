@@ -33,7 +33,7 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
   (il détecte les régressions de portabilité). Ne pas déclarer terminé sans les deux.
 - Les sessions cloud (sans exiftool ni Windows) ne remplacent ni l'un ni l'autre : 3 échecs et 39 erreurs d'exiftool y sont
   attendus, à signaler comme non vérifié, pas à corriger.
-- Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin`,
+- Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin-dev`,
   `tools/`, `.venv/`). Le front construit (`frontend/dist`) n'est pas versionné : le construire avant `client\poc\run.ps1`.
 - `W:\Nos Photos` est la bibliothèque réelle de l'utilisateur : ne jamais y écrire depuis un test ou un script ; les tests
   utilisent un dossier temporaire.
