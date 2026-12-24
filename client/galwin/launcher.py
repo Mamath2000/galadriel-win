@@ -423,9 +423,10 @@ def open_window(
             if errors:
                 return {"ok": False, "message": "", "errors": errors}
             try:
-                firstrun.apply(cfg, values, home)
-                engine.restart()
-            except (OSError, SystemExit) as e:
+                firstrun.apply(cfg, values, home, engine.restart)
+            except (Exception, SystemExit) as e:  # la fenêtre reçoit toujours la raison, le journal aussi
+                print("Installation : échec, dossiers non retenus", flush=True)
+                traceback.print_exc()
                 return {"ok": False, "message": f"Le moteur n'a pas démarré avec ces dossiers : {e}", "errors": {}}
             folders = f"bibliothèque {cfg.library}, arrivée {cfg.inbox}, atelier {cfg.atelier}, archive {cfg.archive}"
             print(f"Installation : {folders}", flush=True)

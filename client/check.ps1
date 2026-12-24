@@ -30,6 +30,7 @@ try {
 
 Step "selftest GalWin" { & "$root\client\poc\selftest.ps1" }
 Step "smoke GalWin (G2)" { & $py "$root\client\galwin\smoke.py" }
+Step "installation GalWin" { & $py "$root\client\galwin\firstrun_selftest.py" }
 Step "mise à jour GalWin (G7)" { & $py "$root\client\galwin\update_selftest.py" }
 Step "archive GalWin (G3)" { & $py "$root\client\galwin\archive_selftest.py" }
 Step "Syncthing GalWin (G3)" { & $py "$root\client\galwin\syncthing_selftest.py" }

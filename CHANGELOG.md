@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Corrigé
+
+- **GalWin, installation bloquée sur « Les dossiers sont déjà choisis »** : quand le moteur ne démarrait pas avec les dossiers choisis, ils étaient retenus quand même ; la vraie erreur disparaissait au clic suivant et un choix corrigé était ignoré, mode d'archive compris. Rien n'est plus retenu d'un échec, sa raison reste affichée et va dans `launcher.log`. (homelab#513)
+- **GalWin, boîte d'arrivée ou archive déjà remplie** : acceptée à l'installation, par exemple après une réinstallation ; elle la faisait échouer. (homelab#513)
+
 ## 1.0.0 - 2026-12-24
 
 ### Ajouté

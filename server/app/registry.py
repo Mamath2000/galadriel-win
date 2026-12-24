@@ -11,7 +11,7 @@ from sqlalchemy import select
 from .config import Roots, Settings
 from .db import Database
 from .db.core import INSTANCE_ID, InstanceRecord
-from .instance import Instance, InstancePaths
+from .instance import Instance, InstancePaths, archive_override, inbox_override
 
 
 class RegistryError(Exception):
@@ -48,14 +48,20 @@ class Registry:
 
     def create(self, instance_id: str, name: str | None = None) -> InstanceRecord:
         """Inscrit une instance et crée son arborescence et sa base. L'identifiant est figé : c'est le nom de son
-        dossier. Un dossier déjà présent sous ce nom est refusé, pour ne jamais adopter des fichiers inconnus."""
+        dossier. Un dossier déjà présent sous ce nom est refusé, pour ne jamais adopter des fichiers inconnus ; une
+        boîte d'arrivée ou une archive désignée par son chemin (`GALADRIEL_INBOX_<ID>`, `GALADRIEL_ARCHIVE_<ID>` :
+        choisie à l'installation de GalWin) est voulue, et peut déjà contenir des photos."""
         if not INSTANCE_ID.match(instance_id or ""):
             raise RegistryError("identifiant invalide : 2 à 32 caractères, minuscules, chiffres et tirets", 422)
         if self.get(instance_id) is not None:
             raise RegistryError(f"l'instance {instance_id!r} existe déjà")
         paths = self.paths(instance_id)
-        for folder in (paths.root, paths.inbox, paths.archive):
-            if folder.exists() and any(folder.iterdir()):
+        for folder, chosen in (
+            (paths.root, None),
+            (paths.inbox, inbox_override(instance_id)),
+            (paths.archive, archive_override(instance_id)),
+        ):
+            if chosen is None and folder.exists() and any(folder.iterdir()):
                 raise RegistryError(f"le dossier {folder} existe déjà et n'est pas vide")
         record = InstanceRecord(id=instance_id, name=(name or "").strip() or instance_id)
         with self.core.session() as s:

@@ -49,8 +49,10 @@ défaut. Le moteur local tourne alors **sans instance** ; elle n'est créée qu'
    | Archive | Originaux, RAW et JSON après export, et où la garder (`archive_mode`, voir [Archive](#archive)) | `GALADRIEL_ARCHIVE_GALWIN` |
 
    Refusés : un disque entier, deux dossiers identiques ou l'un dans l'autre, un dossier dans `%LOCALAPPDATA%\GalWin`,
-   un atelier qui n'est pas vide (sauf un atelier existant). À la validation, `config.json` est écrit, l'instance et le
-   compte du propriétaire local sont créés et le moteur est relancé avec ces dossiers.
+   un atelier qui n'est pas vide (sauf un atelier existant). Une bibliothèque, une boîte d'arrivée ou une archive qui
+   contiennent déjà des photos conviennent. À la validation, l'instance et le compte du propriétaire local sont créés,
+   le moteur est relancé avec ces dossiers, puis `config.json` est écrit. En cas d'échec, rien n'est retenu : la raison
+   est affichée (détails dans `launcher.log`), les choix se corrigent et se revalident.
 2. **Serveur**, facultatif : ce qu'il apporte (consultation par la famille, partages, photos des téléphones,
    publication, copie de l'archive), puis le formulaire de [liaison](#atelier-partagé), ou « Plus tard ».
 

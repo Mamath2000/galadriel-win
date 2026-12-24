@@ -11,7 +11,9 @@ relié par Syncthing.
 
 from __future__ import annotations
 
+import dataclasses
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from config import ARCHIVE_MODES, Config, clean_path
@@ -96,14 +98,27 @@ def _creatable(p: Path) -> bool:
     return False
 
 
-def apply(cfg: Config, values: dict, home: Path) -> None:
-    """Après `check` sans erreur : dossiers créés, `config.json` écrit (l'étape du serveur reste à faire)."""
-    for key in FOLDERS:
-        p = clean_path(str(values[key])).resolve()
-        p.mkdir(parents=True, exist_ok=True)
-        setattr(cfg, key, str(p))
-    cfg.archive_mode = values["archive_mode"]
-    cfg.save(home)
+def apply(cfg: Config, values: dict, home: Path, restart: Callable[[], None]) -> None:
+    """Après `check` sans erreur : dossiers créés, moteur relancé avec eux (`restart`), puis `config.json` écrit
+    (l'étape du serveur reste à faire). En cas d'échec, `cfg` et le moteur sont remis comme avant et l'erreur est
+    relancée : rien n'est retenu d'un choix qui n'a pas marché, on peut le corriger et recommencer."""
+    before = dataclasses.replace(cfg)
+    try:
+        for key in FOLDERS:
+            p = clean_path(str(values[key])).resolve()
+            p.mkdir(parents=True, exist_ok=True)
+            setattr(cfg, key, str(p))
+        cfg.archive_mode = values["archive_mode"]
+        restart()
+        cfg.save(home)
+    except (Exception, SystemExit):
+        for f in dataclasses.fields(cfg):
+            setattr(cfg, f.name, getattr(before, f.name))
+        try:
+            restart()
+        except (Exception, SystemExit) as e:  # l'erreur utile est la première ; le prochain essai le relancera
+            print(f"Installation : moteur non relancé après l'échec ({type(e).__name__} : {e})", flush=True)
+        raise
 
 
 def finish(cfg: Config, home: Path) -> None:
