@@ -275,15 +275,19 @@ def run(tmp: Path) -> int:
         launcher, local, out = start_launcher(home)
         pc_atelier = station.atelier_path(home, cfg)
         server_atelier = data / "inbox" / INSTANCE / ".atelier"
+        wait("remote.secret retiré", lambda: not (home / "remote.secret").exists(), 60)
+        time.sleep(3)  # ce que le lancement ferait encore ensuite
+        seen = link.inbox()
+        assert seen and seen["waiting"] == 2 and len(list(lot_in.glob("*.jpg"))) == 2, seen
+        print("OK lancement : photos annoncées en attente sur le serveur, pas transférées ; remote.secret retiré")
+        answer = station.process_now(home, cfg)  # le bouton de l'écran Lots
+        assert answer["ok"], answer
         wait("arrivée -> atelier du PC", lambda: len(list(pc_atelier.glob("*/*.jpg"))) == 2, 180)
         (lot,) = [d for d in pc_atelier.iterdir() if not d.name.startswith(".")]
         assert lot.name.endswith(" - proprietaire - Scans") and (lot / "Été à Noël.jpg").is_file()
         assert not list(lot_in.glob("*.jpg")), "la boîte d'arrivée est vidée par le transfert"
-        print(f"OK « traiter maintenant » : arrivée -> atelier du serveur -> PC ({lot.name}, accents compris)")
-        wait("remote.secret retiré", lambda: not (home / "remote.secret").exists(), 60)
-        answer = station.process_now(home, cfg)  # le bouton de l'écran Lots
-        assert answer["ok"], answer
-        print(f"OK bouton « Traiter maintenant » : {answer['message']} ; remote.secret retiré après l'appairage")
+        print(f"OK bouton « Traiter maintenant » : {answer['message']}")
+        print(f"OK arrivée -> atelier du serveur -> PC ({lot.name}, accents compris)")
 
         # écran Lots : une photo qui vient d'arriver sur le serveur est annoncée, sans son nom (homelab#514)
         late = lot_in / "tardive.jpg"

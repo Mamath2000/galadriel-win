@@ -13,9 +13,10 @@
   de session : aucun écran de connexion, aucune déconnexion. Le serveur n'a aucun mode « sans mot de passe ».
 - Fermer la fenêtre, Ctrl-C ou SIGTERM arrête le moteur proprement.
 - G3 (homelab#507) : une fois le PC appairé (`station.py pair`), le lanceur démarre Syncthing, qui partage l'atelier
-  avec le serveur (`GALADRIEL_ATELIER_GALWIN` si `atelier` est réglé), relit l'appairage avec le jeton du poste, demande
-  au serveur de transférer la boîte d'arrivée (`process_on_start`) et envoie l'archive selon `archive_mode`. Jeton
-  illisible ou révoqué, serveur injoignable : GalWin démarre quand même, l'archive et le transfert attendent.
+  avec le serveur (`GALADRIEL_ATELIER_GALWIN` si `atelier` est réglé), relit l'appairage avec le jeton du poste et
+  envoie l'archive selon `archive_mode`. Les photos en attente sur le serveur sont seulement annoncées (étape Lots) :
+  leur transfert suit son délai ou « Traiter maintenant » (homelab#514). Jeton illisible ou révoqué, serveur
+  injoignable : GalWin démarre quand même, l'archive et le transfert attendent.
 - G4 (homelab#508) : le dossier de la bibliothèque est partagé avec le serveur en envoi seul et en pause ; le bouton
   « Publier » de la fenêtre l'envoie (`publish.py`). `--publish` : publie sans fenêtre, puis s'arrête.
 """
@@ -231,9 +232,9 @@ def start_station(home: Path, cfg: Config):
     return st
 
 
-def station_start(home: Path, cfg: Config, st, process: bool = True) -> None:
-    """En tâche de fond, au lancement : appairage relu avec le jeton (ID du serveur, dossier), puis « traiter
-    maintenant ». Rien de bloquant : un serveur injoignable ou un jeton révoqué est seulement signalé."""
+def station_start(home: Path, cfg: Config, st) -> None:
+    """En tâche de fond, au lancement : appairage relu avec le jeton (ID du serveur, dossier). Rien de
+    bloquant : un serveur injoignable ou un jeton révoqué est seulement signalé."""
     if not cfg.remote_url:
         return
     if station_mod.load_token(home) is None:
@@ -246,9 +247,6 @@ def station_start(home: Path, cfg: Config, st, process: bool = True) -> None:
                 station_mod.configure(st, home, cfg, pairing, pause_library=False)  # la pause vient du lancement
                 if station_mod.forget_old_secret(home):  # appairage relu : l'ancien mot de passe gardé ne sert plus
                     print("Serveur : remote.secret, qui ne sert plus, est supprimé", flush=True)
-        if process and cfg.process_on_start and (api := station_mod.station_api(home, cfg)) is not None:
-            api.process()
-            print("Serveur : transfert de la boîte d'arrivée vers l'atelier demandé", flush=True)
     except station_mod.Revoked as e:
         print(f"Serveur : {e}", flush=True)
     except (station_mod.Unreachable, station_mod.Refused) as e:
@@ -513,7 +511,7 @@ def main() -> int:
         link = Link(home, cfg, st, on_started=lambda started: setattr(publisher, "st", started))
         services = Services(home, cfg, engine, local, st, done)
         if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
-            station_start(home, cfg, st, process=False)
+            station_start(home, cfg, st)
             answer = publisher.run()
             print(f"Publication : {answer['message']}", flush=True)
             return 0 if answer["ok"] else 1
