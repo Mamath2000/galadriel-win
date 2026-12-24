@@ -684,6 +684,7 @@ class PlanRun:
             def fn(pl: Plan) -> None:
                 pl.lots.pop(lot, None)
                 pl.presets.pop(lot, None)
+                pl.arrived.pop(lot, None)
 
             try:
                 self.atelier.update_plan(fn)

@@ -274,3 +274,34 @@ def test_transferred_photos_are_placed_by_date_when_galwin_reads_the_lots(app, p
     assert owner.post("/api/atelier/arrivals").json() == {"placed": 1}
     assert owner.post("/api/atelier/arrivals").json() == {"placed": 0}
     assert stems() == ["b", "c", "d", "a"]
+
+
+def test_the_last_lot_to_receive_photos_comes_first(app, paths):
+    import json
+    import os
+
+    def lot(name, *stems, taken):
+        for stem in stems:
+            f = paths.atelier / name / f"{stem}.jpg"
+            jpeg(f)
+            os.utime(f, (taken, taken))
+
+    owner = authed(app)
+    names = lambda: [x["name"] for x in owner.get("/api/atelier/lots").json()["lots"]]  # noqa: E731
+    lot("2001-01 - Vieux", "a", taken=1_000_000_000)
+    lot("2002-01 - Récent", "a", taken=1_100_000_000)
+    lot("2003-01 - Milieu", "a", taken=1_050_000_000)
+    assert names() == ["2002-01 - Récent", "2003-01 - Milieu", "2001-01 - Vieux"]  # rien de noté : date des fichiers
+    owner.post("/api/atelier/arrivals")
+    lot("2001-01 - Vieux", "b", taken=1_000_000_000)  # de vieilles photos, mais les dernières arrivées
+    assert owner.post("/api/atelier/arrivals").json() == {"placed": 1}
+    assert names()[0] == "2001-01 - Vieux"
+    # travailler dans un autre lot ne change pas l'ordre
+    before = names()
+    lid = owner.get("/api/atelier/lots").json()["lots"][-1]["id"]
+    assert owner.post(f"/api/atelier/lots/{lid}/sort-by-date").status_code == 200
+    assert names() == before
+    # lot parti : son arrivée est oubliée
+    assert owner.post(f"/api/atelier/lots/{lid}/archive").status_code == 200
+    arrived = json.loads((paths.atelier / "plan.json").read_text(encoding="utf-8"))["arrived"]
+    assert set(arrived) == set(before[:-1])

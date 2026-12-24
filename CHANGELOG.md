@@ -34,6 +34,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Modifié
 
+- **Atelier, le dernier lot arrivé en haut** : l'écran Lots suit l'ordre d'arrivée des photos, et non plus celui des noms ; un ancien lot qui reçoit de nouvelles photos remonte. `plan.json` note la dernière arrivée de chaque lot (`arrived`) ; une version antérieure ne sait pas lire ce champ. Voir [Atelier](docs/atelier.md#planjson). (homelab#514)
+- **GalWin, pas de transfert au lancement** : ouvrir GalWin ne demande plus au serveur d'envoyer les photos des téléphones ; elles sont annoncées dans l'étape Lots, et partent à l'heure prévue ou avec « Traiter maintenant ». Le réglage `process_on_start` disparaît (ignoré s'il est encore dans `config.json`). (homelab#514)
 - **GalWin sans écran de connexion ni Déconnexion** : la page ouvre seule la session du propriétaire local par le pont de la fenêtre (y compris après expiration) ; le nom et le bouton Déconnexion ne sont plus affichés. (homelab#513)
 - **GalWin, serveur facultatif** : plus de bandeau « PC non relié ». Sans serveur, Partages, Partagés avec moi, Publier et « Traiter maintenant » sont masqués ; l'atelier reste, alimenté par la boîte d'arrivée locale. L'envoi de l'archive attend la liaison. (homelab#513)
 - **Pas de barre de défilement sans débordement** : la hauteur réelle du haut de page (barre et bandeaux, sur deux lignes en fenêtre étroite) est mesurée et sert aux colonnes collantes, à l'atelier et à la chronologie. (homelab#513)

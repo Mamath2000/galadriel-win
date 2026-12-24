@@ -12,7 +12,7 @@ import shutil
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -258,6 +258,13 @@ def _lot_out(name: str, photos: list[PhotoEntry], plan: Plan) -> dict:
     }
 
 
+def _arrived(name: str, photos: list[PhotoEntry], plan: Plan) -> float:
+    """Dernière arrivée de photos dans le lot ; pas notée (lot d'avant ce champ) : date du fichier le plus récent."""
+    if when := plan.arrived.get(name):
+        return when.timestamp()
+    return max((mtime / 1e9 for e in photos for _, mtime in e.stamps.values()), default=0)
+
+
 def _started(g: Group, photos: list[PhotoEntry]) -> bool:
     """Retouche commencée (homelab#487) : options choisies et au moins une photo validée."""
     return g.options is not None and any(e.data.state == PhotoState.CHECKED for e in photos)
@@ -445,6 +452,7 @@ def create_router(
             for i, s in enumerate(base, 1):
                 order += [s, *slots.get(i, [])]
             pl.lots[name] = order
+            pl.arrived[name] = datetime.now(UTC)
             keys = {f"{name}/{s}" for s in new}  # déjà au groupe de départ, sauf si on les a déplacées entre-temps
             moving = [g for g in pl.groups if g.start == name and keys.intersection(g.photos)]
             for g in moving:
@@ -590,9 +598,11 @@ def create_router(
 
     @r.get("/lots")
     def atelier_lots():
-        """Lots de l'atelier et leur avancement ; `next` : rang de la première photo à vérifier."""
+        """Lots de l'atelier et leur avancement, le dernier arrivé d'abord ; `next` : rang de la première photo à
+        vérifier."""
         p, error = plan()
-        return _json({"lots": [_lot_out(name, photos, p) for name, photos in lots(p)], "plan_error": error})
+        found = sorted(lots(p), key=lambda x: _arrived(*x, p), reverse=True)
+        return _json({"lots": [_lot_out(name, photos, p) for name, photos in found], "plan_error": error})
 
     @r.get("/lots/{lid}")
     def atelier_lot(lid: str):

@@ -117,8 +117,8 @@ python client\galwin\station.py process          # « traiter maintenant »
 ```
 
 `config.json` : `remote_url`, `remote_user` (écrits par l'appairage), et au besoin `atelier`, `station_name`,
-`server_addresses` (adresses Syncthing du serveur, ex. `["tcp://serveur:22000"]`, sinon la découverte) et
-`process_on_start` (vrai par défaut : « traiter maintenant » au lancement). Le lanceur démarre alors Syncthing (journal
+`server_addresses` (adresses Syncthing du serveur, ex. `["tcp://serveur:22000"]`, sinon la découverte). Lancer GalWin ne
+demande aucun transfert : l'étape Lots annonce les photos en attente. Le lanceur démarre Syncthing (journal
 `syncthing/syncthing.log`, renommé en `.1` au-delà de 5 Mo), remet le serveur et le dossier d'équerre, relit
 l'appairage avec le jeton et l'arrête proprement à la fermeture. Jeton illisible (autre session Windows) ou révoqué,
 serveur injoignable : GalWin démarre quand même ; l'archive et le transfert attendent un nouvel appairage.
