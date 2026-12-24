@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import sys
 import time
+from datetime import datetime
 
 import pytest
 from conftest import authed, inst, make_linear_dng
@@ -129,6 +130,49 @@ def test_process_now_skips_the_delay_but_not_the_stability(app, station):
     assert not (paths.inbox / LOT / "a.jpg").exists()
     last = station.get("/api/sync/station").json()["transfer"]["last"]
     assert last["by"] == "now" and last["moved"] == 1 and last["error"] is None
+
+
+def test_the_station_sees_what_waits_in_numbers_only(app, station):
+    """Écran Lots de GalWin (homelab#514) : réception, attente du délai et heure du transfert, sans nom de fichier."""
+    paths = inst(app).paths
+    seen = lambda: station.get("/api/sync/station").json()["inbox"]  # noqa: E731
+    nothing = {"receiving": 0, "waiting": 0, "unreadable": 0, "transfer_at": None}
+    assert seen() == nothing
+    jpeg(paths.inbox / LOT / "secret-a.jpg")
+    jpeg(paths.inbox / LOT / "secret-b.jpg")
+    (paths.inbox / LOT / ".syncthing.secret-c.jpg.tmp").write_bytes(b"x")
+    (paths.inbox / LOT / "secret.json").write_text("{}", encoding="utf-8")  # jamais transféré : pas annoncé
+    arrived = time.time()
+    assert seen() == nothing | {"receiving": 3}
+    later(app, 60)
+    got = seen()
+    assert (got["receiving"], got["waiting"], got["unreadable"]) == (1, 2, 0)
+    assert abs(datetime.fromisoformat(got["transfer_at"]).timestamp() - (arrived + HOUR)) < 10
+    authed(app).patch("/api/sync/station", json={"transfer_delay": 120})
+    assert abs(datetime.fromisoformat(seen()["transfer_at"]).timestamp() - (arrived + 120)) < 10
+    assert "secret" not in station.get("/api/sync/station").text
+    later(app, HOUR + 1)
+    assert app.state.hub.transfers.poll() == 1
+    assert seen() == nothing | {"receiving": 1}
+
+
+def test_an_unreadable_image_is_not_announced_as_leaving(app, station):
+    paths = inst(app).paths
+    broken = paths.inbox / LOT / "a.jpg"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"pas une image")
+    later(app, HOUR + 1)
+    seen = lambda: station.get("/api/sync/station").json()["inbox"]  # noqa: E731
+    assert seen()["waiting"] == 1  # pas encore analysée
+    assert app.state.hub.transfers.poll() == 0
+    assert seen() == {"receiving": 0, "waiting": 0, "unreadable": 1, "transfer_at": None}
+    jpeg(broken)  # renvoyée complète
+    assert seen()["waiting"] == 1
+    assert app.state.hub.transfers.poll() == 1 and seen()["unreadable"] == 0
+
+
+def test_no_inbox_state_without_a_station(app):
+    assert authed(app).get("/api/sync/station").json()["inbox"] is None
 
 
 def test_an_existing_atelier_file_is_never_touched(app, station):

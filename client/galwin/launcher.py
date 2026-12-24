@@ -434,6 +434,10 @@ def open_window(engine: Engine, home: Path, cfg: Config, publisher: Publisher, l
             """Bouton « Traiter maintenant » de l'écran Lots (homelab#507)."""
             return station_mod.process_now(home, cfg)
 
+        def server_inbox(self) -> dict | None:
+            """Écran Lots (homelab#514) : photos en attente sur le serveur ou en route vers ce PC."""
+            return link.inbox()
+
         def publish(self) -> dict:
             """Bouton « Publier » (homelab#508) : la publication part en tâche de fond ; suivie par `publish_status`."""
             return publisher.start()

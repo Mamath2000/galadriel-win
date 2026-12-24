@@ -20,6 +20,7 @@ Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé
 
 from __future__ import annotations
 
+import dataclasses
 import http.cookiejar
 import json
 import os
@@ -283,6 +284,17 @@ def run(tmp: Path) -> int:
         answer = station.process_now(home, cfg)  # le bouton de l'écran Lots
         assert answer["ok"], answer
         print(f"OK bouton « Traiter maintenant » : {answer['message']} ; remote.secret retiré après l'appairage")
+
+        # écran Lots : une photo qui vient d'arriver sur le serveur est annoncée, sans son nom (homelab#514)
+        late = lot_in / "tardive.jpg"
+        jpeg(late, 50)
+        seen = link.inbox()
+        assert seen and (seen["receiving"], seen["waiting"]) == (1, 0) and "tardive" not in json.dumps(seen), seen
+        late.unlink()
+        lot_in.rmdir()
+        nowhere = dataclasses.replace(cfg, remote_url="http://127.0.0.1:9")
+        assert not any(station.server_inbox(home, nowhere).values()), "serveur injoignable : rien, pas d'erreur"
+        print("OK photos en attente sur le serveur : annoncées en nombres ; serveur injoignable : rien d'affiché")
 
         # le PC travaille et exporte, avec son moteur local
         engine = Client(local)
