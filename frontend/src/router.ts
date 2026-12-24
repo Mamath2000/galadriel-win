@@ -19,6 +19,7 @@ export type Route =
   | { name: "folder"; id: number }
   | { name: "tag"; id: number }
   | { name: "folders" }
+  | { name: "people"; view?: PeopleView } // personnes et groupes de visages (GalWin)
   | { name: "albums"; edit?: number | "new" }
   | { name: "album"; id: number }
   | { name: "history"; folder?: number; photo?: string } // historique des opérations, annulation, corbeille
@@ -34,6 +35,10 @@ export type Route =
   | { name: "atelier-edit"; id: string; group?: string; n?: number } // retoucher un groupe (à choisir s'il manque) ; n : rang de la photo dans le groupe (0, 1…)
   | { name: "atelier-group" } // groupes validés, export
   | { name: "atelier-review"; id: string }; // un groupe en détail, ordre de ses photos
+
+/** Écran Personnes : une personne (identifiant), ou une des listes de visages à traiter. */
+export type PeopleView = number | "loose" | "lone" | "excluded";
+const PEOPLE: Record<string, PeopleView> = { "a-rattacher": "loose", "sans-nom": "lone", exclus: "excluded" };
 
 /** Filtres de la chronologie, tels qu'écrits dans l'URL (`?filtre=lieu`). */
 export type TimelineFilter = "lieu" | "a-preciser" | "favoris";
@@ -83,6 +88,8 @@ export function parse(hash: string): Route {
     }
     case "dossiers":
       return { name: "folders" };
+    case "personnes":
+      return { name: "people", view: num(a) ?? PEOPLE[a ?? ""] };
     case "partages": {
       if (a === "nouveau") return { name: "share-form", folder: num(new URLSearchParams(query).get("dossier") ?? undefined) };
       return isShareId(a) ? { name: "share-form", id: a } : { name: "shares" };
@@ -135,6 +142,10 @@ export function href(r: Route): string {
       return `#/tag/${r.id}`;
     case "folders":
       return "#/dossiers";
+    case "people":
+      return ["#/personnes", typeof r.view === "string" ? Object.keys(PEOPLE).find((k) => PEOPLE[k] === r.view) : r.view]
+        .filter((v) => v !== undefined)
+        .join("/");
     case "albums":
       return r.edit === undefined ? "#/albums" : `#/albums?modifier=${r.edit === "new" ? "nouveau" : r.edit}`;
     case "album":

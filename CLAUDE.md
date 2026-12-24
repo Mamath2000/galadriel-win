@@ -58,6 +58,9 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
   `Atelier.settled_plan()`, le modifier avec `arrange()` ; date, lieu, tags et EXIF d'une photo passent par `atelier/values.py`.
   Retouche commencée (homelab#490) : EXIF et cadre figés, et les photos ne s'échangent qu'entre groupes entièrement validés ; toute route qui
   déplace des photos ou modifie un groupe passe par `check_move()` / `check_open()` (`atelier/api.py`, `409`).
+- **Personnes** (`app/people/`, moteur local seulement, [docs/personnes.md](docs/personnes.md)) : `state/people/people.db` est un travail humain,
+  jamais reconstruit ni vidé ; toute modification passe par `Store.action()` (annulable), et les tags des photos sont déduits de cet état
+  (`_write_names`), jamais écrits directement. Aucun nom écrit sans confirmation, aucune photo envoyée hors du PC.
 - **Toute route de l'API est classée dans `server/app/auth/policy.py`** (public, session, shared, reader,
   operator, owner) : une route non classée est refusée à tout le monde, propriétaire compris, et `tests/test_auth_policy.py` échoue. Les droits
   sont vérifiés par le serveur ; l'interface ne fait que masquer. Les tests créent leur client avec `authed(app)` (`conftest.py`).

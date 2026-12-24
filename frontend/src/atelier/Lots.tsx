@@ -8,6 +8,7 @@ import { rememberLot } from "./Mosaic";
 import { LotPreview } from "./LotPreview";
 import { JobBar, useJobs } from "./jobs";
 import { Steps } from "./Steps";
+import { PeopleJob } from "../people/AtelierFaces";
 import { hostProcessInbox, useHostLinked } from "../library/hostWindow";
 
 const processInbox = hostProcessInbox(); // dans GalWin seulement
@@ -114,6 +115,7 @@ export function Lots() {
         <div className="at-section-head">
           <h2 id="lots-t">Lots dans l'atelier</h2>
         </div>
+        <PeopleJob />
         {note && <p className="at-meta" role="status">{note}</p>}
         {lots === null ? null : lots.length === 0 ? (
           <div className="at-empty">Aucun lot pour l'instant : analysez les photos arrivées dans la boîte d'arrivée.</div>

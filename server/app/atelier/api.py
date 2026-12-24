@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -50,6 +50,9 @@ from .values import (
     without_group_values,
 )
 from .values import resolve as values_of
+
+if TYPE_CHECKING:
+    from ..people.atelier import AtelierPeople
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +124,7 @@ class StartBody(GroupBody):
 
     options: RetouchOptions
     preset: Literal["phone", "scans"] | None = None  # dernier préréglage choisi, proposé aux autres groupes du lot
+    identify: bool | None = None  # identifier les personnes (moteur local) ; absent : inchangé
     develop: DevelopBody | None = None  # fichier et balance des photos qui ont un RAW ; absent : inchangés
 
 
@@ -340,8 +344,10 @@ def create_router(
     recent: RecentPlaces | None = None,
     *,
     geonames: Database | None = None,
+    people: AtelierPeople | None = None,
 ) -> APIRouter:
-    """`geonames` : la base GeoNames commune ; absente, aucun lieu GeoNames n'est proposé."""
+    """`geonames` : la base GeoNames commune ; absente, aucun lieu GeoNames n'est proposé. `people` : personnes sur les
+    photos, moteur local de GalWin seulement."""
     recent = recent or RecentPlaces(runner.archive.parent / "places.json")
     geodb = geonames
     r = APIRouter(prefix="/api/atelier", tags=["atelier"])
@@ -532,6 +538,9 @@ def create_router(
                 lambda e: previews.thumb(e.id, e.source_file),
             )
 
+            if people:
+                people.wake(asked=True)
+
         try:
             return jobs.start("inbox", "boîte d'arrivée", work).to_dict()
         except ValueError:
@@ -575,6 +584,8 @@ def create_router(
                 placed += len(new)
             except HTTPException as err:
                 log.warning("lot %s : nouvelles photos non rangées (%s)", name, err.detail)
+        if people:
+            people.wake(asked=placed > 0)
         return {"placed": placed}
 
     @r.get("/lots")
@@ -600,6 +611,7 @@ def create_router(
                 "photos": [_photo_out(e, p, i, dates, taken.get(e.id)) for i, e in enumerate(photos)],
                 "groups": [_group_out(g, index, library, dates[g.id], blocked[g.id]) for g in groups],
                 "plan_error": error,
+                "identify": people.identifies(name) if people else None,  # dernier choix du lot ; null : sans objet
             }
         )
 
@@ -881,7 +893,7 @@ def create_router(
 
     def build_group(body: GroupBody, base: Group | None = None) -> Group:
         """Groupe validé (date, label, chemin) ; valeur invalide : 422."""
-        fields = body.model_dump(exclude_unset=True, exclude={"photos", "keep", "preset", "develop"})
+        fields = body.model_dump(exclude_unset=True, exclude={"photos", "keep", "preset", "develop", "identify"})
         try:
             if "date" in fields:
                 fields["date"] = PartialDate.parse(fields["date"]) if fields["date"] else None
@@ -1081,7 +1093,10 @@ def create_router(
         if body.geo:
             g = group_in(p, gid)
             remember(g.place, g.geo)
-        return group_out(gid, p, entries(p))
+        now = entries(p)
+        if people and body.identify is not None:
+            people.choose([now[k] for k in group_in(p, gid).photos if k in now], body.identify)
+        return group_out(gid, p, now)
 
     @r.post("/groups/{gid}/check")
     def check_group(gid: str):

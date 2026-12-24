@@ -130,6 +130,11 @@ class Settings:
         return self.data / "shared" / "geonames" if self.data else self.console_data / "geonames"
 
     @property
+    def models(self) -> Path:
+        """Modèles de reconnaissance des visages, téléchargés au premier usage (moteur local de GalWin)."""
+        return self.data / "shared" / "models" if self.data else self.console_data / "models"
+
+    @property
     def geo_url(self) -> str:
         return sqlite_url(self.geonames / "geonames.db")
 

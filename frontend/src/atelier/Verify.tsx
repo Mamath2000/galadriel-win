@@ -15,6 +15,7 @@ import { ResetDialog } from "./ResetDialog";
 import { useSaver } from "./saver";
 import { Steps } from "./Steps";
 import { TagZone } from "./TagZone";
+import { FaceFrames, FacePanel, useAtelierFaces } from "../people/AtelierFaces";
 
 const FRAMES: { value: CropRatio | null; label: string; title: string }[] = [
   { value: "orig", label: "Origine", title: "Proportion de la photo : le cadre se réduit sans la déformer" },
@@ -67,6 +68,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   const photo = idx !== null ? list?.[idx] : undefined;
   const aside = photo?.state === "discarded"; // mise de côté : montrée grisée, seulement à reprendre
   const editable = !!photo && !photo.error && !aside;
+  const faces = useAtelierFaces(photo, saver.flush); // personnes (GalWin)
   const size = natural && photo && natural.id === photo.id ? natural.size : null;
   const pos = idx !== null ? keptIdx.indexOf(idx) : -1;
   const prev = pos > 0 ? list?.[keptIdx[pos - 1]] : undefined;
@@ -212,6 +214,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   /** `patch` : à enregistrer avec la validation (tags de la précédente). */
   const validate = (patch: PhotoPatch = {}) => {
     if (!photo || photo.error || toFrame || !commitDraft()) return;
+    faces.accept();
     if (photo.state !== "checked") patch = { ...patch, state: "checked" };
     if (Object.keys(patch).length) edit(patch);
     // La prochaine à valider : après celle-ci, sinon depuis le début du groupe.
@@ -424,7 +427,9 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
                 locked={!!photo.crop_ratio}
                 onChange={editable ? (corners) => edit({ corners }) : undefined}
                 onSize={(s) => setNatural({ id: photo.id, size: s })}
-              />
+              >
+                <FaceFrames photo={photo} faces={faces} disabled={!editable} />
+              </CropTool>
               <button className="at-nav prev" aria-label="Photo précédente" onClick={() => step(-1)} disabled={neighbour(-1) === undefined}>‹</button>
               <button className="at-nav next" aria-label="Photo suivante sans la valider" onClick={() => step(1)} disabled={neighbour(1) === undefined}>›</button>
             </div>
@@ -490,6 +495,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               }}
               onExif={() => setExif(true)}
             />
+
+            <FacePanel photo={photo} faces={faces} disabled={!editable} />
 
             <div className="at-block">
               <h2>Tags</h2>

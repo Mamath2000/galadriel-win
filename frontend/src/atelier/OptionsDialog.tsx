@@ -20,7 +20,7 @@ const WBS: [RawWb, string][] = [["auto", "Auto"], ["camera", "Appareil"], ["dayl
 
 /** Options d'un groupe, au début de sa retouche (homelab#487) : toutes facultatives, elles valent pour toutes ses photos.
  * À l'ouverture : celles du groupe s'il en a, sinon le dernier préréglage choisi dans le lot, sinon Téléphone. */
-export function OptionsDialog(p: { group: Group; preset: Preset | null; onClose: () => void; onStarted: (g: Group) => void }) {
+export function OptionsDialog(p: { group: Group; preset: Preset | null; identify: boolean | null; onClose: () => void; onStarted: (g: Group) => void }) {
   const g = p.group;
   const [options, setOptions] = useState<RetouchOptions>(g.options ?? PRESETS[p.preset ?? "phone"]);
   const typed = g.date_origin === "group" ? g.date : null; // une date héritée est montrée, jamais enregistrée
@@ -31,6 +31,7 @@ export function OptionsDialog(p: { group: Group; preset: Preset | null; onClose:
   // Au premier passage seulement : ensuite le choix fait photo par photo n'est pas écrasé (homelab#503).
   const raw = g.raw > 0 && !g.options;
   const [develop, setDevelop] = useState<NonNullable<StartBody["develop"]>>({ source: "raw", wb: "auto" });
+  const [identify, setIdentify] = useState(p.identify);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const known = useKnownTags(true);
@@ -72,6 +73,7 @@ export function OptionsDialog(p: { group: Group; preset: Preset | null; onClose:
     }
     if (tags !== g.tags) body.tags = tags;
     if (raw) body.develop = develop;
+    if (identify !== null) body.identify = identify;
     setBusy(true);
     setError(null);
     try {
@@ -234,6 +236,18 @@ export function OptionsDialog(p: { group: Group; preset: Preset | null; onClose:
                 <h3>Tags</h3>
                 <TagZone id="options" value={tags} onChange={setTags} known={known} />
               </section>
+              {identify !== null && (
+                <section>
+                  <h3>Personnes</h3>
+                  <label className="at-check">
+                    <input type="checkbox" role="switch" checked={identify} onChange={(e) => setIdentify(e.target.checked)} />
+                    Identifier les personnes
+                  </label>
+                  <span className="at-meta">
+                    {identify ? "Les noms proposés se vérifient sur chaque photo." : "Aucun visage proposé ; à demander au besoin sur une photo."}
+                  </span>
+                </section>
+              )}
             </div>
           </div>
         </div>

@@ -225,6 +225,7 @@ export interface LotDetail {
   photos: AtelierPhoto[];
   groups: Group[];
   plan_error: string | null;
+  identify: boolean | null; // identifier les personnes : dernier choix du lot ; null : pas proposé ici
 }
 
 /** Récapitulatif de l'exécution du plan : ce qui sera écrit dans la bibliothèque. */
@@ -306,6 +307,7 @@ export interface GroupBody {
 export interface StartBody extends GroupBody {
   options: RetouchOptions;
   preset?: Preset | null;
+  identify?: boolean; // identifier les personnes (GalWin)
   /** Fichier et balance des photos qui ont un RAW ; absent : inchangés. */
   develop?: { source: "jpeg" | "raw"; wb: RawWb };
 }

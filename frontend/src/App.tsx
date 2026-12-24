@@ -14,6 +14,7 @@ import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
 import { hostPublisher, inHost, useHostLinked, useHostReady } from "./library/hostWindow";
+import { People } from "./people/People";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
 import { Timeline } from "./library/Timeline";
@@ -31,10 +32,12 @@ const ATELIER_VIEW: View = {
   route: { name: "atelier" },
   match: ["atelier", "atelier-lot", "atelier-edit", "atelier-group", "atelier-review"],
 };
+const PEOPLE_VIEW: View = { label: "Personnes", route: { name: "people" }, match: ["people"] };
 const VIEWS: View[] = [
   { label: "Explorer", route: { name: "years" }, match: ["years", "year"] },
   { label: "Chronologie", route: { name: "timeline" }, match: ["timeline"] },
   { label: "Dossiers", route: { name: "folders" }, match: ["folders", "folder"] },
+  PEOPLE_VIEW,
   ATELIER_VIEW,
 ];
 const SHARES_VIEW: View = { label: "Partages", route: { name: "shares" }, match: ["shares", "share-form"] };
@@ -50,7 +53,7 @@ const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publ
 function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
   if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
   if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
-  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "publish") {
+  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "publish" || route.name === "people") {
     if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
     if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
   }
@@ -60,7 +63,7 @@ function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor:
 export default function App() {
   const route = useRoute();
   const { user, canEdit, isOwner, editor, instance, logout } = useAuth();
-  // selon le rôle : l'Atelier demande de pouvoir éditer, Partages et les paramètres sont au propriétaire (le serveur vérifie aussi)
+  // selon le rôle : Personnes et l'Atelier demandent de pouvoir éditer, Partages et les paramètres sont au propriétaire (le serveur vérifie aussi)
   // la fenêtre de GalWin peut s'annoncer après le premier rendu (`pywebviewready`)
   useHostReady();
   const publisher = hostPublisher() !== null;
@@ -68,7 +71,7 @@ export default function App() {
   const linked = useHostLinked();
   const online = !inHost() || linked === true;
   const views = [
-    ...VIEWS.filter((v) => canEdit || v !== ATELIER_VIEW),
+    ...VIEWS.filter((v) => canEdit || (v !== ATELIER_VIEW && v !== PEOPLE_VIEW)),
     ...(!online ? [] : isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),
     ...(isOwner && editor && publisher && online ? [PUBLISH_VIEW] : []),
   ];
@@ -214,6 +217,8 @@ export default function App() {
         <Shares />
       ) : route.name === "share-form" ? (
         <ShareForm key={`${route.id ?? "new"}-${route.folder ?? ""}`} id={route.id} folder={route.folder} />
+      ) : route.name === "people" ? (
+        <People view={route.view} />
       ) : route.name === "publish" ? (
         <Publish />
       ) : route.name === "account" ? (

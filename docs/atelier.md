@@ -284,6 +284,8 @@ raccourcis et la bande de vignettes ; à droite le fichier, les propriétés, le
   connus rangés par catégorie (Thème, Personne, Lieu) ; un clic ajoute ou retire un tag ; chaque catégorie se replie
   (elle ne montre alors que les tags appliqués). Un tag créé sur une photo est proposé aussitôt sur les suivantes, en tête
   de sa catégorie. Les tags du groupe sont affichés grisés. **Tags de la précédente** les ajoute à ceux de la photo.
+- **Personnes** (GalWin) : visages encadrés avec le nom proposé, à changer ou ignorer d'un clic, voir
+  [Personnes](personnes.md#dans-latelier).
 - **Mettre de côté** reste possible ; quand toutes les photos du groupe sont validées : **Groupes du lot →**, puis
   **Groupes →** quand tous le sont.
 - **Photo mise de côté** : elle reste à sa place dans la bande de vignettes, **grisée** ; ‹ ›, Entrée et **Valider,
