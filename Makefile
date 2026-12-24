@@ -173,8 +173,10 @@ lint: ## Vérifications statiques : ruff (format + règles) et typage du front (
 	cd server && $(PY) -m ruff check app tests
 	cd frontend && npx tsc --noEmit
 
-test: ## Tests unitaires du back (pytest)
-	cd server && $(PY) -m pytest -q
+# Un processus par cœur, 8 au plus ; un seul processus : make test PYTEST_PARALLEL=
+PYTEST_PARALLEL ?= -n auto --maxprocesses 8 --dist worksteal
+test: ## Tests unitaires du back (pytest, en parallèle)
+	cd server && $(PY) -m pytest -q $(PYTEST_PARALLEL)
 
 build: ## Build du front : Galadriel (frontend/dist) et la console (frontend/dist-console)
 	cd frontend && npm run build

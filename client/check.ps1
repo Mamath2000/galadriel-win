@@ -19,7 +19,7 @@ Push-Location "$root\server"
 try {
     Step "ruff format" { & $py -m ruff format --check app tests }
     Step "ruff check" { & $py -m ruff check app tests }
-    if (-not $SkipTests) { Step "pytest" { & $py -m pytest -q } }
+    if (-not $SkipTests) { Step "pytest" { & $py -m pytest -q -n auto --maxprocesses 8 --dist worksteal } }
 } finally { Pop-Location }
 
 Push-Location "$root\frontend"
