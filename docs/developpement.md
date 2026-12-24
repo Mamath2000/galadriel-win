@@ -31,6 +31,7 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 |---|---|
 | `make dev` / `make start` / `make stop` | Développement : Galadriel et la console (API + Vite) / API seule comme en production / arrêt |
 | `make dev-syncthing` | Syncthing d'essai sur les données de dev, à lancer à côté de `make dev` (Docker ; Ctrl-C l'arrête) : dans la console, écran Syncthing, donner `http://localhost:8384` et la clé de son interface |
+| `make dev-syncthing-stop` | Arrête le Syncthing d'essai ; sa configuration et sa clé sont gardées |
 | `make logs [N=100]` | Suit le journal de `make start` |
 | `make fmt` / `make lint` / `make test` | ruff format ; ruff + `tsc` ; pytest, un processus par cœur, 8 au plus (`make test PYTEST_PARALLEL=` : un seul) |
 | `make check` | lint + tests + build : ce que lance la CI |

@@ -167,6 +167,7 @@ doit pas être publiée). La synchro ne dépend donc ni de l'adresse publique de
 | « La synchro n'est pas encore réglée sur ce serveur » | Clé non saisie dans la console (écran Syncthing), ou la console n'a pas encore joint Syncthing |
 | Console : « Syncthing ne voit pas …/.galadriel-mount » | Le volume `GALADRIEL_INBOX` manque au service `syncthing` : sans lui, les scans arriveraient dans le conteneur et seraient perdus |
 | Console : « clé de l'API refusée » | La clé a changé dans Syncthing : la copier de nouveau dans la console, écran Syncthing |
+| Console : « CERTIFICATE_VERIFY_FAILED » | Adresse en `https://` : le certificat de Syncthing est auto-signé, la console le refuse. Saisir `http://galadriel-syncthing:8384` (réseau du compose, la clé ne quitte pas l'hôte) et ressaisir la clé |
 | « Recherche du téléphone » ne finit pas | Syncthing-Fork arrêté (conditions d'exécution), serveur non ajouté sur le téléphone, relais désactivés (hors Wi-Fi), ou mauvais caractères |
 | Un partage n'apparaît pas dans Mon compte | Appareil du serveur non activé dans ce partage, ou partage refusé (la raison y est affichée) |
 | Le dossier reste « Non synchronisé » ou « Déconnecté » | Téléphone hors ligne, ou relais désactivés (hors Wi-Fi) |
