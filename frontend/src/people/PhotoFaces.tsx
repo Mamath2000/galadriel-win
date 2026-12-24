@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { store } from "../library/folderParts";
+import { people, type Action, type Look } from "./api";
+import { FaceFrames, FacePanel, type Faces } from "./AtelierFaces";
+
+/** Personnes d'une photo de la bibliothèque, dans la visionneuse (GalWin seulement, jamais dans un partage) : cadres sur
+ * l'image, et leur liste dans la colonne d'informations. */
+
+const KEY = "gal.faces";
+/** L'image affichée est déjà à l'endroit et entière. */
+const WHOLE = { rotate: 0, flip: false, corners: null } as const;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface PhotoFaces extends Faces {
+  shown: boolean;
+  toggle: () => void;
+}
+
+/** `uid` : null si l'on ne peut pas modifier la photo. `rev` : change quand l'image a changé. `onNamed` : les noms sont
+ * écrits dans la photo. */
+export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => void): PhotoFaces {
+  const [state, setState] = useState<{ uid: string; rev: number; look: Look } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, select] = useState<number | null>(null);
+  const [shown, setShown] = useState(() => store.get(KEY) !== "0");
+  const [turn, setTurn] = useState(0); // relire maintenant
+  const now = useRef(uid);
+  now.current = uid;
+  const named = useRef(onNamed);
+  named.current = onNamed;
+
+  useEffect(() => {
+    select(null);
+    setError(null);
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    let live = true;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const look = await people.photo(uid);
+        if (!live) return;
+        setState({ uid, rev, look });
+        if (look.status === "waiting") timer = window.setTimeout(tick, 700);
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    };
+    void tick();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [uid, rev, turn]);
+
+  const run = useCallback(async (what: () => Promise<unknown>) => {
+    const at = now.current;
+    let ok = false;
+    try {
+      await what();
+      ok = true;
+      if (now.current === at) {
+        setError(null);
+        select(null);
+      }
+    } catch (e) {
+      if (now.current === at) setError((e as Error).message);
+    }
+    setTurn((t) => t + 1);
+    return ok;
+  }, []);
+
+  const act = async (a: Action) => {
+    if (!(await run(() => people.act(a)))) return;
+    // les tags sont écrits en tâche de fond : la photo affichée est relue ensuite
+    for (let i = 0; i < 20; i++) {
+      await wait(500);
+      const names = await people.poll().then((o) => o.names, () => null);
+      if (!names || !(names.writing || names.pending)) break;
+    }
+    named.current();
+  };
+
+  return {
+    look: state && state.uid === uid && state.rev === rev ? state.look : null,
+    error,
+    selected,
+    select,
+    act,
+    ignore: (f) => void act({ kind: f.excluded ? "restore" : "exclude", faces: [f.id] }),
+    search: () => uid && void run(() => people.analyze({ uids: [uid] })),
+    shown,
+    toggle: () => {
+      store.set(KEY, shown ? "0" : "1");
+      setShown(!shown);
+    },
+  };
+}
+
+/** Cadres posés sur l'image telle qu'elle est affichée. `ready` : image chargée. */
+export function PhotoFrames({ img, ready, faces }: { img: React.RefObject<HTMLImageElement | null>; ready: boolean; faces: PhotoFaces }) {
+  const [box, setBox] = useState<React.CSSProperties | null>(null);
+  useEffect(() => {
+    const el = img.current;
+    if (!ready || !el) return setBox(null);
+    const place = () => {
+      const scale = Math.min(el.clientWidth / el.naturalWidth, el.clientHeight / el.naturalHeight); // object-fit: contain
+      const [width, height] = [el.naturalWidth * scale, el.naturalHeight * scale];
+      setBox({ width, height, left: el.offsetLeft + (el.clientWidth - width) / 2, top: el.offsetTop + (el.clientHeight - height) / 2 });
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(el);
+    if (el.parentElement) watch.observe(el.parentElement);
+    return () => watch.disconnect();
+  }, [img, ready, faces.look]);
+  if (!box || !faces.shown || !faces.look?.faces.length) return null;
+  return (
+    <div className="ppl-over" style={box}>
+      <FaceFrames photo={WHOLE} faces={faces} disabled={false} />
+    </div>
+  );
+}
+
+export function PhotoPeople({ faces }: { faces: PhotoFaces }) {
+  return <FacePanel photo={WHOLE} faces={faces} disabled={false} library />;
+}
+
+/** Affiche ou masque les cadres ; le choix est gardé. */
+export function FacesToggle({ faces }: { faces: PhotoFaces }) {
+  return (
+    <button
+      className={`icon-btn ${faces.shown ? "fav" : ""}`}
+      aria-pressed={faces.shown}
+      aria-label="Cadres et noms des personnes"
+      title={faces.shown ? "Masquer les cadres et les noms" : "Montrer les cadres et les noms"}
+      onClick={faces.toggle}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+        <circle cx="12" cy="10" r="2.6" />
+        <path d="M7.5 17c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6" />
+      </svg>
+    </button>
+  );
+}

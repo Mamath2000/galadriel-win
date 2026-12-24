@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 from conftest import authed, inst
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy import select
 
 from app.atelier.files import PhotoFile
@@ -478,6 +478,81 @@ def test_an_edited_photo_keeps_the_names_of_its_faces(world):
     assert world.analyze("Plage")["faces"] == 2
     after = next(g for g in world.loose() if g["id"] == group["id"])
     assert {f["id"] for f in after["faces"]} == {f["id"] for f in group["faces"]}
+
+
+# --- une photo dans la visionneuse ---
+
+
+def see_photo(world, name: str) -> dict:
+    r = world.client.get(f"/api/people/photos/{world.uid(name)}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def identify(world, name: str) -> dict:
+    r = world.client.post("/api/people/analyze", json={"uids": [world.uid(name)]})
+    assert r.status_code == 202, r.text
+    world.people.wait()
+    return see_photo(world, name)
+
+
+def test_a_photo_shows_its_faces_once_identified(world):
+    assert see_photo(world, "p3.jpg")["status"] == "new" and not FakeEngine.seen  # la regarder ne lance rien
+    look = identify(world, "p3.jpg")
+    assert look["status"] == "done" and FakeEngine.seen == ["p3.jpg"]
+    assert [f["box"] for f in look["faces"]] == [[0.1, 0.2, 0.2, 0.3], [0.4, 0.2, 0.2, 0.3]]
+    assert see_photo(world, "p1.jpg")["status"] == "new"  # les autres n'en ont pas eu
+    world.act("name", faces=[look["faces"][0]["id"]], name="Paul")
+    paul, luc = see_photo(world, "p3.jpg")["faces"]
+    assert (paul["state"], paul["person"]["name"], luc["person"]) == ("confirmed", "Paul", None)
+    assert see_photo(world, "p3.jpg")["status"] == "done"  # le tag écrit change le fichier, pas l'image
+    world.act("exclude", faces=[luc["id"]])
+    assert [f["excluded"] for f in see_photo(world, "p3.jpg")["faces"]] == [False, True]
+    assert identify(world, "rien.jpg") == {"status": "done", "error": None, "rotate": 0, "faces": []}
+    assert world.client.get("/api/people/photos/inconnue").status_code == 404
+
+
+def test_a_photo_that_cannot_be_identified_says_why(world, monkeypatch):
+    del FakeEngine.shown["p1.jpg"]
+    assert identify(world, "p1.jpg")["error"] == "photo illisible"
+
+    def offline(_models):
+        raise OSError("modèles introuvables")
+
+    monkeypatch.setattr(engine, "load", offline)
+    look = identify(world, "p2.jpg")
+    assert (look["status"], look["error"]) == ("error", "modèles introuvables")
+    assert see_photo(world, "p3.jpg")["status"] == "new"
+
+
+def test_frames_follow_a_turned_photo_and_leave_a_replaced_one(world):
+    look = identify(world, "p1.jpg")
+    path = next(world.paths.library.rglob("p1.jpg"))
+    scan = Scanner(inst(world.app).db, world.paths.library, world.paths.thumbs).scan
+    run_once(["-overwrite_original", "-n", "-Orientation=6", str(path)])
+    scan()
+    turned = see_photo(world, "p1.jpg")
+    assert turned["status"] == "done" and [f["id"] for f in turned["faces"]] == [f["id"] for f in look["faces"]]
+    assert turned["faces"][0]["box"] == pytest.approx([0.5, 0.1, 0.3, 0.2])
+    jpeg(path, 99)
+    scan()
+    assert see_photo(world, "p1.jpg") == {"status": "new", "error": None, "rotate": 0, "faces": []}
+
+
+@pytest.mark.parametrize("old", range(1, 9))
+@pytest.mark.parametrize("new", range(1, 9))
+def test_reoriented_frames_match_the_pixels(old, new):
+    raw = Image.new("L", (100, 60))
+    raw.paste(255, (10, 20, 40, 30))
+
+    def frame(orientation):
+        img = raw.copy()
+        img.getexif()[0x0112] = orientation
+        img = ImageOps.exif_transpose(img)
+        x0, y0, x1, y1 = img.getbbox()
+        return x0 / img.width, y0 / img.height, (x1 - x0) / img.width, (y1 - y0) / img.height
+
+    assert engine.reoriented(frame(old), old, new) == pytest.approx(frame(new))
 
 
 # --- copie pour le serveur ---

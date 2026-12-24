@@ -22,7 +22,8 @@ function inFrame({ box: [x, y, w, h] }: AtelierFace, frame: Point[] | null): boo
   return sides.every((s) => s >= 0) || sides.every((s) => s <= 0);
 }
 
-export interface AtelierFaces {
+/** Ce que les cadres et la liste savent d'une photo, de l'atelier ou de la bibliothèque. */
+export interface Faces {
   look: Look | null;
   error: string | null;
   selected: number | null;
@@ -30,9 +31,14 @@ export interface AtelierFaces {
   act: (a: Action) => Promise<void>;
   ignore: (f: AtelierFace) => void;
   search: () => void;
+}
+
+export interface AtelierFaces extends Faces {
   /** En validant la photo : les noms proposés sûrs, tels qu'affichés et gardés par le cadre, sont acceptés. */
   accept: () => void;
 }
+
+type Placed = Pick<AtelierPhoto, "rotate" | "flip" | "corners">;
 
 /** `flush` : enregistre la photo d'abord ; le sens qu'on lui donne compte pour trouver les visages. */
 export function useAtelierFaces(photo: AtelierPhoto | undefined, flush: () => Promise<void>): AtelierFaces {
@@ -118,7 +124,7 @@ const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" 
 const label = (f: AtelierFace) => (f.excluded ? "Ignoré" : f.person ? `${f.person.name}${f.state === "guess" ? " ?" : ""}` : "Qui est-ce ?");
 
 /** Cadres des visages, posés sur l'image tournée ; à placer dans la zone de recadrage, qui porte le miroir. */
-export function FaceFrames({ photo, faces, disabled }: { photo: AtelierPhoto; faces: AtelierFaces; disabled: boolean }) {
+export function FaceFrames({ photo, faces, disabled }: { photo: Placed; faces: Faces; disabled: boolean }) {
   return (
     <>
       {faces.look?.faces.map((f) => {
@@ -150,7 +156,8 @@ export function FaceFrames({ photo, faces, disabled }: { photo: AtelierPhoto; fa
   );
 }
 
-export function FacePanel({ photo, faces, disabled }: { photo: AtelierPhoto; faces: AtelierFaces; disabled: boolean }) {
+/** `library` : dans la visionneuse, sans validation de la photo : un nom proposé s'y confirme toujours d'un clic. */
+export function FacePanel({ photo, faces, disabled, library = false }: { photo: Placed; faces: Faces; disabled: boolean; library?: boolean }) {
   const { look } = faces;
   const [known, setKnown] = useState<PersonInfo[]>([]);
   useEffect(() => {
@@ -159,12 +166,13 @@ export function FacePanel({ photo, faces, disabled }: { photo: AtelierPhoto; fac
   if (!look && !faces.error) return null;
   const list = look?.faces ?? [];
   return (
-    <div className="at-block ppl-panel">
-      <h2>Personnes</h2>
+    <div className={`${library ? "vw-block" : "at-block"} ppl-panel`}>
+      {library ? <span className="lbl">Personnes</span> : <h2>Personnes</h2>}
       {faces.error && <span className="error">{faces.error}</span>}
       {look?.status === "waiting" && <span className="at-meta" role="status">Recherche des visages…</span>}
       {look?.status === "error" && <span className="error">Visages non cherchés : {look.error}</span>}
       {look?.status === "off" && <span className="at-meta">Ce groupe n'est pas identifié.</span>}
+      {look?.status === "new" && <span className="at-meta">Visages pas encore cherchés sur cette photo.</span>}
       {look?.status === "done" && !list.length && <span className="at-meta">Aucun visage trouvé.</span>}
       {list.map((f) => {
         const cut = !inFrame(f, photo.corners);
@@ -180,13 +188,13 @@ export function FacePanel({ photo, faces, disabled }: { photo: AtelierPhoto; fac
               ) : f.excluded ? (
                 <span>Pas de tag</span>
               ) : f.state === "auto" ? (
-                <span>Accepté à la validation</span>
+                <span>{library ? "Proposé : à confirmer" : "Accepté à la validation"}</span>
               ) : f.state === "guess" ? (
                 <span>Pas sûr : à confirmer</span>
               ) : null}
             </div>
-            {ask && f.state === "guess" && (
-              <button className="btn small primary" disabled={disabled} onClick={() => faces.act({ kind: "name", faces: [f.id], person: f.person!.id })}>
+            {ask && f.person && (f.state === "guess" || (library && f.state === "auto")) && (
+              <button className="btn small primary" disabled={disabled} onClick={() => void faces.act({ kind: "name", faces: [f.id], person: f.person!.id })}>
                 Oui
               </button>
             )}
@@ -199,16 +207,16 @@ export function FacePanel({ photo, faces, disabled }: { photo: AtelierPhoto; fac
               {f.excluded ? "Reprendre" : "Ignorer"}
             </button>
             {open && (
-              <div className="ppl-choose" ref={reveal}>
+              <div className="ppl-choose" ref={reveal} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), faces.select(null))}>
                 <PersonPicker ask="C'est :" people={known} busy={false} onPick={(who) => void faces.act({ kind: "name", faces: [f.id], ...who })} />
               </div>
             )}
           </div>
         );
       })}
-      {look && look.status !== "waiting" && (
+      {look && look.status !== "waiting" && !(library && look.status === "done") && (
         <button className="btn small" disabled={disabled} onClick={faces.search}>
-          {look.status === "off" ? "Détecter sur cette photo" : look.status === "error" ? "Réessayer" : "Chercher de nouveau"}
+          {look.status === "new" ? "Identifier les personnes" : look.status === "off" ? "Détecter sur cette photo" : look.status === "error" ? "Réessayer" : "Chercher de nouveau"}
         </button>
       )}
     </div>

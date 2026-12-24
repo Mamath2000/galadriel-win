@@ -112,6 +112,19 @@ def unrotated(box: tuple[float, float, float, float], rotate: int) -> tuple[floa
     return {0: box, 90: (y, 1 - x - w, h, w), 180: (1 - x - w, 1 - y - h, w, h), 270: (1 - y - h, x, h, w)}[rotate]
 
 
+def reoriented(box: tuple[float, float, float, float], old: int, new: int) -> tuple[float, float, float, float]:
+    """Cadre d'une image redressée selon l'orientation EXIF `old`, dans la même image redressée selon `new`."""
+
+    def upright(u: float, v: float, orientation: int) -> tuple[float, float]:
+        u, v = (v, u) if orientation >= 5 else (u, v)  # 5 à 8 : largeur et hauteur échangées
+        return (1 - u if orientation in (2, 3, 6, 7) else u), (1 - v if orientation in (3, 4, 7, 8) else v)
+
+    back = {6: 8, 8: 6}.get(old, old)  # les autres sont leur propre inverse
+    x, y, w, h = box
+    (ax, ay), (bx, by) = (upright(*upright(px, py, back), new) for px, py in ((x, y), (x + w, y + h)))
+    return min(ax, bx), min(ay, by), abs(bx - ax), abs(by - ay)
+
+
 def _load(path: Path, orientation: int | None = None) -> np.ndarray:
     """Image BGR redressée, réduite à MAX_SIDE. `orientation` : celle à appliquer au lieu de celle du fichier."""
     if path.suffix.lower() in RAW_EXTS:

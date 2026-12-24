@@ -131,6 +131,10 @@ le dossier de la photo).
 Date, lieu, description et tags sont **écrits dans le fichier** ([Écriture dans les fichiers](bibliotheque.md#écriture-dans-les-fichiers)).
 Le **favori** (étoile) reste dans la base, sauvegardé par l'export JSON ([Base de données](base-de-donnees.md#sauvegarde-et-reconstruction)).
 
+Dans GalWin, les visages déjà cherchés sont encadrés sur la photo, avec leur nom (`people/PhotoFaces.tsx`) : voir
+[Personnes](personnes.md). Le bouton « Cadres et noms des personnes » les masque, et ce choix est gardé. Rien de cela n'existe dans un
+partage ni sur le serveur.
+
 ## Diaporama
 
 Bouton **Présentation** d'un dossier (bibliothèque et galerie de partage : ses photos, sous-dossiers compris) ou de la

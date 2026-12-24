@@ -174,6 +174,7 @@ _add(
     "/api/people/groups/{group_id}/cut",
     "/api/people/job",
     "/api/people/persons/{person_id}",
+    "/api/people/photos/{uid}",
 )
 _add(
     "operator",
