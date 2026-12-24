@@ -41,7 +41,7 @@ main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées
 - **Boîte de départ de la retouche** : l'interrupteur « Identifier les personnes », activé au départ, puis repris du
   dernier choix fait dans le lot. Coupé, GalWin oublie les visages du groupe ; « Détecter sur cette photo » les cherche
   sur une seule.
-- **Retoucher** : chaque visage est encadré avec le nom proposé. Un clic sur le nom le change, la croix ignore le visage,
+- **Retoucher** : chaque visage est encadré avec le nom proposé, en couleur s'il est sûr, suivi d'un « ? » s'il est douteux. Un clic sur le nom le change, la croix ignore le visage,
   un second clic le reprend. « Valider, suivante » accepte les noms sûrs affichés ; un nom douteux attend un « Oui ».
 - « Valider tout le groupe » n'accepte aucun nom : les photos n'ont pas été vues. Ils restent à confirmer dans Personnes.
 - À l'export, les noms confirmés deviennent des tags, et les visages suivent la photo dans la bibliothèque. Un visage dont
@@ -54,6 +54,9 @@ Un tag de personne d'une photo publiée est visible des destinataires d'un parta
 ## Règles
 
 - Deux visages d'une même photo ne sont jamais dans le même groupe.
+- Une personne n'est proposée qu'une fois par photo, au visage qui lui ressemble le plus ; l'autre reçoit la suivante si
+  elle lui ressemble assez, avec un « ? ». On peut toujours la choisir à la main (reflet, montage). Un groupe garde
+  toutefois sa personne si elle est déjà ailleurs sur 10 % de ses photos au plus.
 - Un groupe confirmé n'est jamais modifié par une analyse. Les nouveaux visages qui ressemblent à une personne forment un
   groupe « à confirmer » ; une fois confirmé, il est réuni au groupe de cette personne qui lui ressemble.
 - « Ce n'est pas elle » et « séparés » sont retenus : jamais reproposé, jamais réuni.

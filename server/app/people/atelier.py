@@ -332,22 +332,50 @@ class AtelierPeople:
     @staticmethod
     def _faces(c: sqlite3.Connection, photo: int) -> list[dict]:
         rows = c.execute(
-            "SELECT f.id, f.x, f.y, f.w, f.h, f.excluded, f.grp, g.state, n.id who, n.name FROM face f"
+            "SELECT f.id, f.x, f.y, f.w, f.h, f.excluded, f.grp, f.vector, g.state, n.id who, n.name FROM face f"
             " LEFT JOIN grp g ON g.id = f.grp LEFT JOIN person n ON n.id = coalesce(g.person, g.guess)"
             " WHERE f.photo = ? ORDER BY f.x",
             (photo,),
-        )
+        ).fetchall()
+        twice = AtelierPeople._twice(c, rows)
         return [
             {
                 "id": r["id"],
                 "box": [r["x"], r["y"], r["w"], r["h"]],
                 "excluded": bool(r["excluded"]),
                 "group": r["grp"],
-                "state": r["state"] or ("guess" if r["who"] else None),
-                "person": {"id": r["who"], "name": r["name"]} if r["who"] else None,
+                "state": None if r["id"] in twice else r["state"] or ("guess" if r["who"] else None),
+                "person": {"id": r["who"], "name": r["name"]} if r["who"] and r["id"] not in twice else None,
             }
             for r in rows
         ]
+
+    @staticmethod
+    def _twice(c: sqlite3.Connection, rows: list[sqlite3.Row]) -> set[int]:
+        """Visages dont le nom proposé est déjà celui d'un autre visage de la photo : un grand groupe garde sa personne
+        même si quelques-unes de ses photos la montrent déjà. Le visage confirmé, sinon sûr, sinon le plus ressemblant
+        la garde ; un nom confirmé n'est jamais retiré."""
+        by_person: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for r in rows:
+            if r["who"]:
+                by_person[r["who"]].append(r)
+        out: set[int] = set()
+        for who, same in by_person.items():
+            if len(same) < 2:
+                continue
+            known = c.execute(
+                "SELECT f.vector FROM face f JOIN grp g ON g.id = f.grp WHERE g.person = ? AND g.state = 'confirmed'",
+                (who,),
+            ).fetchall()
+            mean = np.sum([np.frombuffer(k["vector"], np.float32) for k in known], axis=0) if known else None
+
+            def rank(r: sqlite3.Row, mean=mean) -> tuple[int, float]:
+                near = float(np.frombuffer(r["vector"], np.float32) @ mean) if mean is not None else 0.0
+                return ("confirmed", "auto", None).index(r["state"]), -near
+
+            keep = min(same, key=rank)["id"]
+            out |= {r["id"] for r in same if r["id"] != keep and r["state"] != "confirmed"}
+        return out
 
     def detect(self, e: PhotoEntry) -> dict:
         """« Détecter sur cette photo » : même si son groupe n'est pas identifié, ou pour chercher de nouveau."""

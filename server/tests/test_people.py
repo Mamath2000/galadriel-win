@@ -769,3 +769,43 @@ def test_a_database_of_the_first_version_is_upgraded(tmp_path):
         assert c.execute("SELECT name FROM person").fetchone()[0] == "Paul"
         assert c.execute("SELECT count(*) FROM photo WHERE atelier IS NULL").fetchone()[0] == 0
         assert c.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_a_person_is_proposed_once_per_photo(workshop):
+    """Deux visages qui ressemblent à Paul sur une photo : un seul reçoit son nom, le choix à la main reste libre."""
+    workshop.arrive(a=[("paul", 91), ("paul", 92)], b=[("paul", 93)])
+    assert sorted(workshop.who("a"), key=str) == [("Paul", "auto"), (None, None)]
+    named, other = sorted(workshop.look("a")["faces"], key=lambda f: f["person"] is None)
+    workshop.act("confirm", pairs=[[named["id"], named["person"]["id"]]])
+    assert sorted(workshop.who("a"), key=str) == [("Paul", "confirmed"), (None, None)]
+    workshop.act("name", faces=[other["id"]], person=named["person"]["id"])
+    assert workshop.who("a") == [("Paul", "confirmed")] * 2
+
+
+def test_the_best_face_takes_the_name_and_the_other_gets_the_next_one_in_doubt():
+    paul, luc, nora = 1, 2, 3
+    ranked = {
+        10: [(0.60, paul), (0.45, luc)],  # le même photo que 11 : le plus ressemblant garde Paul
+        11: [(0.50, paul), (0.40, luc)],
+        12: [(0.55, paul), (0.20, nora)],  # autre photo : Paul aussi
+        13: [(0.50, nora), (0.10, luc)],  # Nora y est déjà confirmée, et personne d'autre ne ressemble
+        14: [(0.70, luc), (0.69, paul)],  # hésitation : passe après les noms sûrs, même moins ressemblants
+        15: [(0.40, luc)],
+    }
+    photos = {10: {1}, 11: {1}, 12: {2}, 13: {3}, 14: {4}, 15: {4}}
+    assert People._share_out(ranked, photos, {nora: {3}}) == {
+        10: (paul, None),
+        11: (None, luc),
+        12: (paul, None),
+        14: (None, paul),
+        15: (luc, None),
+    }
+
+
+def test_a_large_group_does_not_repeat_a_name_on_one_photo(workshop):
+    """Un groupe garde sa personne malgré une photo où elle est déjà ; cette photo ne la montre qu'une fois."""
+    workshop.arrive(a=[("paul", 91), ("nora", 92)])
+    first, second = workshop.look("a")["faces"]
+    with workshop.people.store.tx() as c:
+        c.execute("UPDATE grp SET person = ?, state = 'auto' WHERE id = ?", (first["person"]["id"], second["group"]))
+    assert workshop.who("a") == [("Paul", "auto"), (None, None)]

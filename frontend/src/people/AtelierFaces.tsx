@@ -114,7 +114,8 @@ export function useAtelierFaces(photo: AtelierPhoto | undefined, flush: () => Pr
 /** Le choix du nom s'ouvre dans une colonne qui défile. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
-const label = (f: AtelierFace) => (f.excluded ? "Ignoré" : f.person ? `${f.person.name}${f.state === "confirmed" ? "" : " ?"}` : "Qui est-ce ?");
+/** Le « ? » dit un doute, et seulement un doute. */
+const label = (f: AtelierFace) => (f.excluded ? "Ignoré" : f.person ? `${f.person.name}${f.state === "guess" ? " ?" : ""}` : "Qui est-ce ?");
 
 /** Cadres des visages, posés sur l'image tournée ; à placer dans la zone de recadrage, qui porte le miroir. */
 export function FaceFrames({ photo, faces, disabled }: { photo: AtelierPhoto; faces: AtelierFaces; disabled: boolean }) {
@@ -122,7 +123,7 @@ export function FaceFrames({ photo, faces, disabled }: { photo: AtelierPhoto; fa
     <>
       {faces.look?.faces.map((f) => {
         const b = bounds(corners(f.box).map((c) => toView(c, photo.rotate)));
-        const cls = [f.excluded && "off", !inFrame(f, photo.corners) && "out", f.state === "confirmed" && "sure", faces.selected === f.id && "on"];
+        const cls = [f.excluded && "off", !inFrame(f, photo.corners) && "out", (f.state === "confirmed" || f.state === "auto") && "sure", faces.selected === f.id && "on"];
         return (
           <div
             key={f.id}

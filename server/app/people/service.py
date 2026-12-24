@@ -441,24 +441,20 @@ class People:
                 if groups[other][0]["state"] == "confirmed":
                     separated[g].add(groups[other][0]["person"])
         votes = self._tag_votes(c, [r for g in todo for r in groups[g]])
+        ranked: dict[int, list[tuple[float, int]]] = {}  # groupe -> (ressemblance, personne), la meilleure d'abord
         for i, g in enumerate(todo):
-            faces = groups[g]
-            no = separated[g].union(*(refused[r["id"]] for r in faces))
-            photos = {r["photo"] for r in faces}
+            no = separated[g].union(*(refused[r["id"]] for r in groups[g]))
             scores: dict[int, float] = {}
             for j, k in enumerate(known):
                 who = groups[k][0]["person"]
-                if who in no or len(photos & present[who]) > OVERLAP * len(photos):
-                    continue
-                scores[who] = max(scores.get(who, -1.0), float(sim[i, j]))
-            ranked = sorted(scores.items(), key=lambda kv: -kv[1])
-            person = guess = None
-            if ranked and ranked[0][1] >= GUESS:
-                lead = ranked[0][1] - (ranked[1][1] if len(ranked) > 1 else -1.0)
-                if ranked[0][1] >= cluster.THRESHOLD and lead >= MARGIN:
-                    person = ranked[0][0]
-                else:
-                    guess = ranked[0][0]
+                if who not in no:
+                    scores[who] = max(scores.get(who, -1.0), float(sim[i, j]))
+            ranked[g] = sorted(((v, who) for who, v in scores.items()), reverse=True)
+        chosen = self._share_out(ranked, {g: {r["photo"] for r in groups[g]} for g in todo}, present)
+        for g in todo:
+            faces = groups[g]
+            no = separated[g].union(*(refused[r["id"]] for r in faces))
+            person, guess = chosen.get(g, (None, None))
             # Déjà taguée à la main : une photo à un seul visage et une seule personne dit qui c'est.
             names = {votes[r["id"]] for r in faces if r["id"] in votes}
             if len({_key(n) for n in names}) == 1:
@@ -472,6 +468,34 @@ class People:
                 "UPDATE grp SET person = ?, state = ?, guess = ? WHERE id = ? AND (person IS NOT ? OR guess IS NOT ?)",
                 (person, "auto" if person else None, guess, g, person, guess),
             )
+
+    @staticmethod
+    def _share_out(
+        ranked: dict[int, list[tuple[float, int]]], photos: dict[int, set[int]], present: dict[int, set[int]]
+    ) -> dict[int, tuple[int | None, int | None]]:
+        """Groupe -> (personne sûre, personne douteuse). Une personne n'est qu'une fois sur une photo : là où deux
+        visages lui ressemblent, le plus ressemblant la prend. L'autre reçoit la suivante, jamais comme sûre."""
+        taken: dict[int, set[int]] = defaultdict(set, {who: set(p) for who, p in present.items()})
+
+        def free(g: int, who: int) -> bool:
+            return len(photos[g] & taken[who]) <= OVERLAP * len(photos[g])
+
+        out: dict[int, tuple[int | None, int | None]] = {}
+        sure = []
+        for g, best in ranked.items():
+            lead = best[0][0] - (best[1][0] if len(best) > 1 else -1.0) if best else 0.0
+            if best and best[0][0] >= cluster.THRESHOLD and lead >= MARGIN:
+                sure.append((*best[0], g))
+        for _, who, g in sorted(sure, key=lambda t: (-t[0], t[2])):
+            if free(g, who):
+                out[g] = (who, None)
+                taken[who] |= photos[g]
+        doubts = [(v, who, g) for g, best in ranked.items() if g not in out for v, who in best if v >= GUESS]
+        for _, who, g in sorted(doubts, key=lambda t: (-t[0], t[2])):
+            if g not in out and free(g, who):
+                out[g] = (None, who)
+                taken[who] |= photos[g]
+        return out
 
     def _tag_votes(self, c: sqlite3.Connection, faces: list[sqlite3.Row]) -> dict[int, str]:
         """Visage -> nom, pour les photos à un seul visage qui portent un seul tag de personne, posé à la main."""

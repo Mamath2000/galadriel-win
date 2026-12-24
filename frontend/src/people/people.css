@@ -63,12 +63,16 @@
 
 /* Personnes dans Retoucher */
 .ppl-frame { position: absolute; z-index: 1; border: 2px solid var(--accent); border-radius: 6px; pointer-events: none; }
-.ppl-frame.sure { border-color: #fff; }
+.ppl-frame:not(.sure, .off, .out) { border-style: dotted; border-color: #fff; }
+.ppl-frame.sure:not(.off, .out) .ppl-tag { background: var(--accent); }
+.ppl-frame.sure:not(.off, .out) .ppl-tag button { color: var(--accent-ink); }
+.ppl-frame.sure .ppl-tag button:first-child { font-weight: 600; }
 .ppl-frame.on { box-shadow: 0 0 0 2px var(--accent); }
 .ppl-frame.off, .ppl-frame.out { border-style: dashed; opacity: .55; }
 .ppl-tag { position: absolute; top: calc(100% + 4px); left: 50%; z-index: 3; transform: translateX(-50%); display: flex; white-space: nowrap; pointer-events: auto; border-radius: 8px; background: rgba(10, 11, 13, .85); overflow: hidden; }
 .ppl-frame:has(.ppl-tag) { z-index: 3; }
 .ppl-tag button { min-height: 28px; padding: 0 9px; border: 0; background: none; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.ppl-frame.sure:not(.off, .out) .ppl-tag button:hover:not(:disabled) { background: #fff; }
 .ppl-tag button:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 .ppl-tag button:disabled { cursor: default; }
 .ppl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
