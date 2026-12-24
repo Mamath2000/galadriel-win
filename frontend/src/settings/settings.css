@@ -84,3 +84,18 @@
   .st-layout { flex-direction: column; align-items: stretch; }
   .st-nav { flex: none; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* --- installation de GalWin (premier lancement) --- */
+.in-steps { display: flex; gap: 18px; font-size: 14px; color: var(--muted); }
+.in-steps [aria-current="step"] { color: var(--text); font-weight: 600; }
+.in-form { display: flex; flex-direction: column; gap: 18px; }
+.in-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .in-grid { grid-template-columns: minmax(0, 1fr); } }
+.in-path { display: flex; align-items: center; gap: 10px; }
+.in-path code { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 9px; background: var(--field); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.in-modes { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.in-modes legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.in-modes label { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.in-modes input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.sv-benefits { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.sv-benefits .ph-card h2 { font-size: 15px; }

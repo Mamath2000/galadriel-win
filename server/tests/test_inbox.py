@@ -8,7 +8,8 @@ import pytest
 from conftest import make_linear_dng, make_scan
 
 from app.atelier import Atelier
-from app.atelier.inbox import Inbox, lot_id, raw_pairs
+from app.atelier.groups import PartialDate
+from app.atelier.inbox import Inbox, lot_id, path_hint, raw_pairs
 from app.metadata import exiftool_available
 
 LOT = "2026-11-28 14h05"
@@ -308,3 +309,100 @@ def test_the_late_half_of_a_photo_joins_it(dirs, first, second):
     lot = atelier.root / f"2026-11 - alice - {first.split('/')[0]}"
     assert sorted(p.name for p in lot.iterdir()) == ["a.dng", "a.jpg"]
     assert [d.name for d in atelier.root.iterdir() if d.is_dir()] == [lot.name]
+
+
+def test_folders_at_any_depth_are_lots_named_by_their_path(dirs):
+    """`<année>/<événement>/` (et plus profond) : chaque dossier qui contient des fichiers est un lot, nommé
+    `2019 › Noël` ; un dossier qui ne contient que des lots n'en est pas un, un dossier vide reste signalé."""
+    root, _ = dirs
+    fill(root / "2019", "b.jpg")
+    fill(root / "2019" / "Noël", "a.jpg")
+    fill(root / "2019" / "Vacances" / "Jour 1", "c.jpg")
+    (root / "2019" / "vide").mkdir()
+    fill(root / "2020" / "Pâques", "d.jpg")
+    lots = {lot.name: lot for lot in inbox_at(dirs).lots()}
+    assert list(lots) == ["2019", "2019 › Noël", "2019 › Vacances › Jour 1", "2020 › Pâques"]
+    assert lots["2019"].subfolders == ["vide"]
+    assert all(not lot.error for lot in lots.values())
+
+
+def test_a_dated_path_dates_scans_and_names_the_proposed_group(dirs):
+    """Photo sans EXIF de date sous `2019/Noël/` : datée de 2019 (pas du jour du scan), lot `2019 › Noël`,
+    groupe proposé 2019 / Noël ; les dossiers vidés sont retirés, parents compris, jamais la racine."""
+    root, atelier = dirs
+    fill(root / "2019" / "Noël", "a.jpg", "b.jpg")
+    result = inbox_at(dirs).open()
+    [o] = result.lots
+    assert o.lot == "2019 › Noël"
+    assert o.hint is not None and (o.hint.date, o.hint.label) == (PartialDate(year=2019), "Noël")
+    assert {d.year for d in o.new.values()} == {2019}
+    assert sorted(p.name for p in (atelier.root / o.lot).iterdir()) == ["a.jpg", "b.jpg"]
+    assert not (root / "2019").exists() and root.is_dir()
+
+
+def test_a_year_folder_alone_gives_the_year_without_a_name(dirs):
+    root, _ = dirs
+    fill(root / "1987", "a.jpg")
+    [o] = inbox_at(dirs).open().lots
+    assert o.lot == "1987" and (o.hint.date, o.hint.label) == (PartialDate(year=1987), None)
+
+
+@pytest.mark.skipif(not exiftool_available(), reason="exiftool absent")
+def test_a_real_shooting_date_wins_over_the_year_of_the_path(dirs):
+    """EXIF de date présent : il place la photo, et le groupe proposé garde le nom sans imposer l'année."""
+    root, _ = dirs
+    d = fill(root / "2019" / "Noël", "a.jpg")
+    subprocess.run(
+        ["exiftool", "-overwrite_original", "-DateTimeOriginal=2018:12:25 10:00:00", str(d / "a.jpg")], check=True
+    )
+    os.utime(d / "a.jpg", (NOV, NOV))
+    [o] = inbox_at(dirs).open().lots
+    assert o.lot == "2019 › Noël"  # un seul lot, malgré la date EXIF
+    assert (o.hint.date, o.hint.label) == (None, "Noël")
+
+
+def test_the_proposed_group_reaches_the_plan(paths, client, settings):
+    from conftest import inst, open_lot
+
+    inst(client.app).inbox.stable_seconds = 0
+    fill(paths.inbox / "2019" / "Noël", "a.jpg")
+    assert open_lot(client, "")["phase"] == "done"
+    [g] = client.get("/api/atelier/plan").json()["groups"]
+    assert g["label"] == "Noël" and g["date"].startswith("2019") and not g["start"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "date", "label"),
+    [
+        ("2019 › 2019-12-25 - Noël", PartialDate(year=2019, month=12, day=25), "Noël"),
+        ("2019-12-xx - Noël", PartialDate(year=2019, month=12), "Noël"),
+        ("2019 › 2018-xx-xx - Avant", PartialDate(year=2018), "Avant"),
+        ("2019-12", PartialDate(year=2019, month=12), None),
+        ("2019 › Noël", PartialDate(year=2019), "Noël"),
+        ("2019 › 2019-02-30 - Noël", PartialDate(year=2019), "Noël"),
+        ("2026-11-28 14h05", None, None),
+        ("mamath - Camera", None, None),
+    ],
+)
+def test_the_date_and_name_read_from_the_path(folder, date, label):
+    assert path_hint(folder)[:2] == (date, label)
+
+
+def test_a_folder_named_like_a_group_gives_its_date(dirs):
+    """`2019/2019-12-25 - Noël/` : date explicite du dossier, au jour près, pour les scans comme pour le groupe."""
+    root, _ = dirs
+    fill(root / "2019" / "2019-12-25 - Noël", "a.jpg")
+    [o] = inbox_at(dirs).open().lots
+    assert o.lot == "2019-12-25 - Noël"
+    assert (o.hint.date, o.hint.label) == (PartialDate(year=2019, month=12, day=25), "Noël")
+    assert {d.date().isoformat() for d in o.new.values()} == {"2019-12-25"}
+
+
+def test_a_dated_folder_is_one_lot_across_months(dirs):
+    """Photos d'un dossier daté prises sur deux mois : un seul lot (la découpe par mois reste aux dossiers de
+    téléphone)."""
+    root, _ = dirs
+    d = root / "2025" / "2025-02-02 - Tableau"
+    fill(d, "a.jpg", when=datetime(2025, 2, 2).timestamp())
+    fill(d, "b.jpg", when=datetime(2025, 3, 5).timestamp())
+    assert [o.lot for o in inbox_at(dirs).open().lots] == ["2025-02-02 - Tableau"]

@@ -139,6 +139,23 @@ def test_export_group(paths, client, settings):
     assert len(plan) == 1 and plan[0]["photos"] == [c] and plan[0]["first"] == 3
 
 
+def test_a_photo_set_aside_leaves_the_plan_with_its_lot(paths, client, settings):
+    """Photo mise de côté en retouche, puis groupe exporté : elle part à l'archive avec le lot et ne reste pas dans
+    `aside` de plan.json, son groupe ayant disparu."""
+    a = put(paths, LOT, "a", state="checked")
+    b = put(paths, LOT, "b", state="checked")
+    g = group(client, [a, b])
+    assert client.patch(f"/api/atelier/photos/{b}", json={"state": "discarded"}).status_code == 200
+    plan = json.loads((paths.atelier / "plan.json").read_text(encoding="utf-8"))
+    assert plan["aside"] == [{"photo": f"{LOT}/b", "group": g["id"]}]
+
+    run(client, [g["id"]])
+    assert sorted(p.name for p in run_dir(paths, LOT).iterdir()) == ["a.jpg", "a.json", "b.jpg", "b.json"]
+    assert not (paths.atelier / LOT).exists()
+    plan = json.loads((paths.atelier / "plan.json").read_text(encoding="utf-8"))
+    assert plan["aside"] == [] and all(gr["id"] != g["id"] for gr in plan["groups"])
+
+
 def run_dir(paths, lot: str) -> Path:
     """Le dossier de l'unique exécution qui a archivé dans `archive/<lot>/` (homelab#507)."""
     (only,) = (paths.archive / lot).iterdir()

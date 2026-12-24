@@ -1,0 +1,111 @@
+"""Installation de GalWin dans la fenêtre : au premier lancement, aucun dossier n'est pris par défaut.
+
+Étape « folders » : bibliothèque, boîte d'arrivée, atelier et archive, choisis par le sélecteur de dossiers de
+Windows, puis le moteur local est (re)lancé avec eux. Étape « server » : relier le PC au serveur (`link.py`),
+facultatif. Ensuite « done ».
+
+Règles des dossiers : quatre dossiers distincts, aucun dans un autre, pas un disque entier. L'atelier doit être vide
+(ou un atelier existant) : son contenu serait pris pour des lots en cours, et partirait sur le serveur si le PC y est
+relié par Syncthing.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from config import ARCHIVE_MODES, Config, clean_path
+
+FOLDERS = ("library", "inbox", "atelier", "archive")
+ATELIER_MARKS = ("plan.json", ".stfolder")  # un atelier déjà en service
+
+
+def step(cfg: Config) -> str:
+    if not cfg.folders_chosen:
+        return "folders"
+    return "done" if cfg.setup_done else "server"
+
+
+def status(cfg: Config) -> dict:
+    return {
+        "step": step(cfg),
+        "library": cfg.library or "",
+        "inbox": cfg.inbox or "",
+        "atelier": cfg.atelier or "",
+        "archive": cfg.archive or "",
+        "archive_mode": cfg.archive_mode,
+    }
+
+
+def _inside(a: Path, b: Path) -> bool:
+    return a == b or b in a.parents
+
+
+def check(values: dict, home: Path) -> dict[str, str]:
+    """Les erreurs, par champ (`library`, `inbox`, `atelier`, `archive`, `archive_mode`) ; vide si tout va."""
+    errors: dict[str, str] = {}
+    paths: dict[str, Path] = {}
+    for key in FOLDERS:
+        raw = str(values.get(key) or "").strip()
+        if not raw:
+            errors[key] = "Choisissez un dossier."
+            continue
+        if re.fullmatch(r"[A-Za-z]:[\\/]?", raw):
+            errors[key] = "Choisissez un dossier, pas un disque entier."
+            continue
+        p = clean_path(raw)
+        if not p.is_absolute():
+            errors[key] = "Chemin complet attendu (ex. D:\\Photos)."
+            continue
+        p = p.resolve()
+        if p.parent == p:
+            errors[key] = "Choisissez un dossier, pas un disque entier."
+        elif p.exists() and not p.is_dir():
+            errors[key] = "C'est un fichier, pas un dossier."
+        elif not p.exists() and not _creatable(p):
+            errors[key] = "Ce dossier ne peut pas être créé ici."
+        elif _inside(p, home.resolve()) or _inside(home.resolve(), p):
+            errors[key] = "Choisissez un dossier hors des fichiers internes de GalWin."
+        else:
+            paths[key] = p
+    names = {
+        "library": "la bibliothèque",
+        "inbox": "la boîte d'arrivée",
+        "atelier": "l'atelier",
+        "archive": "l'archive",
+    }
+    for key, p in paths.items():
+        for other, q in paths.items():
+            if key != other and key not in errors and _inside(p, q):
+                errors[key] = f"Doit être séparé de {names[other]}."
+    at = paths.get("atelier")
+    if at is not None and "atelier" not in errors and at.is_dir():
+        content = [c for c in at.iterdir()]
+        if content and not any((at / m).exists() for m in ATELIER_MARKS):
+            errors["atelier"] = "Ce dossier n'est pas vide : choisissez un dossier vide pour l'atelier."
+    if values.get("archive_mode") not in ARCHIVE_MODES:
+        errors["archive_mode"] = "Choisissez où garder l'archive."
+    return errors
+
+
+def _creatable(p: Path) -> bool:
+    """Le premier parent existant est un dossier (le reste sera créé)."""
+    for parent in p.parents:
+        if parent.exists():
+            return parent.is_dir()
+    return False
+
+
+def apply(cfg: Config, values: dict, home: Path) -> None:
+    """Après `check` sans erreur : dossiers créés, `config.json` écrit (l'étape du serveur reste à faire)."""
+    for key in FOLDERS:
+        p = clean_path(str(values[key])).resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        setattr(cfg, key, str(p))
+    cfg.archive_mode = values["archive_mode"]
+    cfg.save(home)
+
+
+def finish(cfg: Config, home: Path) -> None:
+    cfg.setup_done = True
+    cfg.save(home)

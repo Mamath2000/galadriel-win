@@ -63,13 +63,34 @@ premier là où il est (un JPEG tardif va donc dans le lot du RAW). Un RAW sans 
 
 Ainsi un dossier de téléphone permanent ne retombe pas toujours dans le même lot.
 
+**Dossiers à toute profondeur** : chaque dossier de la boîte d'arrivée qui contient des fichiers est analysé, quelle que soit
+sa profondeur, et nommé par son chemin avec ` › ` (` - ` reste réservé aux dossiers `<compte> - <partage>` des
+téléphones). Un dossier qui ne contient que d'autres dossiers n'est pas un lot ; vidé par l'analyse, il est supprimé
+avec ses parents vides (jamais la racine).
+
+**Date tirée du chemin**, pour les dossiers rangés à la main (`<année>/<événement>/`) :
+
+| Chemin dans la boîte d'arrivée | Lot de l'atelier | Groupe proposé | Photo sans EXIF de date |
+|---|---|---|---|
+| `2019/Noël/` | `2019 › Noël` | 2019, « Noël » (année seulement si aucune photo n'a d'EXIF de date) | datée de 2019 |
+| `2025/2025-02-16 - Tableaux/` | `2025-02-16 - Tableaux` | 2025-02-16, « Tableaux », même si les photos ont un EXIF de date | datée du 16 février 2025 |
+| `2025/2025-xx-xx - Bricolage/` | `2025-xx-xx - Bricolage` | 2025, « Bricolage » | datée de 2025 |
+| `2019/` | `2019` | 2019, sans nom | datée de 2019 |
+
+Un tel dossier donne **un seul lot**, sans découpe par mois, même si ses photos sont prises sur plusieurs mois. Un dossier
+d'année a quatre chiffres (1800 à l'an prochain) ; un dernier dossier nommé comme un groupe (`AAAA-MM-JJ - Nom`, `xx`
+pour un mois ou un jour inconnu, voir [Chemin et nom d'un groupe](#chemin-et-nom-dun-groupe)) donne sa date et son nom ;
+une date impossible (`2019-02-30`) n'en garde que le nom. Le groupe proposé est celui de départ d'un **nouveau** lot,
+s'il n'a encore ni date ni nom ; tout reste modifiable à l'étape Trier et grouper. Les dossiers des téléphones et les
+dossiers sans date gardent un lot par mois de prise de vue.
+
 | Fichier | À l'ouverture |
 |---|---|
 | Image prête (JPG, PNG, TIFF, WebP, DNG et autres RAW) | Déplacée ; un RAW et un JPEG de même nom de base forment une seule photo |
 | Modifiée depuis moins de 30 s, temporaire Syncthing (`.syncthing.*.tmp`), image illisible ou tronquée | **Laissée** dans la boîte d'arrivée, reprise à l'analyse suivante |
 | Non pris en charge (`.txt`, HEIC…) | Déplacé avec le lot et signalé |
 | `.json` | Laissé (nom réservé aux JSON des photos) et signalé |
-| Sous-dossier d'un lot, fichier caché | Laissé ; les sous-dossiers sont signalés |
+| Dossier vide, fichier caché | Laissé ; les dossiers vides sont signalés (`subfolders`) |
 
 - **Lot du mois déjà présent dans l'atelier** : il reste ouvert jusqu'à l'export, les fichiers **s'y ajoutent**. Un
   RAW arrivé après son JPEG rejoint donc sa photo. Les **nouvelles photos** arrivent « à vérifier » et **s'insèrent à
@@ -265,7 +286,12 @@ raccourcis et la bande de vignettes ; à droite le fichier, les propriétés, le
   de sa catégorie. Les tags du groupe sont affichés grisés. **Tags de la précédente** les ajoute à ceux de la photo.
 - **Mettre de côté** reste possible ; quand toutes les photos du groupe sont validées : **Groupes du lot →**, puis
   **Groupes →** quand tous le sont.
-- **Valider tout le groupe** valide d'un coup les photos restantes, pour celles qu'on ne retouche pas : une photo jamais
+- **Photo mise de côté** : elle reste à sa place dans la bande de vignettes, **grisée** ; ‹ ›, Entrée et **Valider,
+  suivante** la sautent, et elle ne compte pas dans « Photo X sur N ». Un clic l'affiche grisée, sans réglage possible :
+  **Reprendre cette photo** (ou Entrée) la remet « à vérifier » à sa place dans ce groupe, à valider ensuite comme les
+  autres. Le groupe quitté est retenu dans `plan.json` (`aside`) dès que ses options sont choisies ; à l'étape Trier,
+  une photo reprise retourne au groupe de départ de son lot.
+- **Valider tout le groupe** (sur la carte du groupe et en haut de l'écran de retouche) valide d'un coup les photos restantes, pour celles qu'on ne retouche pas : une photo jamais
   recadrée reste entière.
 - Enregistrement au fil de l'eau dans le JSON de la photo (400 ms après la dernière modification, et avant de changer
   de photo).
@@ -483,6 +509,7 @@ enchaîner sans attendre le développement d'un RAW (une à deux secondes).
     }
   ],
   "waiting": [],
+  "aside": [{"photo": "2026-11 - Pixel/20261128_140601", "group": "3f9a1c0b2d4e"}],
   "lots": {
     "2026-11 - Pixel": ["20261128_140530", "20261128_140512", "20261128_140601"]
   },
@@ -511,6 +538,11 @@ héritée, il est signalé à l'export.
 photos (`source`), d'où viennent ses valeurs tant qu'on ne l'a pas reposée. Son JSON ne change qu'à ce moment-là. Une photo qui n'est
 plus validée (JSON modifié à la main) retourne au groupe de départ de son lot. Une version de
 Galadriel antérieure à ce champ ne sait pas lire ce `plan.json`.
+
+`aside` : photos mises de côté pendant la retouche (options du groupe choisies), avec le groupe quitté (`group`) :
+l'écran Retoucher les montre grisées à leur place (`GET /api/atelier/groups/{id}?aside=true`), et une photo reprise y
+revient au rang que lui donne l'ordre de son lot. L'entrée est oubliée quand la photo est reprise, ou quand le groupe est
+exporté ou disparaît. Une version de Galadriel antérieure à ce champ ne sait pas lire ce `plan.json`.
 
 `lots` garde l'ordre des photos de chaque lot (noms de base), que suit l'étape Retoucher. Régler l'ordre d'un groupe y
 échange les places de ses photos, sans déplacer les autres. Les photos qui n'y figurent pas

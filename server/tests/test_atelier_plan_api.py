@@ -234,3 +234,33 @@ def test_start_develops_raw(paths, client, photos):
     a2 = client.get(f"/api/atelier/photos/{photos['a2']}").json()
     assert a1["source"] == "raw" and a1["raw"] == {"wb": "auto"}
     assert a2["source"] is None and a2["raw"] == {}
+
+
+def test_a_photo_set_aside_during_retouch_stays_in_its_group_and_comes_back_in_place(paths, client, photos):
+    """Étape Retoucher : mise de côté, la photo sort du groupe mais y reste visible (`aside`), à sa place ; reprise,
+    elle y revient au même rang, et non dans le groupe de départ de son lot."""
+    from app.atelier.groups import PRESETS
+
+    g = new_group(client, photos=[photos["a1"], photos["a2"], photos["a3"]])
+    body = {"options": PRESETS["scans"].model_dump(), "preset": "scans"}
+    assert client.post(f"/api/atelier/groups/{g['id']}/start", json=body).status_code == 200
+    assert client.patch(f"/api/atelier/photos/{photos['a2']}", json={"state": "discarded"}).status_code == 200
+
+    def names(aside: bool = False):
+        r = client.get(f"/api/atelier/groups/{g['id']}", params={"aside": aside} if aside else None).json()
+        return [(p["name"], p["state"]) for p in r["photos"]]
+
+    assert names() == [("a1", "checked"), ("a3", "todo")]
+    assert names(aside=True) == [("a1", "checked"), ("a2", "discarded"), ("a3", "todo")]
+    assert client.patch(f"/api/atelier/photos/{photos['a2']}", json={"state": "checked"}).status_code == 200
+    assert names() == [("a1", "checked"), ("a2", "checked"), ("a3", "todo")]
+    assert json.loads((paths.atelier / "plan.json").read_text(encoding="utf-8"))["aside"] == []  # reprise : oubliée
+
+
+def test_a_photo_set_aside_before_retouch_goes_back_to_the_start_group(client, photos):
+    """Avant la retouche (étape Trier), rien ne change : reprise, elle retourne au groupe de départ de son lot."""
+    g = new_group(client, photos=[photos["a1"], photos["a2"]])
+    client.patch(f"/api/atelier/photos/{photos['a2']}", json={"state": "discarded"})
+    client.patch(f"/api/atelier/photos/{photos['a2']}", json={"state": "todo"})
+    group = client.get(f"/api/atelier/groups/{g['id']}").json()
+    assert [p["name"] for p in group["photos"]] == ["a1"]

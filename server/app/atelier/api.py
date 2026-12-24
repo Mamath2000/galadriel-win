@@ -34,7 +34,7 @@ from . import exif as exif_data
 from .execute import Busy, PlanRun, Prepared, blockers, is_ready, next_rank
 from .files import CropRatio, InvalidFile, PhotoEntry, PhotoFile, PhotoState, PhotoTag, Source, normalize_raw
 from .groups import Geo, Group, PartialDate, Plan, RetouchOptions, Waiting, check_photo_key
-from .inbox import Inbox, lot_id, raw_pairs
+from .inbox import Hint, Inbox, lot_id, raw_pairs
 from .jobs import Job, Jobs
 from .previews import Previews, sneak_peek
 from .shots import Shot, source_of
@@ -470,6 +470,25 @@ def create_router(
             if g.start == lot:
                 g.options = None
 
+    def propose_group(pl: Plan, name: str, hint: Hint) -> None:
+        """Nouveau lot venu d'un chemin daté (`2019/Noël/`) : son groupe de départ reçoit l'année (photos sans EXIF de
+        date) et le nom tirés du chemin, s'il n'a encore ni date ni nom. Un nom refusé (caractères, longueur)
+        est omis."""
+        g = next((g for g in pl.groups if g.start == name), None)
+        if g is None or g.date or g.label:
+            return
+        proposals = [{"date": hint.date} if hint.date else {}]
+        if hint.label:
+            proposals.insert(0, proposals[0] | {"label": hint.label})
+        for changes in proposals:
+            if not changes:
+                continue
+            try:
+                pl.groups[pl.groups.index(g)] = Group.model_validate(g.model_dump() | changes)
+                return
+            except ValueError:
+                continue
+
     jobs = Jobs()  # ouvertures en cours, propres à cette instance (homelab#475)
 
     @r.post("/inbox/analyze", status_code=202)
@@ -502,6 +521,11 @@ def create_router(
                 except (HTTPException, InvalidFile, ValueError, OSError) as err:
                     msg = f"lot « {o.lot} » créé, mais son ordre n'est pas enregistré : {getattr(err, 'detail', err)}"
                     raise ValueError(msg) from None
+                if o.hint and not o.merged:  # `2019/Noël/` : groupe proposé ; une proposition refusée n'est pas grave
+                    try:
+                        change(lambda pl, name=o.lot, hint=o.hint: propose_group(pl, name, hint))
+                    except HTTPException:
+                        pass
             jobs.thumbs(
                 job,
                 [e for o in opened.lots for e in atelier.photos(o.lot)],
@@ -661,7 +685,14 @@ def create_router(
         except ValueError as err:  # ValidationError compris
             raise HTTPException(422, str(err)) from None
         if data.state != was and PhotoState.DISCARDED in (data.state, was) and not error:
-            p = change(lambda pl: _remove(pl, e.key) if data.state == PhotoState.DISCARDED else None)
+            lot = e.key.split("/", 1)[0]
+            p = change(
+                lambda pl: (
+                    _remove(pl, e.key)
+                    if data.state == PhotoState.DISCARDED
+                    else pl.take_back(e.key, atelier.kept().get(lot, []))
+                )
+            )
             group = p.group_of(e.key)
             if group and data.inherited and data.inherited.group == group.id:  # revenue dans le groupe quitté
                 e = atelier.write_photo(e.key, data.model_copy(update={"inherited": None}))
@@ -966,15 +997,21 @@ def create_router(
         return _json({"photos": out, "plan_error": error})
 
     @r.get("/groups/{gid}")
-    def get_group(gid: str):
-        """Un groupe et ses photos dans l'ordre d'export."""
+    def get_group(gid: str, aside: bool = False):
+        """Un groupe et ses photos dans l'ordre d'export. `aside` : avec, à leur place (ordre du lot), les photos mises
+        de côté pendant sa retouche (étape Retoucher : montrées grisées, on peut les reprendre)."""
         p = read_plan_or_409()
         g = group_in(p, gid)
         index = entries(p)
         ranks = {e.key: i for _, photos in lots(p) for i, e in enumerate(photos)}
-        taken = shot_map([index[k] for k in g.photos if k in index], p)
+        keys = [k for k in g.photos if k in index]
+        if aside:
+            for k in p.aside_in(gid):
+                if k in index and k in ranks and index[k].data.state == PhotoState.DISCARDED:
+                    keys = _at_rank(keys, k, ranks)
+        taken = shot_map([index[k] for k in keys], p)
         dates = dates_of(p, index, [g])
-        photos = [_photo_out(index[k], p, ranks[k], dates, taken.get(index[k].id)) for k in g.photos if k in index]
+        photos = [_photo_out(index[k], p, ranks[k], dates, taken.get(index[k].id)) for k in keys]
         return _json({"group": group_out(gid, p, index), "photos": photos})
 
     @r.post("/groups", status_code=201)
@@ -1347,12 +1384,26 @@ def _twin(src: Path, dest: Path) -> None:
         shutil.copystat(src, dest)
 
 
+def _at_rank(keys: list[str], key: str, ranks: dict[str, int]) -> list[str]:
+    """`keys` avec `key` avant la première photo de son lot qui la suit dans l'ordre du lot (sinon après la dernière
+    de son lot, sinon à la fin)."""
+    lot = key.split("/", 1)[0]
+    same = [i for i, k in enumerate(keys) if k.split("/", 1)[0] == lot]
+    after = next((i for i in same if ranks.get(keys[i], -1) > ranks[key]), None)
+    at = after if after is not None else (same[-1] + 1 if same else len(keys))
+    return [*keys[:at], key, *keys[at:]]
+
+
 def _remove(plan: Plan, key: str) -> None:
-    """Sort une photo mise de côté de son groupe, qui disparaît s'il est vidé sans que rien n'y ait été saisi."""
+    """Sort une photo mise de côté de son groupe, qui disparaît s'il est vidé sans que rien n'y ait été saisi. En
+    retouche (options du groupe choisies), le groupe est retenu : elle y reste visible, grisée, et y revient si on la
+    reprend."""
     plan.waiting[:] = [w for w in plan.waiting if w.photo != key]
     for g in plan.groups:
         if key in g.photos:
             g.photos.remove(key)
             if not g.photos and g.bare:
                 plan.groups.remove(g)
+            elif g.options is not None:
+                plan.set_aside(key, g)
             return

@@ -1,6 +1,13 @@
 """Ouverture d'un lot : boîte d'arrivée → atelier.
 
-- **Un sous-dossier d'`inbox` = un lot** de la boîte d'arrivée ; les fichiers posés à la racine en forment un aussi.
+- **Un dossier d'`inbox` qui contient des fichiers = un lot**, à toute profondeur : `2019/Noël/` donne le lot
+  `2019 › Noël` (séparateur `›`, ` - ` étant celui des dossiers de téléphone `<compte> - <partage>`). Les fichiers
+  posés à la racine en forment un aussi. Un dossier vidé est supprimé, ses parents vides aussi (jamais la racine).
+- **Date dans le chemin** : un dossier d'année (`2019/Noël/`) ou un dernier dossier déjà nommé comme un groupe
+  (`2019/2019-12-25 - Noël/`, `xx` admis) donne la date de repli des photos sans EXIF de date (scans), à la place de la
+  date du fichier. Un tel dossier donne **un seul lot**, sans découpe par mois : `2019 › Noël`, ou
+  `2019-12-25 - Noël` (dernier dossier nommé comme un groupe) ; son groupe de départ est proposé avec cette date et ce
+  nom (`Opened.hint`, `path_hint`, `folder_lot`).
 - **Une analyse pour toute la boîte d'arrivée** (homelab#481) : un RAW et un JPEG de même nom de base, dans deux
   dossiers d'un même compte (`<compte> - <partage>`), forment une seule photo, dans le lot du JPEG ; arrivés l'un après
   l'autre, le second rejoint le premier là où il est.
@@ -45,16 +52,67 @@ from .. import fsutil
 from ..images import RAW_EXTS, is_supported
 from ..portable import portable
 from .files import Atelier
-from .groups import check_photo_key
+from .groups import PartialDate, check_photo_key
 from .shots import Shots
 
 STABLE_SECONDS = 30
 Progress = Callable[[str, int, int], None]  # étape, fait, total
 _SYNCTHING_TMP = re.compile(r"^(\.syncthing\..+|~syncthing~.+)\.tmp$")
 ROOT_LOT = ""  # fichiers posés à la racine de la boîte d'arrivée
+PATH_SEP = " › "  # entre les dossiers d'un lot pris en profondeur : `2019 › Noël`
 # Marqueur d'un dossier Syncthing : un dossier de téléphone (homelab#471) reste en place une fois vidé.
 SYNC_MARKER = ".stfolder"
-_LOT_MONTH = re.compile(r"^\d{4}-\d{2}( - )?")  # préfixe du nom d'un lot de l'atelier
+_LOT_MONTH = re.compile(r"^\d{4}-(\d{2}|xx)( - )?")  # préfixe du nom d'un lot de l'atelier
+_YEAR = re.compile(r"^\d{4}$")  # dossier d'année dans la boîte d'arrivée : `2019/Noël/`
+
+
+_GROUP_NAME = re.compile(r"^(\d{4}-(?:\d{2}|xx)(?:-(?:\d{2}|xx))?)(?: - (.+))?$")  # `2019-12-25 - Noël`, `2019-12-xx`
+
+
+def _year_ok(year: int) -> bool:
+    return 1800 <= year <= datetime.now().year + 1
+
+
+def _named_date(part: str) -> tuple[PartialDate, str | None] | None:
+    """Dossier déjà nommé comme un groupe : `2019-12-25 - Noël`, `2019-12-xx - Noël`, `2019-xx-xx`, `2019-12`."""
+    m = _GROUP_NAME.match(part)
+    if not m:
+        return None
+    try:
+        day = PartialDate.parse(m.group(1))
+    except ValueError:
+        return None
+    return (day, m.group(2).strip() or None if m.group(2) else None) if _year_ok(day.year) else None
+
+
+def folder_lot(folder: str) -> str | None:
+    """Lot de l'atelier d'un dossier daté par son chemin (`2019 › Noël`, `2025 › 2025-02-16 - Tableaux`) : un seul,
+    sans découpe par mois ; son nom est le dernier dossier s'il est nommé comme un groupe, sinon le chemin. None pour
+    un autre dossier (téléphone, sans date) : un lot par mois de prise de vue."""
+    day, _, explicit = path_hint(folder)
+    if day is None:
+        return None
+    return folder.split(PATH_SEP)[-1] if explicit else folder
+
+
+def path_hint(folder: str) -> tuple[PartialDate | None, str | None, bool]:
+    """Date et nom de groupe tirés du chemin d'un lot, et si la date est explicite.
+
+    - Dernier dossier nommé comme un groupe (`2019 › 2019-12-25 - Noël`) : sa date (précision des `xx`) et son nom ;
+      date explicite, proposée même si les photos ont un EXIF de date.
+    - Sinon, dernier dossier d'année (`2019 › Noël`) : l'année, et le dernier dossier pour nom s'il est sous elle ;
+      l'année ne sert qu'aux photos sans EXIF de date."""
+    parts = folder.split(PATH_SEP) if folder else []
+    if parts and (named := _named_date(parts[-1])):
+        return named[0], named[1], True
+    last = parts[-1] if parts else ""
+    if (m := _GROUP_NAME.match(last)) and m.group(2):  # date impossible (`2019-02-30 - Noël`) : le nom seul
+        last = m.group(2).strip()
+    for i in range(len(parts) - 1, -1, -1):
+        if _YEAR.match(parts[i]) and _year_ok(int(parts[i])):
+            label = last if i < len(parts) - 1 else None
+            return PartialDate(year=int(parts[i])), label, False
+    return None, None, False
 
 
 def lot_id(name: str) -> str:
@@ -102,6 +160,15 @@ class InboxLot:
 
 
 @dataclass
+class Hint:
+    """Groupe proposé pour un nouveau lot venu d'un chemin daté (`2019/Noël/`, `2019/2019-12-25 - Noël/`) : date
+    (celle d'un dossier nommé comme un groupe, ou l'année si aucune photo n'a d'EXIF de date) et nom."""
+
+    date: PartialDate | None = None
+    label: str | None = None
+
+
+@dataclass
 class Opened:
     """Un lot de l'atelier (celui d'un mois) alimenté par l'ouverture."""
 
@@ -110,6 +177,7 @@ class Opened:
     moved: list[str] = field(default_factory=list)  # noms dans l'atelier, après renommage
     photos: int = 0
     new: dict[str, datetime] = field(default_factory=dict)  # photos nouvelles dans le lot : date, par nom de base
+    hint: Hint | None = None  # groupe proposé, d'après le chemin dans la boîte d'arrivée
 
     def to_dict(self) -> dict:
         return {"lot": self.lot, "merged": self.merged, "moved": len(self.moved), "photos": self.photos}
@@ -197,12 +265,30 @@ class Inbox:
         root = self._lot(ROOT_LOT, self.root, check, top=True, min_age=min_age)
         if root.ready or root.pending or root.unsupported:
             out.append(root)
-        for d in sorted(self.root.iterdir()):
-            if d.is_dir() and not d.name.startswith("."):
-                lot = self._lot(d.name, d, check, min_age=min_age)
-                if (d / SYNC_MARKER).exists() and not (lot.ready or lot.pending or lot.unsupported or lot.subfolders):
-                    continue  # dossier d'un téléphone (Syncthing), vide en attendant les prochains scans
+        out += self._lots_below(self.root, (), check, min_age)
+        return out
+
+    def _lots_below(self, folder: Path, parents: tuple[str, ...], check: bool, min_age: float) -> list[InboxLot]:
+        """Les lots des dossiers sous `folder`, à toute profondeur, dans l'ordre des noms. Un dossier de premier niveau
+        est toujours montré (sauf un dossier de téléphone vide) ; plus bas, seulement s'il contient des fichiers."""
+        out: list[InboxLot] = []
+        for d in sorted(folder.iterdir()):
+            if not d.is_dir() or d.name.startswith("."):
+                continue
+            parts = (*parents, d.name)
+            lot = self._lot(PATH_SEP.join(parts), d, check, min_age=min_age)
+            below = self._lots_below(d, parts, check, min_age)
+            lot.subfolders = [n for n in lot.subfolders if not _covered(lot.name + PATH_SEP + n, below)]
+            has_files = bool(lot.ready or lot.pending or lot.unsupported)
+            if parents:
+                show = has_files
+            elif (d / SYNC_MARKER).exists():
+                show = has_files or bool(lot.subfolders)  # dossier d'un téléphone (Syncthing), vide entre deux envois
+            else:
+                show = has_files or not below
+            if show:
                 out.append(lot)
+            out += below
         return out
 
     def lot(self, lid: str, check: bool = False) -> InboxLot:
@@ -228,7 +314,7 @@ class Inbox:
                 continue
             if p.is_dir():
                 if not top:
-                    lot.subfolders.append(p.name)
+                    lot.subfolders.append(p.name)  # retiré par `_lots_below` s'il forme lui-même un lot
                 continue
             if not p.is_file():
                 continue
@@ -286,7 +372,7 @@ class Inbox:
             lots_ready = [lot for lot in lots if lot.ready]
             if not lots_ready:
                 raise ValueError("rien à ouvrir : fichiers en cours de réception ou illisibles")
-            by_dest = self._place(lots_ready, lambda done, total: progress("dates", done, total))
+            by_dest, hints = self._place(lots_ready, lambda done, total: progress("dates", done, total))
             opened: list[Opened] = []
             renamed: dict[str, str] = {}
             done, total = 0, sum(len(lot.ready) for lot in lots_ready)
@@ -295,6 +381,7 @@ class Inbox:
                 files = [src for src, _ in group]
                 dest = self.atelier.root / name
                 o = Opened(name, dest.is_dir(), photos=len({p.stem for p in files if is_supported(p)}))
+                o.hint = hints.get(name)
                 dest.mkdir(parents=True, exist_ok=True)
                 before = {q.stem for q in dest.iterdir()}
                 names = _plan_names(files, dest)
@@ -313,6 +400,10 @@ class Inbox:
             for lot in lots_ready:
                 if lot.name:
                     _remove_if_empty(lot.path)
+                    for parent in lot.path.parents:  # `2019/` une fois `2019/Noël/` vidé ; jamais la racine
+                        if parent == self.root or self.root not in parent.parents:
+                            break
+                        _remove_if_empty(parent)
             rest = InboxLot(ROOT_LOT, self.root)
             for lot in lots:
                 prefix = f"{lot.name}/" if lot.name and lid is None else ""
@@ -345,18 +436,22 @@ class Inbox:
 
     def _place(
         self, lots: list[InboxLot], progress: Callable[[int, int], None]
-    ) -> dict[str, list[tuple[Path, datetime]]]:
-        """Lot de l'atelier de chaque fichier prêt, avec sa date de prise de vue."""
+    ) -> tuple[dict[str, list[tuple[Path, datetime]]], dict[str, Hint]]:
+        """Lot de l'atelier de chaque fichier prêt, avec sa date de prise de vue ; groupe proposé par lot de l'atelier
+        (chemin daté, `Hint`)."""
         total, done = sum(len({p.stem for p in lot.ready if is_supported(p)}) for lot in lots), 0
         items: list[tuple[str, str, list[Path], datetime]] = []  # dossier, nom de base, fichiers, date
+        undated: dict[tuple[str, str], PartialDate] = {}  # (dossier, nom de base) → date reprise du chemin
         for lot in lots:
             count = len({p.stem for p in lot.ready if is_supported(p)})
-            taken = self._taken(lot.ready, lambda d, _, base=done: progress(base + d, total))
+            day, _, _ = path_hint(lot.name)
+            taken = self._taken(lot.ready, lambda d, _, base=done: progress(base + d, total), day=day)
             done += count
             by_stem: dict[str, list[Path]] = {}
             for p in lot.ready:
                 by_stem.setdefault(p.stem, []).append(p)
-            items += [(lot.name, stem, files, taken[stem]) for stem, files in by_stem.items()]
+            items += [(lot.name, stem, files, taken[stem][0]) for stem, files in by_stem.items()]
+            undated |= {(lot.name, stem): day for stem in by_stem if taken[stem][1] and day}
 
         here = self._atelier_photos()
         # lot déjà dans l'atelier sous une autre casse : le même dossier sous Windows, on y ajoute
@@ -367,7 +462,8 @@ class Inbox:
         for i in sorted(range(len(items)), key=lambda i: _is_raw_only(items[i][2])):
             folder, stem, files, when = items[i]
             month = when.strftime("%Y-%m")
-            dest = portable(f"{month} - {folder}" if folder else month)
+            fixed = folder_lot(folder)  # dossier rangé à la main, daté : un lot, pas de découpe par mois
+            dest = portable(fixed or (f"{month} - {folder}" if folder else month))
             dest = lots_here.get(dest.casefold(), dest)
             account = _account(folder)
             key = (account, portable_stem(stem))
@@ -386,9 +482,19 @@ class Inbox:
             dests[i] = (dest, when)
 
         out: dict[str, list[tuple[Path, datetime]]] = {}
-        for (_, _, files, _), (dest, when) in zip(items, dests, strict=True):
+        hints: dict[str, Hint] = {}
+        dated: set[str] = set()  # lots de l'atelier où une photo a une vraie date : pas d'année imposée au groupe
+        for (folder, stem, files, _), (dest, when) in zip(items, dests, strict=True):
             out.setdefault(dest, []).extend((p, when) for p in files)
-        return out
+            day, label, explicit = path_hint(folder)
+            if day or label:
+                h = hints.setdefault(dest, Hint(day, label))
+                if not explicit and (folder, stem) not in undated:
+                    dated.add(dest)
+                h.label = h.label or label
+        for dest in dated & hints.keys():
+            hints[dest].date = None
+        return out, {d: h for d, h in hints.items() if h.date or h.label}
 
     def _atelier_photos(self) -> dict[tuple[str, str], tuple[str, bool]]:
         """Photos de l'atelier à qui il manque le RAW ou le JPEG : (compte, nom) → (lot, c'est un RAW seul)."""
@@ -402,18 +508,31 @@ class Inbox:
                     out.setdefault((account, e.stem), (name, e.jpeg is None))
         return out
 
-    def _taken(self, files: list[Path], progress: Callable[[int, int], None]) -> dict[str, datetime]:
-        """Date de prise de vue par nom de base : EXIF du JPEG (ou autre image), sinon du RAW, sinon date de
-        modification du fichier. Un fichier non pris en charge suit l'image de même nom, sinon sa propre date."""
+    def _taken(
+        self, files: list[Path], progress: Callable[[int, int], None], day: PartialDate | None = None
+    ) -> dict[str, tuple[datetime, bool]]:
+        """Date de prise de vue par nom de base, et si elle vient du chemin : EXIF du JPEG (ou autre image), sinon du
+        RAW, sinon `day` (date du chemin, 1er du mois ou de l'année si inconnu), sinon date de modification du fichier.
+        Un fichier non pris en charge suit l'image de même nom, sinon sa propre date."""
         source: dict[str, Path] = {}
         for p in sorted(files, key=lambda p: (not is_supported(p), p.suffix.lower() in RAW_EXTS, p.name)):
             source.setdefault(p.stem, p)
         shots = self.shots.of_files([p for p in source.values() if is_supported(p)], progress)
-        out: dict[str, datetime] = {}
+        out: dict[str, tuple[datetime, bool]] = {}
         for stem, p in source.items():
             shot = shots.get(p)
-            out[stem] = (shot and shot.taken) or datetime.fromtimestamp(p.stat().st_mtime)
+            if shot and shot.taken:
+                out[stem] = (shot.taken, False)
+            elif day is not None:
+                out[stem] = (datetime(day.year, day.month or 1, day.day or 1), True)
+            else:
+                out[stem] = (datetime.fromtimestamp(p.stat().st_mtime), False)
         return out
+
+
+def _covered(name: str, below: list[InboxLot]) -> bool:
+    """Le dossier `name` forme un lot, ou en contient un : il n'est pas signalé comme sous-dossier laissé en place."""
+    return any(b.name == name or b.name.startswith(name + PATH_SEP) for b in below)
 
 
 def _account(folder: str) -> str | None:

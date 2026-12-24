@@ -5,9 +5,12 @@
 - Réglages dans `<home>/config.json` (défaut `%LOCALAPPDATA%\\GalWin`) ; `--library` les met à jour.
 - La bibliothèque est celle de `config.json` (variable `GALADRIEL_LIBRARY_GALWIN`, lue par `InstancePaths`), sinon
   `<home>/data/instances/galwin/library`. Aucune jonction.
-- Connexion automatique : au premier lancement le compte du propriétaire est créé et son mot de passe temporaire est
-  remplacé par un secret aléatoire, gardé chiffré (DPAPI) ; la fenêtre se connecte seule, y compris quand la session
-  a expiré. Le serveur n'a aucun mode « sans mot de passe » : c'est le lanceur qui se connecte.
+- Premier lancement : la fenêtre montre l'écran d'installation (`firstrun.py`) ; le moteur tourne sans instance tant
+  que les dossiers ne sont pas choisis, puis il est relancé avec eux. `--library` (scripts, smoke) installe sans
+  écran, avec les dossiers par défaut sous `<home>/data`.
+- Connexion invisible : le compte du propriétaire local est créé avec l'instance, son mot de passe temporaire est
+  remplacé par un secret aléatoire, gardé chiffré (DPAPI). La page le demande au pont (`sign_in`) quand elle n'a pas
+  de session : aucun écran de connexion, aucune déconnexion. Le serveur n'a aucun mode « sans mot de passe ».
 - Fermer la fenêtre, Ctrl-C ou SIGTERM arrête le moteur proprement.
 - G3 (homelab#507) : une fois le PC appairé (`station.py pair`), le lanceur démarre Syncthing, qui partage l'atelier
   avec le serveur (`GALADRIEL_ATELIER_GALWIN` si `atelier` est réglé), relit l'appairage avec le jeton du poste, demande
@@ -34,6 +37,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import firstrun
 import station as station_mod
 from archive_sync import build as build_archive_sync
 from archive_sync import describe
@@ -114,7 +118,8 @@ class LocalEngine:
     """Le moteur local vu du lanceur, avec sa propre session : une exécution du plan est-elle en cours ? (l'archive
     attend qu'elle finisse) ; préparation et fin d'une publication (homelab#508)."""
 
-    def __init__(self, base: str, owner: str, password: str) -> None:
+    def __init__(self, base: str, owner: str, password) -> None:
+        """`password()` : le secret du propriétaire local, None tant que l'installation n'a pas créé l'instance."""
         self.api, self.owner, self.password = Api(base), owner, password
         self.logged = False
         self._lock = threading.Lock()
@@ -123,7 +128,9 @@ class LocalEngine:
         with self._lock:
             for _ in range(2):
                 if not self.logged:
-                    self.api.post("/api/auth/login", {"username": self.owner, "password": self.password})
+                    if not (password := self.password()):
+                        raise RuntimeError("GalWin n'est pas encore installé")
+                    self.api.post("/api/auth/login", {"username": self.owner, "password": password})
                     self.logged = True
                 try:
                     return fn()
@@ -168,21 +175,6 @@ def ensure_credentials(base: str, owner: str, secret_file: Path, temporary: str 
         raise SystemExit(f"Connexion refusée pour le compte local « {owner} » (HTTP {e.code})") from None
     save_secret(secret_file, password)
     return password
-
-
-def login_script(owner: str, password: str) -> str:
-    """Exécuté par la fenêtre une fois la page chargée : se connecte (cookie HttpOnly posé par le moteur), recharge.
-    Sans effet si la session est encore valable."""
-    creds = json.dumps({"username": owner, "password": password})
-    return (
-        "(async()=>{"
-        "const s=await (await fetch('/api/auth/status')).json();"
-        "if(s.authenticated)return;"
-        "const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},"
-        f"body:{json.dumps(creds)}}});"
-        "if(r.ok)location.reload();"
-        "})()"
-    )
 
 
 # --- lancement -------------------------------------------------------------------------------------------------------
@@ -265,7 +257,123 @@ def station_start(home: Path, cfg: Config, st, process: bool = True) -> None:
         print(f"Serveur : erreur ({type(e).__name__}: {e})", flush=True)
 
 
-def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publisher, link: Link) -> None:
+# Marque de la fenêtre de GalWin dans l'agent utilisateur : la page sait dès son premier rendu qu'elle est dans GalWin
+# (le pont `window.pywebview.api` n'arrive qu'après), voir frontend/src/library/hostWindow.ts.
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/140.0.0.0 Safari/537.36 GalWin/1"
+)
+
+
+class Engine:
+    """Le moteur local (uvicorn), sur un port fixe pour toute la session : relancé une fois, quand l'installation a
+    choisi les dossiers. Tant qu'ils ne le sont pas, il tourne sans instance (l'écran d'installation seul)."""
+
+    def __init__(self, home: Path, cfg: Config, web: Path, port: int) -> None:
+        self.home, self.cfg, self.web = home, cfg, web
+        self.data = home / "data"
+        self.url = f"http://127.0.0.1:{port}/"
+        self.port = port
+        self.log = home / "galwin.log"
+        self.proc: subprocess.Popen | None = None
+        self.password: str | None = None
+        self._logf = None
+        self.lock = threading.Lock()
+
+    @property
+    def installed(self) -> bool:
+        return self.cfg.folders_chosen
+
+    def env(self) -> dict:
+        # Le moteur local est le seul éditeur de la bibliothèque (homelab#509) : le serveur, lui, est un visualiseur.
+        extra = {
+            "GALADRIEL_DATA": str(self.data),
+            "GALADRIEL_STATIC": str(self.web),
+            "GALADRIEL_COOKIE_SECURE": "false",
+            "GALADRIEL_ROLE": "editor",
+        }
+        for key, path in (
+            ("LIBRARY", self.cfg.library_path()),
+            ("INBOX", self.cfg.inbox_path()),  # boîte d'arrivée locale, où l'on dépose des photos
+            ("ATELIER", self.cfg.atelier_path()),  # le dossier que Syncthing partage avec le serveur (homelab#507)
+            ("ARCHIVE", self.cfg.archive_path()),
+        ):
+            if path:
+                extra[f"GALADRIEL_{key}_{INSTANCE.upper()}"] = str(path)
+        return env_with_tools(extra)
+
+    def archive_dir(self) -> Path:
+        return self.cfg.archive_path() or self.data / "instances" / INSTANCE / "archive"
+
+    def start(self) -> None:
+        env = self.env()
+        temporary = None
+        if self.installed:
+            library = self.cfg.library_path()
+            if library:
+                try:
+                    library.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    raise SystemExit(f"Dossier de bibliothèque inutilisable ({library}) : {e}") from None
+            temporary = ensure_instance(env, self.cfg.owner)
+        self._logf = self.log.open("ab")
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
+            + ["--port", str(self.port), "--log-level", "info"],
+            cwd=SERVER,
+            env=env,
+            stdout=self._logf,
+            stderr=subprocess.STDOUT,
+            creationflags=POPEN_GROUP,
+        )
+        wait_ready(self.proc, self.url, self.log)
+        if self.installed:
+            self.password = ensure_credentials(
+                self.url.rstrip("/"), self.cfg.owner, self.home / "owner.secret", temporary, env
+            )
+
+    def stop(self) -> None:
+        if self.proc is not None:
+            stop(self.proc)
+            self.proc = None
+        if self._logf is not None:
+            self._logf.close()
+            self._logf = None
+
+    def restart(self) -> None:
+        with self.lock:
+            self.stop()
+            self.start()
+
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+
+class Services:
+    """Ce qui tourne à côté du moteur une fois GalWin installé : appairage relu, transfert, envoi de l'archive."""
+
+    def __init__(self, home: Path, cfg: Config, engine: Engine, local: LocalEngine, st, done: threading.Event):
+        self.home, self.cfg, self.engine, self.local, self.st, self.done = home, cfg, engine, local, st, done
+        self.archive_started = False
+
+    def start(self) -> None:
+        if not self.engine.installed:
+            return
+        threading.Thread(target=station_start, args=(self.home, self.cfg, self.st), daemon=True).start()
+        self.start_archive()
+
+    def start_archive(self) -> None:
+        """Envoi de l'archive au serveur (`archive_mode` both / remote) : seulement une fois le PC relié, la liaison
+        étant facultative ; jusque-là l'archive reste sur ce PC."""
+        if self.archive_started or not self.engine.installed or not self.cfg.remote_url:
+            return
+        sync = build_archive_sync(self.home, self.cfg, self.engine.archive_dir(), busy=self.local.running)
+        if sync:
+            self.archive_started = True
+            threading.Thread(target=archive_loop, args=(sync, self.done), daemon=True).start()
+
+
+def open_window(engine: Engine, home: Path, cfg: Config, publisher: Publisher, link: Link, services: Services) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
     class Bridge:
@@ -279,6 +387,48 @@ def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publi
                 win.toggle_fullscreen()
                 self.full = bool(on)
             return self.full
+
+        def sign_in(self) -> dict | None:
+            """La page n'a pas de session : identifiants du propriétaire local, None avant l'installation."""
+            if not engine.installed or not engine.password:
+                return None
+            return {"username": cfg.owner, "password": engine.password}
+
+        def setup_status(self) -> dict:
+            """Installation : étape en cours (`folders`, `server`, `done`) et dossiers déjà choisis."""
+            return firstrun.status(cfg)
+
+        def setup_pick(self, current: str = "") -> str:
+            """Sélecteur de dossiers de Windows ; chaîne vide si annulé."""
+            start = clean_path(current) if current else Path.home()
+            while not start.is_dir() and start.parent != start:
+                start = start.parent
+            picked = win.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
+            return str(picked[0]) if picked else ""
+
+        def setup_save(self, values: dict) -> dict:
+            """Étape des dossiers : vérifiés, enregistrés, puis le moteur relancé avec eux (l'instance est créée)."""
+            if engine.installed:
+                return {"ok": False, "message": "Les dossiers sont déjà choisis.", "errors": {}}
+            errors = firstrun.check(values or {}, home)
+            if errors:
+                return {"ok": False, "message": "", "errors": errors}
+            try:
+                firstrun.apply(cfg, values, home)
+                engine.restart()
+            except (OSError, SystemExit) as e:
+                return {"ok": False, "message": f"Le moteur n'a pas démarré avec ces dossiers : {e}", "errors": {}}
+            folders = f"bibliothèque {cfg.library}, arrivée {cfg.inbox}, atelier {cfg.atelier}, archive {cfg.archive}"
+            print(f"Installation : {folders}", flush=True)
+            return {"ok": True, "message": "", "errors": {}}
+
+        def setup_finish(self) -> dict:
+            """Étape du serveur faite ou remise à plus tard : l'installation est terminée."""
+            if not engine.installed:
+                return {"ok": False, "message": "Choisissez d'abord les dossiers."}
+            firstrun.finish(cfg, home)
+            services.start_archive()
+            return {"ok": True, "message": ""}
 
         def process_inbox(self) -> dict:
             """Bouton « Traiter maintenant » de l'écran Lots (homelab#507)."""
@@ -297,15 +447,13 @@ def open_window(url: str, home: Path, cfg: Config, script: str, publisher: Publi
 
         def server_pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
             """Paramètres › Serveur : appairage par un bouton (le mot de passe n'est pas gardé)."""
-            return link.pair(url, user, password, bool(replace))
+            answer = link.pair(url, user, password, bool(replace))
+            if answer.get("ok"):
+                services.start_archive()
+            return answer
 
-    win = webview.create_window("GalWin", url, width=1500, height=950, js_api=Bridge())
-
-    def on_loaded() -> None:  # pywebview exige un retour hachable : ne rien renvoyer
-        win.evaluate_js(script)
-
-    win.events.loaded += on_loaded
-    webview.start(storage_path=str(home / "webview"), private_mode=False)
+    win = webview.create_window("GalWin", engine.url, width=1500, height=950, js_api=Bridge())
+    webview.start(storage_path=str(home / "webview"), private_mode=False, user_agent=USER_AGENT)
 
 
 def main() -> int:
@@ -313,7 +461,7 @@ def main() -> int:
     ap.add_argument(
         "--home", type=Path, default=default_home(), help="dossier de GalWin (défaut : %%LOCALAPPDATA%%\\GalWin)"
     )
-    ap.add_argument("--library", help="dossier de la bibliothèque : enregistré dans config.json")
+    ap.add_argument("--library", help="dossier de la bibliothèque : installe sans écran (config.json)")
     ap.add_argument("--browser", action="store_true", help="navigateur par défaut au lieu de la fenêtre WebView2")
     ap.add_argument("--headless", action="store_true", help="ni fenêtre ni navigateur (smoke.py) : attend Ctrl-C")
     ap.add_argument("--publish", action="store_true", help="publie la bibliothèque vers le serveur, puis s'arrête")
@@ -325,94 +473,69 @@ def main() -> int:
             signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     home = a.home.resolve()
     cfg = Config.load(home)
-    if a.library:
+    if a.library:  # installation par script : les autres dossiers restent ceux des données de GalWin
         cfg.library = str(clean_path(a.library).resolve())
+        cfg.inbox = cfg.inbox or str(home / "data" / "inbox" / INSTANCE)
+        cfg.atelier = cfg.atelier or str(home / "data" / "inbox" / INSTANCE / ".atelier")
+        cfg.archive = cfg.archive or str(home / "data" / "instances" / INSTANCE / "archive")
+        cfg.setup_done = True
         cfg.save(home)
-    library = cfg.library_path()
-    if library:
-        try:
-            library.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            raise SystemExit(f"Dossier de bibliothèque inutilisable ({library}) : {e}") from None
+    if not cfg.folders_chosen and (a.headless or a.publish or a.browser):
+        raise SystemExit("GalWin n'est pas installé : le lancer avec sa fenêtre (écran d'installation), ou --library.")
     web = static_dir()
     if not web:
         raise SystemExit("Interface construite introuvable : lancer `npm run build` dans frontend/.")
 
-    data = home / "data"
-    data.mkdir(parents=True, exist_ok=True)
-    # Le moteur local est le seul éditeur de la bibliothèque (homelab#509) : le serveur, lui, est un visualiseur.
-    extra = {
-        "GALADRIEL_DATA": str(data),
-        "GALADRIEL_STATIC": str(web),
-        "GALADRIEL_COOKIE_SECURE": "false",
-        "GALADRIEL_ROLE": "editor",
-    }
-    if library:
-        extra["GALADRIEL_LIBRARY_" + INSTANCE.upper()] = str(library)
-    if cfg.atelier_path():  # le dossier que Syncthing partage avec le serveur (homelab#507)
-        extra["GALADRIEL_ATELIER_" + INSTANCE.upper()] = str(cfg.atelier_path())
-    env = env_with_tools(extra)
-    print(f"GalWin : {home}\nBibliothèque : {library or data / 'instances' / INSTANCE / 'library'}")
-    print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
-    temporary = ensure_instance(env, cfg.owner)
-    print(f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if cfg.archive_mode != "local" else " (PC seul)"))
-    done = threading.Event()
-
-    port = cfg.port or free_port(18765)
-    log = home / "galwin.log"
-    rotate(log)
-    url = f"http://127.0.0.1:{port}/"
-    st = start_station(home, cfg)
-    link: Link | None = None  # tient aussi le Syncthing lancé par un appairage fait dans la fenêtre
-    with log.open("ab") as logf:
-        server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
-            + ["--port", str(port), "--log-level", "info"],
-            cwd=SERVER,
-            env=env,
-            stdout=logf,
-            stderr=subprocess.STDOUT,
-            creationflags=POPEN_GROUP,
+    (home / "data").mkdir(parents=True, exist_ok=True)
+    rotate(home / "galwin.log")
+    engine = Engine(home, cfg, web, cfg.port or free_port(18765))
+    print(f"GalWin : {home}")
+    if engine.installed:
+        print(f"Bibliothèque : {cfg.library_path() or home / 'data' / 'instances' / INSTANCE / 'library'}")
+        print(
+            f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if cfg.archive_mode != "local" else " (PC seul)")
         )
+    else:
+        print("Premier lancement : écran d'installation dans la fenêtre")
+    print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
+    done = threading.Event()
+    st = start_station(home, cfg) if engine.installed else None
+    link: Link | None = None  # tient aussi le Syncthing lancé par un appairage fait dans la fenêtre
+    try:
+        engine.start()
+        print(f"GalWin : {engine.url}", flush=True)
+        local = LocalEngine(engine.url.rstrip("/"), cfg.owner, lambda: engine.password)
+        publisher = Publisher(home, cfg, st, local.post)
+        link = Link(home, cfg, st, on_started=lambda started: setattr(publisher, "st", started))
+        services = Services(home, cfg, engine, local, st, done)
+        if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
+            station_start(home, cfg, st, process=False)
+            answer = publisher.run()
+            print(f"Publication : {answer['message']}", flush=True)
+            return 0 if answer["ok"] else 1
+        services.start()
         try:
-            wait_ready(server, url, log)
-            password = ensure_credentials(url.rstrip("/"), cfg.owner, home / "owner.secret", temporary, env)
-            script = login_script(cfg.owner, password)
-            print(f"GalWin : {url}", flush=True)
-            engine = LocalEngine(url.rstrip("/"), cfg.owner, password)
-            publisher = Publisher(home, cfg, st, engine.post)
-            link = Link(home, cfg, st, on_started=lambda started: setattr(publisher, "st", started))
-            if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
-                station_start(home, cfg, st, process=False)
-                answer = publisher.run()
-                print(f"Publication : {answer['message']}", flush=True)
-                return 0 if answer["ok"] else 1
-            threading.Thread(target=station_start, args=(home, cfg, st), daemon=True).start()
-            sync = build_archive_sync(home, cfg, data / "instances" / INSTANCE / "archive", busy=engine.running)
-            if sync:
-                threading.Thread(target=archive_loop, args=(sync, done), daemon=True).start()
-            try:
-                if a.headless:
-                    while server.poll() is None:
-                        time.sleep(0.5)
-                else:
-                    if a.browser:
-                        raise ImportError
-                    open_window(url, home, cfg, script, publisher, link)
-            except ImportError:
-                print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
-                webbrowser.open(url)
-                while server.poll() is None:
-                    time.sleep(1)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            done.set()
-            stop(server)
-            if link is not None and link.st is not None and link.st is not st:
-                link.st.stop()
-            if st is not None:
-                st.stop()
+            if a.headless:
+                while engine.alive() or engine.lock.locked():
+                    time.sleep(0.5)
+            else:
+                if a.browser:
+                    raise ImportError
+                open_window(engine, home, cfg, publisher, link, services)
+        except ImportError:
+            print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
+            webbrowser.open(engine.url)
+            while engine.alive():
+                time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        done.set()
+        engine.stop()
+        if link is not None and link.st is not None and link.st is not st:
+            link.st.stop()
+        if st is not None:
+            st.stop()
     return 0
 
 

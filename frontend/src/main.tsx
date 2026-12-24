@@ -7,7 +7,9 @@ import { watchSession } from "./auth/http";
 import { NamedGallery } from "./gallery/NamedGallery";
 import { linkToken } from "./gallery/routes";
 import { ShareLinkGallery } from "./gallery/ShareLinkGallery";
+import { hostSetup, inHost, type SetupStatus } from "./library/hostWindow";
 import { useRoute } from "./router";
+import { Install } from "./settings/Install";
 import "./theme.css";
 
 watchSession();
@@ -31,6 +33,25 @@ function Root() {
   }, []);
   if (activation) return <Activation key={activation} token={activation} />;
   if (token) return <ShareLinkGallery key={token} token={token} />;
+  if (inHost()) return <HostRoot />;
+  return (
+    <AuthGate>
+      <Signed />
+    </AuthGate>
+  );
+}
+
+/** Dans GalWin : l'installation tant qu'elle n'est pas finie, puis l'application (la session s'ouvre seule). */
+function HostRoot() {
+  const [status, setStatus] = useState<SetupStatus | "none" | null>(null);
+  useEffect(() => {
+    void hostSetup()
+      .then((h) => (h ? h.status() : null))
+      .catch(() => null)
+      .then((s) => setStatus(s ?? "none"));
+  }, []);
+  if (status === null) return <div className="auth-screen" role="status">Démarrage de GalWin…</div>;
+  if (status !== "none" && status.step !== "done") return <Install initial={status} />;
   return (
     <AuthGate>
       <Signed />

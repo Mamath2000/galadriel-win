@@ -8,7 +8,10 @@ import { useViewer } from "./viewer";
 const ABBR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
 const ROW = 128; // hauteur d'une rangée de la grille (px), gap compris à part
 const GAP = 4;
-const TOP = 61; // barre du haut (collante)
+/** Hauteur du haut collant (barre et bandeaux), mesurée par App.tsx dans `--top`. */
+function topOffset(): number {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top")) || 61;
+}
 const FILTERS: { label: string; value?: TimelineFilter }[] = [
   { label: "Tout" },
   { label: "Avec lieu", value: "lieu" },
@@ -60,7 +63,7 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
   useEffect(() => {
     if (!detail) return;
     const target = props.month !== undefined ? document.getElementById(sectionId(props.month)) : null;
-    if (target) window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - TOP, behavior: "auto" });
+    if (target) window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - topOffset(), behavior: "auto" });
     else window.scrollTo(0, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail]);
@@ -75,7 +78,7 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
         let current = sections[0].month;
         for (const s of sections) {
           const el = document.getElementById(sectionId(s.month));
-          if (el && el.getBoundingClientRect().top <= TOP + 80) current = s.month;
+          if (el && el.getBoundingClientRect().top <= topOffset() + 80) current = s.month;
         }
         setActive(current);
       });
@@ -93,7 +96,7 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
   const jump = (m: number) => {
     const el = document.getElementById(sectionId(m));
     if (!el || year === undefined) return;
-    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - TOP, behavior: "smooth" });
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - topOffset(), behavior: "smooth" });
     history.replaceState(null, "", href({ name: "timeline", year, month: m, filter: props.filter }));
   };
 

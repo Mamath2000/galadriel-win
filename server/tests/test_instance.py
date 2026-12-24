@@ -119,6 +119,26 @@ def test_the_atelier_of_one_instance_can_be_redirected(settings, tmp_path, monke
     assert other.atelier == settings.data / "inbox" / "voisins" / ".atelier"
 
 
+def test_the_inbox_of_one_instance_can_be_redirected(settings, tmp_path, monkeypatch):
+    """GALADRIEL_INBOX_<ID> : le dossier de dépôt choisi à l'installation de GalWin ; l'atelier par défaut le suit, les
+    autres instances ne bougent pas."""
+    elsewhere = tmp_path / "Photos à trier"
+    monkeypatch.setenv("GALADRIEL_INBOX_MA_FAMILLE", str(elsewhere))
+    mine = InstancePaths.under(settings.roots, "ma-famille")
+    assert mine.inbox == elsewhere.resolve()
+    assert mine.atelier == elsewhere.resolve() / ".atelier"
+    assert InstancePaths.under(settings.roots, "voisins").inbox == settings.data / "inbox" / "voisins"
+
+
+def test_the_archive_of_one_instance_can_be_redirected(settings, tmp_path, monkeypatch):
+    """GALADRIEL_ARCHIVE_<ID> : le dossier d'archive choisi à l'installation de GalWin ; les autres instances ne
+    bougent pas."""
+    elsewhere = tmp_path / "Archive des originaux"
+    monkeypatch.setenv("GALADRIEL_ARCHIVE_MA_FAMILLE", str(elsewhere))
+    assert InstancePaths.under(settings.roots, "ma-famille").archive == elsewhere.resolve()
+    assert InstancePaths.under(settings.roots, "voisins").archive == settings.instances / "voisins" / "archive"
+
+
 def test_the_former_atelier_is_taken_over_whole_and_never_merged(settings, caplog):
     """L'atelier d'avant homelab#507 (`instances/<id>/atelier`) est renommé d'un bloc ; si le nouveau a déjà un
     contenu, rien ne bouge et l'ancien reste utilisé."""

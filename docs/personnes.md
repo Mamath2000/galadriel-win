@@ -64,7 +64,7 @@ moyenne d'au moins 0,36 entre deux groupes).
 | `<atelier>/.personnes/people.db` | Copie, écrite quelques secondes après un changement |
 
 L'atelier est partagé avec le serveur par Syncthing : la copie y arrive, et part dans sa [sauvegarde](sauvegarde.md). Le
-serveur ne s'en sert pas. Sur un PC réinstallé puis relié, elle est reprise à l'ouverture de l'écran Personnes si rien n'y
+serveur ne s'en sert pas. Sans serveur relié, cette copie ne protège pas de la perte du PC. Sur un PC réinstallé puis relié, elle est reprise à l'ouverture de l'écran Personnes si rien n'y
 a encore été analysé : attendre la fin de la synchronisation avant la première identification. Sinon la copie reçue est
 gardée à côté (`people-<identifiant>.db`), jamais écrasée.
 

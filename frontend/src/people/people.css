@@ -31,7 +31,7 @@
 .ppl-status.ask { color: var(--accent); }
 .ppl-actions, .ppl-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ppl-bar-text { font-size: 14px; color: var(--accent); margin-right: 4px; }
-.ppl-loose > .ppl-bar { position: sticky; top: 61px; z-index: 2; padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line-2); }
+.ppl-loose > .ppl-bar { position: sticky; top: var(--top); z-index: 2; padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line-2); }
 .ppl-loose .ppl-bar-text { margin-right: auto; }
 
 .ppl-faces { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
