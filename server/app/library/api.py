@@ -135,7 +135,8 @@ class _Skip:
     get = post = put = patch = delete = _noop
 
 
-def _in_folder(s: Session, folder_id: int):
+def in_folder(s: Session, folder_id: int):
+    """Condition « dans ce dossier ou ses sous-dossiers » ; None pour la racine (toute la bibliothèque)."""
     f = s.get(Folder, folder_id)
     if f is None:
         raise HTTPException(404, "dossier introuvable")
@@ -466,7 +467,7 @@ def create_router(
                 if s.get(Folder, folder) is None:
                     raise HTTPException(404, "dossier introuvable")
                 q = q.where(Photo.folder_id == folder)
-            elif folder is not None and (cond := _in_folder(s, folder)) is not None:
+            elif folder is not None and (cond := in_folder(s, folder)) is not None:
                 q = q.where(cond)
             if album is not None:
                 a = s.get(Album, album)
@@ -516,12 +517,12 @@ def create_router(
                 cur = by_id[cur].parent_id
             subs = []
             for c in sorted((r for r in rows if r.parent_id == f.id), key=lambda r: r.name):
-                cond = _in_folder(s, c.id)
+                cond = in_folder(s, c.id)
                 cover = list(s.scalars(select(Photo.uid).where(cond, *v).order_by(Photo.uid).limit(4)))
                 subs.append(
                     {"id": c.id, "name": c.name, "total": total[c.id], "children": children[c.id], "cover": cover}
                 )
-            scope = _in_folder(s, f.id)
+            scope = in_folder(s, f.id)
             where = ([scope] if scope is not None else []) + v
             n = func.count(PhotoTag.photo_id)
             tag_rows = s.execute(
@@ -562,7 +563,7 @@ def create_router(
             raise HTTPException(422, "donner soit des photos (uids), soit un dossier (folder)")
         with db.session() as s:
             if req.folder is not None:
-                cond = _in_folder(s, req.folder)
+                cond = in_folder(s, req.folder)
                 ids = list(s.scalars(select(Photo.id).where(*([cond] if cond is not None else []))))
                 where = f"du dossier « {s.get(Folder, req.folder).rel_path or 'racine'} »"
             else:
@@ -664,7 +665,7 @@ def create_router(
             if req.folder is not None:
                 if s.get(Folder, req.folder) is None:
                     raise HTTPException(404, "dossier introuvable")
-                cond = Photo.folder_id == req.folder if req.direct else _in_folder(s, req.folder)
+                cond = Photo.folder_id == req.folder if req.direct else in_folder(s, req.folder)
                 found = s.execute(
                     select(Photo.id, Photo.year, Photo.place).where(*([cond] if cond is not None else []))
                 ).all()

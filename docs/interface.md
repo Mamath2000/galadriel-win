@@ -6,7 +6,7 @@ sidebar_position: 5
 
 # Interface
 
-Thème sombre, une barre du haut commune : les vues (Explorer, Chronologie, Dossiers, Atelier, Partages, Publier) et la
+Thème sombre, une barre du haut commune : les vues (Explorer, Chronologie, Dossiers, Personnes, Atelier, Partages, Publier) et la
 recherche. Chaque écran a sa propre adresse (`#/…`), qu'on peut mettre en favori ou partager ; le retour arrière du
 navigateur fonctionne.
 
@@ -28,6 +28,7 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Albums | `#/albums`, `#/albums?modifier=nouveau\|<id>` | Voir ci-dessous |
 | Album | `#/album/<id>` | Règle de l'album, puis ses photos ; « Modifier la règle » |
 | À dater | `#/a-dater` | Photos sans date par dossier ; dater une sélection ou un dossier : [Dater et localiser par lot](bibliotheque.md#dater-et-localiser-par-lot) |
+| Personnes | `#/personnes[/<id>\|a-rattacher\|sans-nom\|exclus]` | GalWin : groupes de visages et rattachements, voir [Personnes](personnes.md) |
 | Atelier | `#/atelier` | Analyse de la boîte d'arrivée et lots en cours : voir [Atelier d'import](atelier.md#écrans) |
 | Trier et grouper | `#/atelier/lot/<id>[/<groupe>]` | Le lot groupe par groupe : sens, ordre, groupes, mise de côté |
 | Retoucher | `#/atelier/retoucher/<id>[/<groupe>?n=<rang>]` | Choix du groupe et de ses options, puis photo par photo : cadre, couleurs, propriétés, tags ; valider |
@@ -83,7 +84,7 @@ décrit le code, gardé dans le moteur local.
 :::
 
 Un album est **une règle sur des tags**, rien d'autre : il se remplit tout seul, taguer une photo suffit pour qu'elle
-y entre. Les personnes sont des tags (pas de reconnaissance de visage).
+y entre. Les personnes sont des tags ; GalWin aide à les poser en reconnaissant les visages, voir [Personnes](personnes.md).
 
 - **Tags** à gauche, groupés en Thèmes, Lieux et Personnes, avec leur nombre de photos et un filtre ; un clic ouvre
   les photos du tag.

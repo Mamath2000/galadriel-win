@@ -129,7 +129,7 @@ class Hub:
         with self._opening:
             served = self._served.pop(instance_id, None)
         if served is not None:
-            served.instance.db.dispose()
+            served.instance.close()
 
     def _open(self, instance_id: str, created_at: datetime) -> Served:
         base = self.registry.paths(instance_id).root
@@ -143,6 +143,7 @@ class Hub:
             instance_id,
             trash_days=self.settings.trash_days,
             scan_slots=self.scan_slots,
+            models=self.settings.models,
         )
         try:
             instance.recover()  # une opération interrompue par un arrêt est défaite
@@ -157,7 +158,7 @@ class Hub:
             shares = Shares(instance.db, auth, self.settings, Bridge(self, instance_id))
             app = create_instance_app(instance, auth, shares, self.geo, self.settings)
         except BaseException:
-            instance.db.dispose()
+            instance.close()
             raise
         return Served(instance, auth, shares, app, created_at)
 
@@ -193,7 +194,7 @@ class Hub:
         self.notifier.stop()
         self.transfers.stop()
         for served in self._served.values():
-            served.instance.db.dispose()
+            served.instance.close()
         self._served.clear()
 
 

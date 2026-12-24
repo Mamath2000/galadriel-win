@@ -29,6 +29,7 @@ from .library import Scanner
 from .library.job import ScanJob, ScanSlots
 from .library.ops import LibraryOps
 from .library.writer import write_lock
+from .people import People
 
 # Dossier de l'atelier dans la boîte d'arrivée de l'instance : caché, donc jamais pris pour un lot à analyser.
 ATELIER_DIR = ".atelier"
@@ -64,6 +65,17 @@ class InstancePaths:
     @property
     def recent_places(self) -> Path:
         return self.state / "places.json"
+
+    @property
+    def people(self) -> Path:
+        """Visages, groupes et personnes, et leurs vignettes : un travail humain, à part de l'index reconstructible."""
+        return self.state / "people"
+
+    @property
+    def people_backup(self) -> Path:
+        """Copie de la base des visages, dans le dossier que Syncthing partage avec le serveur : sauvegardée avec lui.
+        Dossier caché : l'atelier l'ignore."""
+        return self.atelier / ".personnes"
 
     @property
     def backups(self) -> Path:
@@ -168,6 +180,7 @@ class Instance:
         id: str,
         trash_days: float = 30,
         scan_slots: ScanSlots | None = None,
+        models: Path | None = None,
     ):
         self.id = id
         self.paths = paths
@@ -191,10 +204,24 @@ class Instance:
         self.plan_run = PlanRun(self.atelier, db, paths.library, paths.archive, paths.thumbs, self.previews)
         self.recent_places = RecentPlaces(paths.recent_places)  # lieux choisis, proposés en premier ensuite
         self.inbox = Inbox(paths.inbox, self.atelier, shots=self.plan_run.shots)  # dates lues une fois (homelab#480)
+        # Personnes sur les photos (moteur local de GalWin) : rien n'est lu ni créé avant la première demande.
+        self.people = People(
+            db,
+            paths.library,
+            paths.people,
+            paths.people_backup,
+            models or paths.state / "models",
+            journal=self.ops.journal,
+        )
         self.transfer = Transfer(self.inbox)  # vers l'atelier du PC GalWin, s'il y en a un (homelab#507)
 
     def scanner(self, *, make_thumbs: bool = True) -> Scanner:
         return Scanner(self.db, self.paths.library, self.paths.thumbs, make_thumbs=make_thumbs)
+
+    def close(self) -> None:
+        """À l'arrêt : tâches de fond terminées, puis base fermée."""
+        self.people.close()
+        self.db.dispose()
 
     def recover(self) -> None:
         """Au démarrage : une opération interrompue par un arrêt est défaite, la corbeille expirée est vidée."""
@@ -204,7 +231,13 @@ class Instance:
 
     @classmethod
     def open(
-        cls, roots: Roots, instance_id: str, *, trash_days: float = 30, scan_slots: ScanSlots | None = None
+        cls,
+        roots: Roots,
+        instance_id: str,
+        *,
+        trash_days: float = 30,
+        scan_slots: ScanSlots | None = None,
+        models: Path | None = None,
     ) -> Instance:
         """Ouvre une instance du registre : sa base est créée ou migrée au passage, sous un verrou de fichier (la
         console, Galadriel et une commande peuvent l'ouvrir en même temps)."""
@@ -217,7 +250,7 @@ class Instance:
         paths.create()
         db = Database(sqlite_url(paths.database), "instance")
         db.upgrade(lock=paths.state / "galadriel.lock")
-        return cls(paths, db, id=instance_id, trash_days=trash_days, scan_slots=scan_slots)
+        return cls(paths, db, id=instance_id, trash_days=trash_days, scan_slots=scan_slots, models=models)
 
     def forget_user(self, user_id: int) -> None:
         """Un compte de la base commune a été supprimé : ce qui le désigne ici disparaît (pas de clé étrangère entre

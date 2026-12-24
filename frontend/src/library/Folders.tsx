@@ -21,6 +21,7 @@ import { useInfinite, usePager } from "./pager";
 import { Reorder } from "./Reorder";
 import { dateRange, SIZES, store, Subfolders, Tree } from "./folderParts";
 import { TagPicker } from "./TagPicker";
+import { people } from "../people/api";
 import { Tile } from "./Tile";
 import { useViewer } from "./viewer";
 import { useSlideshow } from "./Slideshow";
@@ -110,6 +111,17 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     setRefresh((n) => n + 1);
     if (op.kind === "delete_folder" && detail) location.hash = href({ name: "folder", id: detail.parent_id ?? root?.id ?? detail.id });
     else if (op.target_id && op.target_id !== current) location.hash = href({ name: "folder", id: op.target_id });
+  };
+
+  // Analyse en tâche de fond, suivie sur l'écran Personnes ; aucune photo n'est modifiée.
+  const identify = async (target: { uids: string[] } | { folder: number }) => {
+    if (menu.current) menu.current.open = false;
+    try {
+      await people.analyze(target);
+      location.hash = href({ name: "people" });
+    } catch (e) {
+      setToast({ text: (e as Error).message });
+    }
   };
 
   const batchDone = (r: BatchResult) => {
@@ -271,6 +283,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                       >
                         Dater et localiser…
                       </button>
+                      <button role="menuitem" disabled={detail.total === 0} onClick={() => identify({ folder: detail.id })}>
+                        Identifier les personnes
+                      </button>
                       <button role="menuitem" onClick={() => open("create_folder")}>
                         Nouveau sous-dossier…
                       </button>
@@ -375,6 +390,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
           </span>
           <button className="btn primary" onClick={() => setPicker("selection")} disabled={busy}>
             Ajouter un tag
+          </button>
+          <button className="btn" onClick={() => identify({ uids: [...selected] })} disabled={busy}>
+            Identifier les personnes
           </button>
           <button className="btn" onClick={() => setDialog("move_photos")} disabled={busy}>
             Déplacer vers…

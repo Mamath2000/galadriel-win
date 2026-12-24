@@ -39,7 +39,7 @@ erDiagram
 |---|---|
 | `folder` | Arborescence de la bibliothèque : `rel_path` (relatif, séparateur `/`, `""` = racine), `name`, `parent_id` |
 | `photo` | Une photo : `uid` (hash du chemin relatif, identifiant exposé par l'API), `rel_path`, `folder_id`, taille, `mtime_ns` et `sidecar_mtime_ns` (rescan incrémental), `raw_path` (RAW associé), dimensions, date, `description`, `place`, `lat` / `lon`, `search_text` (texte de [recherche](bibliotheque.md#recherche) normalisé) |
-| `tag` | `name` et `category` (`theme`, `place`, `person`) ; unique par catégorie. Les personnes sont des tags (pas de reconnaissance de visage) |
+| `tag` | `name` et `category` (`theme`, `place`, `person`) ; unique par catégorie. Les personnes sont des tags (les visages reconnus par GalWin sont dans une base à part, voir [Personnes](personnes.md)) |
 | `photo_tag` | Lien photo ↔ tag |
 | `album` | `name`, `match` (`all` : tous les tags, `any` : l'un d'eux), période facultative `date_from` / `date_to` |
 | `album_tag` | Tags demandés par un album |

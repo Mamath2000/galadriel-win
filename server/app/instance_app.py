@@ -30,6 +30,7 @@ from .library.publish import create_router as publish_router
 from .metadata import exiftool_available
 from .overview import Overview
 from .overview import create_router as overview_router
+from .people.api import create_router as people_router
 from .shares import Shares
 from .shares import create_router as shares_router
 from .sync.api import create_router as sync_router
@@ -113,6 +114,11 @@ def create_instance_app(
     include(
         atelier_router(instance.inbox, instance.previews, paths.library, runner, instance.recent_places, geonames=geo)
     )
+
+    # Personnes sur les photos, moteur local seulement ; les écritures interrompues par un arrêt reprennent.
+    include(people_router(instance.people, db))
+    if settings.editor:
+        instance.people.resume()
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
     include(archive_router(paths.archive))

@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 from conftest import authed, front_operations, instance_operations, make_instance, open_lot, operations, served
 from fastapi.testclient import TestClient
@@ -26,6 +27,8 @@ from app.config import Settings
 from app.db.core import SyncDevice, SyncFolder, SyncState, User
 from app.mail.queue import set_enabled
 from app.main import create_app
+from app.people import engine
+from app.people.engine import Found
 from app.sync.device_id import from_bytes
 
 A, B = "alpha", "beta"
@@ -122,6 +125,14 @@ def fill(app, name: str) -> dict:
     )
     jpeg(paths.inbox / "attente" / "z.jpg", name)
     waiting = admin.get("/api/atelier/inbox").json()[0]["id"]
+    # personnes : un visage par photo, un groupe nommé, un visage sans nom, et la copie pour le serveur
+    ok(admin.post("/api/people/analyze", json={"folder": folders[""]}))
+    inst.people.wait()
+    lone = admin.get("/api/people/groups?lone=true").json()
+    ok(admin.post("/api/people/actions", json={"kind": "attach", "groups": [lone[0]["id"]], "name": f"{mark} P"}))
+    inst.people.wait()
+    inst.people.backup.flush()
+    person = admin.get("/api/people").json()["people"][0]
     # synchro du téléphone (homelab#471) : activée, et le téléphone d'un opérateur avec un partage, tels que la console
     # les inscrit ; le propriétaire, sans téléphone, peut encore en associer un
     ok(admin.put("/api/settings/sync", json={"enabled": True}))
@@ -148,6 +159,7 @@ def fill(app, name: str) -> dict:
         "users": users,
         "folders": folders,
         "tag": tag,
+        "lone": lone[1]["faces"][0]["id"],
         "params": {
             "share_id": share["id"],
             "uid": uid,
@@ -162,15 +174,31 @@ def fill(app, name: str) -> dict:
             "gid": group["id"],
             "session_id": admin.get("/api/account/sessions").json()[0]["id"],
             "device_id": phone,
+            "person_id": person["id"],
+            "group_id": lone[0]["id"],
+            "face_id": lone[0]["faces"][0]["id"],
             "sync_folder": sync_folder,
         },
     }
 
 
+class OneFace:
+    """Reconnaissance simulée : un visage par photo, jamais deux semblables, et la photo pour vignette."""
+
+    def __init__(self, _models):
+        pass
+
+    def faces(self, path):
+        vector = np.zeros(128, np.float32)
+        vector[sum(path.name.encode()) % 128] = 1
+        return [Found((0.1, 0.1, 0.5, 0.5), 0.9, vector, path.read_bytes())]
+
+
 @pytest.fixture(params=["editor", "viewer"])
-def twins(tmp_path, request):
+def twins(tmp_path, request, monkeypatch):
     """Les jumelles, remplies par le moteur local (`editor`), puis vues aussi comme sur le serveur (`viewer`,
     homelab#509), sans les routes de l'atelier ni des modifications."""
+    monkeypatch.setattr(engine, "load", OneFace)
     settings = Settings(data=tmp_path / "data", role="editor")
     make_instance(settings, A)
     make_instance(settings, B)
@@ -256,6 +284,8 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/library/tags/apply"): {"uids": [uid], "add": [{"name": "intrus"}]},
         ("POST", "/api/library/edit"): {"uids": [uid], "place": "intrus"},
         ("PATCH", "/api/library/photos/{uid}"): {"description": "intrus", "rotate": 90},
+        ("POST", "/api/people/actions"): {"kind": "exclude", "faces": [w["lone"]]},
+        ("POST", "/api/people/analyze"): {"folder": folders[""]},
         ("POST", "/api/library/ops"): op,
         ("POST", "/api/library/ops/preview"): op,
         ("POST", "/api/shares"): {"name": "intrus", **scope},
@@ -350,6 +380,7 @@ def test_no_write_reaches_another_instance(twins, ids_of):
             done.append(op)
         b["instance"].plan_run.wait(60)
         b["instance"].scan_job.wait(60)
+        b["instance"].people.wait(60)
     assert snapshot(app, a) == before_a
     # le test mord : avec ses propres identifiants, beta réussit toutes ces écritures (son groupe, exporté, n'existe
     # plus au moment de le supprimer ; ses propres photos sont déjà dans sa bibliothèque, il n'y a rien à importer)

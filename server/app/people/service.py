@@ -1,0 +1,951 @@
+"""Visages, groupes et personnes d'une instance : analyse à la demande, rattachements, noms écrits dans les photos.
+
+L'état voulu est dans la base des visages ; les tags des photos en découlent (`_write_names`). Une action ne fait que
+changer l'état : l'écriture des fichiers suit en tâche de fond, reprend après un arrêt, et une annulation n'est qu'un
+autre état à écrire.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from sqlalchemy import select
+
+from .. import fsutil
+from ..db import Database
+from ..db.models import Photo, PhotoTag, Tag, TagCategory
+from ..library import writer
+from . import cluster, engine
+from .store import Backup, Store
+
+log = logging.getLogger("galadriel.people")
+
+BATCH = 300  # photos entre deux regroupements : ce qui est fait reste acquis si l'analyse est arrêtée
+SAME_FACE = 0.6  # après une nouvelle détection : ressemblance qui fait reconnaître le même visage de la même photo
+GUESS = 0.28  # au-dessous de THRESHOLD : un nom est proposé, pas rattaché
+MARGIN = 0.04  # avance exigée sur la deuxième personne la plus ressemblante
+OVERLAP = 0.1  # part tolérée de photos où la personne est déjà confirmée sur un autre visage
+CHUNK = 500
+
+
+class PeopleError(ValueError):
+    """Demande impossible (message pour l'utilisateur)."""
+
+
+class PeopleBusy(RuntimeError):
+    """Une analyse est déjà en cours."""
+
+
+@dataclass
+class Job:
+    label: str = ""
+    running: bool = False
+    phase: str = "models"  # models, analyze, group, done, error
+    done: int = 0
+    total: int = 0
+    faces: int = 0  # visages trouvés dans les photos nouvelles
+    skipped: int = 0  # photos déjà analysées
+    failed: list[str] = field(default_factory=list)
+    stopped: bool = False
+    error: str | None = None
+
+    def as_dict(self) -> dict:
+        return {**self.__dict__, "failed": len(self.failed), "failed_examples": self.failed[:5]}
+
+
+def _key(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n > 1 else ''}"
+
+
+def _chunks(ids: Iterable, size: int = CHUNK):
+    ids = list(ids)
+    for i in range(0, len(ids), size):
+        yield ids[i : i + size]
+
+
+def _marks(ids: list) -> str:
+    return ",".join("?" * len(ids))
+
+
+class People:
+    def __init__(
+        self,
+        db: Database,
+        library: Path,
+        folder: Path,
+        backup: Path,
+        models: Path,
+        journal: Callable[[str | None, str], writer.Journal],
+    ):
+        self.db, self.library = db, library
+        self.store = Store(folder / "people.db")
+        self.crops = folder / "faces"
+        self.backup = Backup(self.store, backup)
+        self.models = models
+        self._journal = journal
+        self.job = Job()
+        self._job_lock = threading.Lock()
+        self._job_thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._closing = threading.Event()
+        # écriture des noms
+        self._write_lock = threading.Lock()
+        self._write_thread: threading.Thread | None = None
+        self._write_again = False
+        self._write_error: str | None = None
+        self._write_failed: dict[tuple[int, str], str] = {}
+        self._username: str | None = None
+
+    # --- cycle de vie ---
+
+    def resume(self) -> None:
+        """À l'ouverture du moteur local : termine les écritures interrompues par un arrêt."""
+        if not self.store.empty():
+            if self.backup.stale():
+                self.backup.soon()
+            self._kick(self._username)
+
+    def close(self) -> None:
+        self._closing.set()
+        self._stop.set()
+        for t in (self._job_thread, self._write_thread):
+            if t is not None:
+                t.join(30)
+        self.backup.flush()
+
+    def wait(self, timeout: float = 60) -> None:
+        """Attend la fin de l'analyse et de l'écriture des noms (tests)."""
+        for t in (self._job_thread, self._write_thread):
+            if t is not None:
+                t.join(timeout)
+
+    # --- analyse ---
+
+    def analyze(self, photo_ids: list[int], label: str, username: str | None) -> None:
+        """Lance l'analyse de ces photos (identifiants de l'index) en tâche de fond."""
+        with self._job_lock:
+            if self.job.running:
+                raise PeopleBusy("une identification est déjà en cours")
+            self.backup.restore()
+            self._stop.clear()
+            self.job = Job(label=label, running=True, total=len(photo_ids))
+            self._job_thread = threading.Thread(
+                target=self._run, args=(self.job, photo_ids, username), name="galadriel-people", daemon=True
+            )
+            self._job_thread.start()
+
+    def stop(self) -> None:
+        """Arrête l'analyse après la photo en cours ; ce qui est déjà analysé est gardé et regroupé."""
+        self._stop.set()
+
+    def _run(self, job: Job, ids: list[int], username: str | None) -> None:
+        try:
+            with self.store.tx() as c:
+                self._reconcile(c)
+            net = None
+            job.phase = "analyze"
+            for batch in _chunks(ids, BATCH):
+                with self.db.session() as s:
+                    rows = s.execute(
+                        select(Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns).where(Photo.id.in_(batch))
+                    ).all()
+                for row in sorted(rows, key=lambda r: r.rel_path):
+                    if self._stop.is_set():
+                        break
+                    if not self._known(row):
+                        if net is None:
+                            job.phase = "models"
+                            net = engine.load(self.models)
+                            job.phase = "analyze"
+                        try:
+                            job.faces += self._analyze(net, row)
+                        except Exception as e:  # noqa: BLE001 - photo illisible : signalée, l'analyse continue
+                            log.warning("visages : %s non analysée (%s)", row.rel_path, e)
+                            job.failed.append(f"{row.rel_path} : {e}")
+                    else:
+                        job.skipped += 1
+                    job.done += 1
+                job.phase = "group"
+                with self.store.tx() as c:
+                    self._group(c)
+                job.phase = "analyze"
+                if self._stop.is_set():
+                    break
+            job.stopped = self._stop.is_set()
+            job.phase = "done"
+        except Exception as e:  # noqa: BLE001 - rapporté à l'écran
+            log.exception("identification des personnes en échec")
+            job.phase, job.error = "error", str(e)
+        finally:
+            job.running = False
+            self.backup.soon()
+
+    def _known(self, row) -> bool:
+        """La photo est-elle déjà analysée ? Un fichier modifié dont l'image n'a pas changé (tag, date) l'est toujours ;
+        une photo déplacée hors de Galadriel est reconnue à son image."""
+        checked = f"{row.size}:{row.mtime_ns}"
+        with self.store.tx() as c:
+            mine = c.execute("SELECT * FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
+            if mine is not None and mine["checked"] == checked:
+                return True
+        path = self.library / row.rel_path
+        try:
+            sig, orientation = engine.fingerprint(path)
+        except Exception:  # noqa: BLE001 - l'analyse dira pourquoi
+            return False
+        with self.store.tx() as c:
+            if mine is None:
+                mine = c.execute("SELECT * FROM photo WHERE sig = ? AND missing = 1 LIMIT 1", (sig,)).fetchone()
+            if mine is None or mine["sig"] != sig or mine["orientation"] != orientation:
+                return False
+            c.execute(
+                "UPDATE photo SET pid = ?, rel = ?, size = ?, mtime_ns = ?, checked = ?, missing = 0, refused = NULL"
+                " WHERE id = ?",
+                (row.id, row.rel_path, row.size, row.mtime_ns, checked, mine["id"]),
+            )
+        return True
+
+    def _analyze(self, net: engine.Engine, row) -> int:
+        path = self.library / row.rel_path
+        sig, orientation = engine.fingerprint(path)
+        found = net.faces(path)
+        with self.store.tx() as c:
+            mine = c.execute("SELECT id FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
+            if mine is None:
+                mine = c.execute("SELECT id FROM photo WHERE sig = ? AND missing = 1 LIMIT 1", (sig,)).fetchone()
+            values = (row.id, row.rel_path, row.size, row.mtime_ns, sig, orientation, f"{row.size}:{row.mtime_ns}")
+            if mine is None:
+                photo = c.execute(
+                    "INSERT INTO photo (pid, rel, size, mtime_ns, sig, orientation, checked) VALUES (?,?,?,?,?,?,?)",
+                    values,
+                ).lastrowid
+            else:
+                photo = mine["id"]
+                c.execute(
+                    "UPDATE photo SET pid = ?, rel = ?, size = ?, mtime_ns = ?, sig = ?, orientation = ?, checked = ?,"
+                    " missing = 0, refused = NULL WHERE id = ?",
+                    (*values, photo),
+                )
+            old = c.execute("SELECT id, vector FROM face WHERE photo = ?", (photo,)).fetchall()
+            same = _match([np.frombuffer(o["vector"], np.float32) for o in old], [f.vector for f in found])
+            crops = []
+            for i, f in enumerate(found):
+                data = (*f.box, f.score, f.vector.tobytes())
+                if i in same:  # même visage : il garde son groupe
+                    fid = old[same[i]]["id"]
+                    c.execute("UPDATE face SET x=?, y=?, w=?, h=?, score=?, vector=? WHERE id = ?", (*data, fid))
+                else:
+                    fid = c.execute(
+                        "INSERT INTO face (photo, x, y, w, h, score, vector) VALUES (?,?,?,?,?,?,?)", (photo, *data)
+                    ).lastrowid
+                crops.append((fid, f.crop))
+            for j, o in enumerate(old):
+                if j not in same.values():
+                    for table in ("refusal", "apart"):
+                        c.execute(f"DELETE FROM {table} WHERE face = ?", (o["id"],))
+                    c.execute("DELETE FROM face WHERE id = ?", (o["id"],))
+                    fsutil.unlink(self._crop(o["id"]), missing_ok=True)
+        for fid, data in crops:
+            self._save_crop(fid, data)
+        return len(found)
+
+    def _group(self, c: sqlite3.Connection) -> None:
+        """Range les visages nouveaux : réunis entre eux et avec les groupes que l'utilisateur n'a pas confirmés. Un
+        groupe confirmé n'est jamais modifié ici : ce qui lui ressemble forme un groupe rattaché, à confirmer."""
+        rows = c.execute(
+            "SELECT f.id, f.photo, f.vector, f.grp FROM face f LEFT JOIN grp g ON g.id = f.grp"
+            " WHERE f.excluded = 0 AND (f.grp IS NULL OR g.state IS NOT 'confirmed')"
+            " ORDER BY f.grp IS NULL, f.grp, f.id"
+        ).fetchall()
+        if any(r["grp"] is None for r in rows):
+            nodes: dict[object, list[sqlite3.Row]] = {}
+            for r in rows:
+                nodes.setdefault(("g", r["grp"]) if r["grp"] else ("f", r["id"]), []).append(r)
+            members = list(nodes.values())
+            sums = np.array([np.sum([np.frombuffer(r["vector"], np.float32) for r in m], axis=0) for m in members])
+            label = cluster.merge(
+                sums, np.array([len(m) for m in members]), [[r["photo"] for r in m] for m in members],
+                self._apart_pairs(c, {r["id"]: i for i, m in enumerate(members) for r in m}),
+            )  # fmt: skip
+            target: dict[int, int] = {}
+            for i, m in enumerate(members):  # les groupes existants d'abord : le plus ancien numéro est gardé
+                root = label[i]
+                if root not in target:
+                    target[root] = m[0]["grp"] or c.execute("INSERT INTO grp DEFAULT VALUES").lastrowid
+                if m[0]["grp"] != target[root]:
+                    c.executemany("UPDATE face SET grp = ? WHERE id = ?", [(target[root], r["id"]) for r in m])
+            self.store.forget_actions(c)
+        self._settle(c)
+
+    @staticmethod
+    def _apart_pairs(c: sqlite3.Connection, node: dict[int, int]) -> set[tuple[int, int]]:
+        """Paires de nœuds séparées par l'utilisateur. `node` : le nœud de chaque visage considéré."""
+        cuts: dict[int, tuple[set[int], set[int]]] = defaultdict(lambda: (set(), set()))
+        for r in c.execute("SELECT cut, face, side FROM apart"):
+            if r["face"] in node:
+                cuts[r["cut"]][r["side"]].add(node[r["face"]])
+        return {(a, b) for one, two in cuts.values() for a in one for b in two if a != b}
+
+    # --- cohérence avec l'index ---
+
+    def _reconcile(self, c: sqlite3.Connection) -> None:
+        """Retrouve dans l'index les photos analysées : renommées ou déplacées par Galadriel (même identifiant), index
+        reconstruit (même chemin, même fichier), ou absentes (leurs visages sont gardés, mais plus montrés)."""
+        mine = c.execute("SELECT * FROM photo").fetchall()
+        if not mine:
+            return
+        by_pid, by_rel = {}, {}
+        cols = (Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns)
+        with self.db.session() as s:
+            for ids in _chunks(m["pid"] for m in mine):
+                by_pid.update({r.id: r for r in s.execute(select(*cols).where(Photo.id.in_(ids)))})
+            lost = [m["rel"] for m in mine if m["pid"] not in by_pid or by_pid[m["pid"]].rel_path != m["rel"]]
+            for rels in _chunks(lost):
+                by_rel.update({r.rel_path: r for r in s.execute(select(*cols).where(Photo.rel_path.in_(rels)))})
+        for m in mine:
+            a, b = by_pid.get(m["pid"]), by_rel.get(m["rel"])
+            if a is not None and a.rel_path == m["rel"]:
+                hit = a
+            else:
+                near = [r for r in (a, b) if r is not None]
+                hit = next((r for r in near if (r.size, r.mtime_ns) == (m["size"], m["mtime_ns"])), None)
+                tried = ",".join(f"{r.id}:{r.size}:{r.mtime_ns}" for r in near)
+                if hit is None and near and m["refused"] != tried:  # autre date : seule l'image fait foi
+                    hit = next((r for r in near if self._same_image(r.rel_path, m["sig"])), None)
+                    if hit is None:
+                        c.execute("UPDATE photo SET refused = ? WHERE id = ?", (tried, m["id"]))
+            if hit is None:
+                if not m["missing"]:
+                    c.execute("UPDATE photo SET missing = 1 WHERE id = ?", (m["id"],))
+            elif (hit.id, hit.rel_path, hit.size, hit.mtime_ns, 0) != tuple(
+                m[k] for k in ("pid", "rel", "size", "mtime_ns", "missing")
+            ):
+                c.execute(
+                    "UPDATE photo SET pid = ?, rel = ?, size = ?, mtime_ns = ?, missing = 0, refused = NULL"
+                    " WHERE id = ?",
+                    (hit.id, hit.rel_path, hit.size, hit.mtime_ns, m["id"]),
+                )
+
+    def _same_image(self, rel: str, sig: str) -> bool:
+        try:
+            return engine.fingerprint(self.library / rel)[0] == sig
+        except Exception:  # noqa: BLE001 - fichier absent ou illisible
+            return False
+
+    # --- propositions ---
+
+    def _settle(self, c: sqlite3.Connection) -> None:
+        """Après tout changement : groupes vides et personnes sans groupe retirés, puis personne proposée à chaque
+        groupe non confirmé."""
+        c.execute("DELETE FROM grp WHERE NOT EXISTS (SELECT 1 FROM face WHERE face.grp = grp.id)")
+        self._suggest(c)
+        gone = [
+            r["id"]
+            for r in c.execute(
+                "SELECT id FROM person p WHERE NOT EXISTS (SELECT 1 FROM grp WHERE person = p.id)"
+                " AND NOT EXISTS (SELECT 1 FROM refusal WHERE person = p.id)"  # sinon le refus serait oublié
+            )
+        ]
+        for pid in gone:
+            c.execute("UPDATE grp SET guess = NULL WHERE guess = ?", (pid,))
+            c.execute("DELETE FROM person WHERE id = ?", (pid,))
+
+    def _suggest(self, c: sqlite3.Connection) -> None:
+        rows = c.execute(
+            "SELECT f.id, f.photo, f.vector, f.grp, g.person, g.state FROM face f JOIN grp g ON g.id = f.grp"
+        ).fetchall()
+        groups: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for r in rows:
+            groups[r["grp"]].append(r)
+        todo = [g for g, m in groups.items() if m[0]["state"] != "confirmed"]
+        known = [g for g, m in groups.items() if m[0]["state"] == "confirmed"]
+        if not todo:
+            return
+        refused: dict[int, set[int]] = defaultdict(set)
+        for r in c.execute("SELECT face, person FROM refusal"):
+            refused[r["face"]].add(r["person"])
+        present: dict[int, set[int]] = defaultdict(set)  # personne -> photos où elle est confirmée
+        for g in known:
+            present[groups[g][0]["person"]].update(r["photo"] for r in groups[g])
+
+        def stack(ids: list[int]) -> tuple[np.ndarray, np.ndarray]:
+            sums = [np.sum([np.frombuffer(r["vector"], np.float32) for r in groups[g]], axis=0) for g in ids]
+            return np.array(sums), np.array([len(groups[g]) for g in ids], np.float32)
+
+        sim = cluster.similarity(*stack(todo), *stack(known)) if known else np.zeros((len(todo), 0))
+        # Séparé par l'utilisateur d'un groupe de cette personne : ce n'est pas elle.
+        separated: dict[int, set[int]] = defaultdict(set)
+        for pair in self._apart_pairs(c, {r["id"]: r["grp"] for r in rows}):
+            for g, other in (pair, pair[::-1]):
+                if groups[other][0]["state"] == "confirmed":
+                    separated[g].add(groups[other][0]["person"])
+        votes = self._tag_votes(c, [r for g in todo for r in groups[g]])
+        for i, g in enumerate(todo):
+            faces = groups[g]
+            no = separated[g].union(*(refused[r["id"]] for r in faces))
+            photos = {r["photo"] for r in faces}
+            scores: dict[int, float] = {}
+            for j, k in enumerate(known):
+                who = groups[k][0]["person"]
+                if who in no or len(photos & present[who]) > OVERLAP * len(photos):
+                    continue
+                scores[who] = max(scores.get(who, -1.0), float(sim[i, j]))
+            ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+            person = guess = None
+            if ranked and ranked[0][1] >= GUESS:
+                lead = ranked[0][1] - (ranked[1][1] if len(ranked) > 1 else -1.0)
+                if ranked[0][1] >= cluster.THRESHOLD and lead >= MARGIN:
+                    person = ranked[0][0]
+                else:
+                    guess = ranked[0][0]
+            # Déjà taguée à la main : une photo à un seul visage et une seule personne dit qui c'est.
+            names = {votes[r["id"]] for r in faces if r["id"] in votes}
+            if len({_key(n) for n in names}) == 1:
+                told = self._person(c, names.pop())
+                if told not in no:
+                    if person in (None, told):
+                        person, guess = told, None
+                    else:  # les deux se contredisent : à l'utilisateur de dire
+                        person, guess = None, told
+            c.execute(
+                "UPDATE grp SET person = ?, state = ?, guess = ? WHERE id = ? AND (person IS NOT ? OR guess IS NOT ?)",
+                (person, "auto" if person else None, guess, g, person, guess),
+            )
+
+    def _tag_votes(self, c: sqlite3.Connection, faces: list[sqlite3.Row]) -> dict[int, str]:
+        """Visage -> nom, pour les photos à un seul visage qui portent un seul tag de personne, posé à la main."""
+        photos = {r["photo"]: r["id"] for r in faces}
+        alone: dict[int, int] = {}  # photo de l'index -> visage
+        for ids in _chunks(photos):
+            for r in c.execute(
+                "SELECT p.id, p.pid FROM photo p JOIN face f ON f.photo = p.id"
+                f" WHERE p.missing = 0 AND p.id IN ({_marks(ids)})"
+                " AND NOT EXISTS (SELECT 1 FROM written w WHERE w.photo = p.id) GROUP BY p.id HAVING count(*) = 1",
+                ids,
+            ):
+                alone[r["pid"]] = photos[r["id"]]
+        return {alone[pid]: next(iter(names)) for pid, names in self._tags(alone).items() if len(names) == 1}
+
+    def _tags(self, pids: Iterable[int]) -> dict[int, set[str]]:
+        """Tags de personne des photos de l'index."""
+        out: dict[int, set[str]] = defaultdict(set)
+        with self.db.session() as s:
+            for ids in _chunks(pids):
+                for pid, name in s.execute(
+                    select(PhotoTag.photo_id, Tag.name)
+                    .join(Tag, Tag.id == PhotoTag.tag_id)
+                    .where(Tag.category == TagCategory.PERSON, PhotoTag.photo_id.in_(ids))
+                ):
+                    out[pid].add(name)
+        return out
+
+    def _person(self, c: sqlite3.Connection, name: str) -> int:
+        """La personne de ce nom, créée au besoin. L'orthographe d'un tag déjà utilisé est reprise."""
+        name = " ".join(name.split())
+        try:
+            writer.check_name(name)
+        except writer.WriteError as e:
+            raise PeopleError(str(e)) from None
+        row = c.execute("SELECT id FROM person WHERE key = ?", (_key(name),)).fetchone()
+        if row is not None:
+            return row["id"]
+        with self.db.session() as s:
+            for used in s.scalars(select(Tag.name).where(Tag.category == TagCategory.PERSON)):
+                if _key(used) == _key(name):
+                    name = used
+        return c.execute("INSERT INTO person (name, key) VALUES (?, ?)", (name, _key(name))).lastrowid
+
+    # --- actions ---
+
+    def attach(self, groups: list[int], faces: list[int], person: int | None, name: str | None, user: str | None):
+        """« C'est Paul » : des groupes entiers, ou des visages choisis, sont confirmés pour cette personne."""
+        with self.store.action("") as (c, text):
+            pid = self._existing_person(c, person) if person is not None else self._person(c, name or "")
+            who = c.execute("SELECT name FROM person WHERE id = ?", (pid,)).fetchone()["name"]
+            whole, picked = self._selection(c, groups, faces)
+            moved = [r["id"] for r in picked] + [r["id"] for g in whole for r in self._faces(c, g)]
+            c.executemany("DELETE FROM refusal WHERE face = ? AND person = ?", [(f, pid) for f in moved])
+            fresh = self._take_out(c, picked, keep=pid)
+            for g in [*whole, *fresh]:
+                self._leave(c, g, unless=pid)
+                c.execute("UPDATE grp SET person = ?, state = 'confirmed', guess = NULL WHERE id = ?", (pid, g))
+            joined = self._join_alike(c, pid, {*whole, *fresh})
+            self._settle(c)
+            if len(whole) == 1 and not fresh:
+                text[0] = f"Groupe {whole[0]} confirmé pour {who}"
+            elif whole and not fresh:
+                text[0] = f"{len(whole)} groupes confirmés pour {who}"
+            else:
+                text[0] = f"{_plural(len(moved), 'visage')} rattaché{'s' if len(moved) > 1 else ''} à {who}"
+            if len(joined) == 1:  # le numéro qui change : dit, pour que le groupe ne semble pas avoir disparu
+                ((old, new),) = joined.items()
+                text[0] += f" ; le groupe {old} est réuni au groupe {new}, qui lui ressemble"
+        return self._changed(text[0], user)
+
+    def detach(self, groups: list[int], user: str | None):
+        """« Ce n'est pas Paul » : les groupes attendent un autre nom, et ne lui sont plus proposés."""
+        with self.store.action("") as (c, text):
+            whole, _ = self._selection(c, groups, [])
+            for g in whole:
+                self._leave(c, g)
+                c.execute("UPDATE grp SET person = NULL, state = NULL, guess = NULL WHERE id = ?", (g,))
+            self._settle(c)
+            text[0] = (
+                f"Groupe {whole[0]} retiré, il attend un autre nom"
+                if len(whole) == 1
+                else f"{len(whole)} groupes retirés, ils attendent un autre nom"
+            )
+        return self._changed(text[0], user)
+
+    def split(self, faces: list[int], user: str | None):
+        """Sort des visages de leur groupe : ils en forment un nouveau, jamais réuni au premier."""
+        with self.store.action("") as (c, text):
+            whole, picked = self._selection(c, [], faces)
+            if whole or not picked:
+                raise PeopleError("laisser au moins un visage dans le groupe")
+            fresh = self._take_out(c, picked)
+            self._settle(c)
+            where = f"le groupe {fresh[0]}" if len(fresh) == 1 else "de nouveaux groupes"
+            text[0] = f"{_plural(len(picked), 'visage')} mis à part dans {where}"
+        return self._changed(text[0], user)
+
+    def exclude(self, groups: list[int], faces: list[int], user: str | None):
+        """Visages à ne plus jamais proposer (passants, reflets…) ; récupérables."""
+        with self.store.action("") as (c, text):
+            whole, picked = self._selection(c, groups, faces)
+            ids = [r["id"] for r in picked] + [r["id"] for g in whole for r in self._faces(c, g)]
+            c.executemany("UPDATE face SET grp = NULL, excluded = 1 WHERE id = ?", [(f,) for f in ids])
+            self._settle(c)
+            text[0] = f"{_plural(len(ids), 'visage')} exclu{'s' if len(ids) > 1 else ''}"
+        return self._changed(text[0], user)
+
+    def restore(self, faces: list[int], user: str | None):
+        """Reprend des visages exclus : chacun revient seul, sans nom."""
+        with self.store.action("") as (c, text):
+            for f in faces:
+                if c.execute("SELECT 1 FROM face WHERE id = ? AND excluded = 1", (f,)).fetchone() is None:
+                    raise PeopleError("visage introuvable parmi les exclus")
+                g = c.execute("INSERT INTO grp DEFAULT VALUES").lastrowid
+                c.execute("UPDATE face SET grp = ?, excluded = 0 WHERE id = ?", (g, f))
+            self._settle(c)
+            text[0] = f"{_plural(len(faces), 'visage')} repris"
+        return self._changed(text[0], user)
+
+    def rename(self, person: int, name: str, user: str | None):
+        """Corrige le nom d'une personne ; si ce nom est déjà celui d'une autre, les deux n'en font plus qu'une."""
+        with self.store.action("") as (c, text):
+            pid = self._existing_person(c, person)
+            old = c.execute("SELECT name FROM person WHERE id = ?", (pid,)).fetchone()["name"]
+            clean = " ".join(name.split())
+            same = c.execute("SELECT id FROM person WHERE key = ?", (_key(clean),)).fetchone()
+            if same is not None and same["id"] == pid:
+                c.execute("UPDATE person SET name = ? WHERE id = ?", (clean, pid))
+            else:
+                into = self._person(c, clean)
+                c.execute("INSERT OR IGNORE INTO refusal SELECT face, ? FROM refusal WHERE person = ?", (into, pid))
+                c.execute("UPDATE grp SET person = ? WHERE person = ?", (into, pid))
+                pid = into
+            self._settle(c)
+            text[0] = f"{old} renommé en {clean}"
+        return {**self._changed(text[0], user), "person": pid}
+
+    def undo(self, user: str | None):
+        """Défait la dernière action ; les noms écrits dans les photos suivent."""
+        summary = self.store.undo()
+        if summary is None:
+            raise PeopleError("rien à annuler")
+        return self._changed(f"Annulé : {summary}", user)
+
+    def _changed(self, summary: str, user: str | None) -> dict:
+        self.backup.soon()
+        self._kick(user)
+        return {"summary": summary}
+
+    @staticmethod
+    def _existing_person(c: sqlite3.Connection, person: int) -> int:
+        if c.execute("SELECT 1 FROM person WHERE id = ?", (person,)).fetchone() is None:
+            raise PeopleError("personne introuvable")
+        return person
+
+    @staticmethod
+    def _faces(c: sqlite3.Connection, group: int) -> list[sqlite3.Row]:
+        return c.execute("SELECT id, photo, grp, vector FROM face WHERE grp = ? ORDER BY id", (group,)).fetchall()
+
+    def _selection(self, c: sqlite3.Connection, groups: list[int], faces: list[int]):
+        """Groupes entiers, et visages pris dans d'autres groupes. Un groupe dont tous les visages sont choisis compte
+        comme entier, sauf un visage isolé : plusieurs isolés réunis sous un nom forment un seul groupe."""
+        whole = list(dict.fromkeys(groups))
+        for g in whole:
+            if not self._faces(c, g):
+                raise PeopleError("groupe introuvable : la page n'est plus à jour")
+        chosen: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for f in dict.fromkeys(faces):
+            row = c.execute("SELECT id, photo, grp, vector FROM face WHERE id = ?", (f,)).fetchone()
+            if row is None or row["grp"] is None:
+                raise PeopleError("visage introuvable : la page n'est plus à jour")
+            if row["grp"] not in whole:
+                chosen[row["grp"]].append(row)
+        picked = []
+        for g, rows in chosen.items():
+            size = len(self._faces(c, g))
+            if len(rows) == size and (size > 1 or len(chosen) == 1):
+                whole.append(g)
+            else:
+                picked += rows
+        return whole, picked
+
+    def _take_out(self, c: sqlite3.Connection, rows: list[sqlite3.Row], keep: int | None = None) -> list[int]:
+        """Sort des visages de leurs groupes. Chaque groupe d'origine en est séparé pour de bon, et sa personne (sauf
+        `keep`) refusée à ces visages. Rend les nouveaux groupes : un seul, sauf visages d'une même photo ; sans
+        personne donnée (`keep`), un par groupe d'origine."""
+        sources: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for r in rows:
+            sources[r["grp"]].append(r)
+        for g, out in sources.items():
+            taken = {r["id"] for r in out}
+            rest = [r for r in self._faces(c, g) if r["id"] not in taken]
+            person = c.execute("SELECT person FROM grp WHERE id = ?", (g,)).fetchone()["person"]
+            if person is not None and person != keep:
+                c.executemany("INSERT OR IGNORE INTO refusal VALUES (?, ?)", [(f, person) for f in taken])
+            if rest:
+                cut = c.execute("SELECT coalesce(max(cut), 0) + 1 FROM apart").fetchone()[0]
+                c.executemany("INSERT INTO apart VALUES (?, ?, 0)", [(cut, r["id"]) for r in rest])
+                c.executemany("INSERT INTO apart VALUES (?, ?, 1)", [(cut, f) for f in taken])
+        fresh: list[int] = []
+        for pool in [rows] if keep is not None else sources.values():
+            made: list[tuple[int, set[int]]] = []
+            for r in pool:
+                spot = next((m for m in made if r["photo"] not in m[1]), None)
+                if spot is None:
+                    spot = (c.execute("INSERT INTO grp DEFAULT VALUES").lastrowid, set())
+                    made.append(spot)
+                spot[1].add(r["photo"])
+                c.execute("UPDATE face SET grp = ? WHERE id = ?", (spot[0], r["id"]))
+            fresh += [m[0] for m in made]
+        return fresh
+
+    def _leave(self, c: sqlite3.Connection, group: int, unless: int | None = None) -> None:
+        """Le groupe quitte sa personne : elle ne lui sera plus proposée."""
+        person = c.execute("SELECT coalesce(person, guess) p FROM grp WHERE id = ?", (group,)).fetchone()["p"]
+        if person is not None and person != unless:
+            c.execute("INSERT OR IGNORE INTO refusal SELECT id, ? FROM face WHERE grp = ?", (person, group))
+
+    def _join_alike(self, c: sqlite3.Connection, person: int, fresh: set[int]) -> dict[int, int]:
+        """Réunit les groupes qu'on vient de confirmer à ceux de la même personne qui leur ressemblent : sans cela, une
+        personne gagnerait un groupe par dossier analysé. Rend {groupe disparu: groupe gardé}."""
+        ids = [
+            r["id"]
+            for r in c.execute(
+                "SELECT id FROM grp WHERE person = ? AND state = 'confirmed'"
+                " AND EXISTS (SELECT 1 FROM face WHERE face.grp = grp.id) ORDER BY id",
+                (person,),
+            )
+        ]
+        members = [self._faces(c, g) for g in ids]
+        node = {r["id"]: i for i, m in enumerate(members) for r in m}
+        apart = self._apart_pairs(c, node)
+        apart |= {(i, j) for i, a in enumerate(ids) for j, b in enumerate(ids) if i < j and not {a, b} & fresh}
+        sums = np.array([np.sum([np.frombuffer(r["vector"], np.float32) for r in m], axis=0) for m in members])
+        label = cluster.merge(
+            sums, np.array([len(m) for m in members]), [[r["photo"] for r in m] for m in members], apart
+        )
+        gone = {ids[i]: ids[root] for i, root in enumerate(label) if i != root}
+        for old, new in gone.items():
+            c.execute("UPDATE face SET grp = ? WHERE grp = ?", (new, old))
+        return gone
+
+    # --- lectures ---
+
+    def overview(self) -> dict:
+        """Personnes, comptes de ce qui attend, analyse et écriture en cours."""
+        if self.store.empty():
+            self.backup.restore()
+        out = {
+            "job": self.job.as_dict(),
+            "people": [],
+            "loose": 0,
+            "lone": 0,
+            "excluded": 0,
+            "analyzed": 0,
+            "undo": None,
+            "names": self._names_status(0),
+            "backup_error": self.backup.error,
+        }
+        if self.store.empty():
+            return out
+        with self.store.tx() as c:
+            if not self.job.running:
+                self._reconcile(c)
+            rows = c.execute(
+                "SELECT g.id, g.person, g.state, count(*) n, min(f.id) face, max(f.w * f.h) FROM grp g"
+                " JOIN face f ON f.grp = g.id JOIN photo p ON p.id = f.photo WHERE p.missing = 0 GROUP BY g.id"
+            ).fetchall()
+            people: dict[int, dict] = {}
+            for r in sorted(rows, key=lambda r: (r["state"] != "confirmed", -r["n"])):
+                if r["person"] is None:
+                    out["loose" if r["n"] > 1 else "lone"] += 1
+                    continue
+                p = people.setdefault(r["person"], {"groups": 0, "faces": 0, "to_confirm": 0, "face": r["face"]})
+                p["groups"] += 1
+                p["faces"] += r["n"]
+                p["to_confirm"] += r["state"] != "confirmed"
+            names = {r["id"]: r["name"] for r in c.execute("SELECT id, name FROM person")}
+            out["people"] = sorted(
+                ({"id": pid, "name": names[pid], **p} for pid, p in people.items()), key=lambda p: _key(p["name"])
+            )
+            out["excluded"] = c.execute(
+                "SELECT count(*) FROM face f JOIN photo p ON p.id = f.photo WHERE f.excluded = 1 AND p.missing = 0"
+            ).fetchone()[0]
+            out["analyzed"] = c.execute("SELECT count(*) FROM photo WHERE missing = 0").fetchone()[0]
+            last = self.store.last_action(c)
+            out["undo"] = last["summary"] if last else None
+            add, remove = self._pending(c)
+        out["names"] = self._names_status(len({p for p, _ in (*add, *remove)}))
+        return out
+
+    def person(self, person: int) -> dict:
+        with self._read() as c:
+            row = c.execute("SELECT id, name FROM person WHERE id = ?", (person,)).fetchone()
+            if row is None:
+                raise LookupError("personne introuvable")
+            return {"id": row["id"], "name": row["name"], "groups": self._groups(c, "g.person = ?", (person,))}
+
+    def loose(self, lone: bool) -> list[dict]:
+        """Groupes sans personne : de plusieurs visages (« À rattacher »), ou d'un seul (« Visages sans nom »)."""
+        if self.store.empty():
+            return []
+        with self._read() as c:
+            return [g for g in self._groups(c, "g.person IS NULL") if (len(g["faces"]) == 1) == lone]
+
+    def excluded(self) -> list[dict]:
+        if self.store.empty():
+            return []
+        with self._read() as c:
+            rows = c.execute(
+                "SELECT f.id, p.pid FROM face f JOIN photo p ON p.id = f.photo"
+                " WHERE f.excluded = 1 AND p.missing = 0 ORDER BY f.id DESC"
+            ).fetchall()
+            return self._dress(rows)
+
+    def _read(self):
+        if self.store.empty():
+            raise LookupError("aucune photo analysée")
+        return self.store.tx()
+
+    def _groups(self, c: sqlite3.Connection, where: str, args: tuple = ()) -> list[dict]:
+        rows = c.execute(
+            "SELECT f.id, p.pid, g.id grp, g.state, g.guess, n.name guess_name FROM grp g JOIN face f ON f.grp = g.id"
+            f" JOIN photo p ON p.id = f.photo LEFT JOIN person n ON n.id = g.guess WHERE p.missing = 0 AND {where}",
+            args,
+        ).fetchall()
+        faces = {f["id"]: f for f in self._dress(rows)}
+        out: dict[int, dict] = {}
+        for r in rows:
+            g = out.setdefault(
+                r["grp"],
+                {
+                    "id": r["grp"],
+                    "state": r["state"],
+                    "guess": {"id": r["guess"], "name": r["guess_name"]} if r["guess"] else None,
+                    "faces": [],
+                },
+            )
+            g["faces"].append(faces[r["id"]])
+        for g in out.values():
+            g["faces"].sort(key=lambda f: (f["taken_at"] is None, f["taken_at"] or "", f["id"]))
+            years = [f["year"] for f in g["faces"] if f["year"]]
+            g["years"] = [min(years), max(years)] if years else None
+        # À vérifier d'abord, puis les plus gros.
+        return sorted(out.values(), key=lambda g: (g["state"] == "confirmed", -len(g["faces"]), g["id"]))
+
+    def _dress(self, rows: list[sqlite3.Row]) -> list[dict]:
+        """Visages avec la photo d'où ils viennent."""
+        photos = {}
+        with self.db.session() as s:
+            for ids in _chunks({r["pid"] for r in rows}):
+                for p in s.execute(select(Photo.id, Photo.uid, Photo.year, Photo.taken_at).where(Photo.id.in_(ids))):
+                    photos[p.id] = p
+        return [
+            {
+                "id": r["id"],
+                "uid": p.uid if p else None,
+                "year": p.year if p else None,
+                "taken_at": p.taken_at.isoformat() if p and p.taken_at else None,
+            }
+            for r in rows
+            for p in (photos.get(r["pid"]),)
+        ]
+
+    def cut(self, group: int) -> list[int]:
+        """Coupure proposée : les visages qui formeraient le nouveau groupe."""
+        with self._read() as c:
+            faces = self._faces(c, group)
+        if not faces:
+            raise LookupError("groupe introuvable")
+        side = cluster.halves(np.array([np.frombuffer(r["vector"], np.float32) for r in faces]))
+        return [r["id"] for r, out in zip(faces, side, strict=True) if out]
+
+    # --- vignettes ---
+
+    def _crop(self, face: int) -> Path:
+        return self.crops / f"{face // 1000}" / f"{face}.jpg"
+
+    def _save_crop(self, face: int, data: bytes) -> None:
+        path = self._crop(face)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        fsutil.replace(tmp, path)
+
+    def image(self, face: int) -> Path:
+        """Vignette d'un visage, refaite d'après la photo si elle manque (PC réinstallé)."""
+        with self._read() as c:
+            row = c.execute(
+                "SELECT f.x, f.y, f.w, f.h, p.rel, p.orientation FROM face f JOIN photo p ON p.id = f.photo"
+                " WHERE f.id = ?",
+                (face,),
+            ).fetchone()
+        if row is None:
+            raise LookupError("visage introuvable")
+        path = self._crop(face)
+        if not path.is_file():
+            src = self.library / row["rel"]
+            if not src.is_file():
+                raise LookupError("photo introuvable")
+            self._save_crop(face, engine.recrop(src, tuple(row)[:4], row["orientation"]))
+        return path
+
+    # --- noms dans les photos ---
+
+    def _pending(self, c: sqlite3.Connection) -> tuple[dict[tuple[int, str], int], dict[tuple[int, str], int]]:
+        """Ce qui reste à écrire : (photo, nom) -> photo de l'index, à ajouter et à retirer. Un nom retiré à la main
+        après coup, ou par l'historique, n'est pas remis."""
+        wanted = {
+            (r["photo"], r["name"]): r["pid"]
+            for r in c.execute(
+                "SELECT DISTINCT f.photo, n.name, p.pid FROM face f JOIN grp g ON g.id = f.grp"
+                " JOIN person n ON n.id = g.person JOIN photo p ON p.id = f.photo"
+                " WHERE g.state = 'confirmed' AND p.missing = 0"
+            )
+        }
+        written = {
+            (r["photo"], r["name"]): r["pid"]
+            for r in c.execute(
+                "SELECT w.photo, w.name, p.pid FROM written w JOIN photo p ON p.id = w.photo WHERE p.missing = 0"
+            )
+        }
+        add = {k: pid for k, pid in wanted.items() if k not in written}
+        remove = {k: pid for k, pid in written.items() if k not in wanted}
+        tags = {pid: {_key(n) for n in names} for pid, names in self._tags({*add.values(), *remove.values()}).items()}
+        return (
+            {k: pid for k, pid in add.items() if _key(k[1]) not in tags.get(pid, ())},
+            remove,
+        )
+
+    def _names_status(self, pending: int) -> dict:
+        return {
+            "pending": pending,
+            "writing": self._write_thread is not None and self._write_thread.is_alive(),
+            "error": self._write_error,
+            "failed": len(self._write_failed),
+        }
+
+    def _kick(self, user: str | None) -> None:
+        with self._write_lock:
+            self._username = user
+            self._write_failed = {}
+            if self._write_thread is not None and self._write_thread.is_alive():
+                self._write_again = True
+                return
+            self._write_again = False
+            self._write_thread = threading.Thread(target=self._write_loop, name="galadriel-names", daemon=True)
+            self._write_thread.start()
+
+    def _write_loop(self) -> None:
+        self._write_error = None
+        while not self._closing.is_set():
+            try:
+                more = self._write_names()
+            except BlockingIOError:  # scan ou autre écriture en cours : la bibliothèque se libérera
+                self._closing.wait(1)
+                continue
+            except Exception as e:  # noqa: BLE001 - rapporté à l'écran ; reprend à la prochaine action
+                log.exception("écriture des noms en échec")
+                self._write_error = str(e)
+                more = False
+            with self._write_lock:
+                if not more and not self._write_again:
+                    self._write_thread = None
+                    return
+                self._write_again = False
+
+    def _write_names(self) -> bool:
+        """Écrit un nom sur ses photos (ou le retire) ; faux s'il n'y a plus rien à faire. Chaque écriture est inscrite
+        à l'historique de la bibliothèque, comme un tag posé à la main."""
+        with self.store.tx() as c:
+            self._reconcile(c)
+            add, remove = self._pending(c)
+            add = {k: v for k, v in add.items() if k not in self._write_failed}
+            remove = {k: v for k, v in remove.items() if k not in self._write_failed}
+        for todo, adding in ((remove, False), (add, True)):  # retirer d'abord : un nom corrigé n'est jamais en double
+            if not todo:
+                continue
+            name = min(n for _, n in todo)
+            batch = dict([(photo, pid) for (photo, n), pid in todo.items() if n == name][: writer.MAX_PHOTOS])
+            tags = self._tags(batch.values())
+            # l'orthographe exacte du tag présent, sinon exiftool ne le retirerait pas
+            present = {pid: next((t for t in names if _key(t) == _key(name)), None) for pid, names in tags.items()}
+            targets = {ph: pid for ph, pid in batch.items() if (present.get(pid) is None) == adding}
+            errors: dict[int, str] = {}
+            if targets:
+                verb = "ajouté sur" if adding else "retiré de"
+                summary = f"Personnes : {name} {verb} {_plural(len(targets), 'photo')}"
+                tag = [(TagCategory.PERSON, name)]
+                if not adding:
+                    tag = [(TagCategory.PERSON, t) for t in sorted({present[p] for p in targets.values()})]
+                result = writer.apply_tags(
+                    self.db, self.library, list(targets.values()),
+                    add=tag if adding else [], remove=[] if adding else tag,
+                    journal=self._journal(self._username, summary),
+                )  # fmt: skip
+                errors = self._failures(result, targets)
+            with self.store.tx() as c:
+                for ph in batch:
+                    if ph in errors:
+                        self._write_failed[(ph, name)] = errors[ph]
+                    elif not adding:
+                        c.execute("DELETE FROM written WHERE photo = ? AND name = ?", (ph, name))
+                    elif ph in targets:
+                        c.execute("INSERT OR IGNORE INTO written VALUES (?, ?)", (ph, name))
+            self.backup.soon()
+            return True
+        return False
+
+    def _failures(self, result: writer.WriteResult, targets: dict[int, int]) -> dict[int, str]:
+        if not result.failed:
+            return {}
+        why = {f["uid"]: f["error"] for f in result.failed}
+        with self.db.session() as s:
+            uid = dict(s.execute(select(Photo.id, Photo.uid).where(Photo.id.in_(targets.values()))).tuples())
+        return {ph: why[uid[pid]] for ph, pid in targets.items() if uid.get(pid) in why}
+
+
+def _match(old: list[np.ndarray], new: list[np.ndarray]) -> dict[int, int]:
+    """Nouveau visage -> ancien visage de la même photo, du plus sûr au moins sûr."""
+    pairs = sorted(((float(n @ o), i, j) for i, n in enumerate(new) for j, o in enumerate(old)), reverse=True)
+    out: dict[int, int] = {}
+    for score, i, j in pairs:
+        if score >= SAME_FACE and i not in out and j not in out.values():
+            out[i] = j
+    return out

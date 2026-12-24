@@ -162,6 +162,19 @@ _add("operator", "GET", "/api/library/ops")
 _add("operator", "POST", "/api/library/ops", "/api/library/ops/preview")
 _add("operator", "POST", "/api/library/ops/{op_id}/undo", "/api/library/ops/{op_id}/undo/preview")
 
+# Personnes sur les photos : opérateur (il nomme les visages, ce qui écrit des tags dans les photos).
+_add(
+    "operator",
+    "GET",
+    "/api/people",
+    "/api/people/excluded",
+    "/api/people/faces/{face_id}/image",
+    "/api/people/groups",
+    "/api/people/groups/{group_id}/cut",
+    "/api/people/persons/{person_id}",
+)
+_add("operator", "POST", "/api/people/actions", "/api/people/analyze", "/api/people/stop", "/api/people/undo")
+
 # Atelier d'import : opérateur (il manipule les fichiers bruts de la boîte d'arrivée).
 _add(
     "operator",
@@ -218,7 +231,9 @@ EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
     {
         key
         for key in ROUTES
-        if key[1].startswith(("/api/atelier/", "/api/library/ops", "/api/library/albums", "/api/library/publish"))
+        if key[1].startswith(
+            ("/api/atelier/", "/api/people", "/api/library/ops", "/api/library/albums", "/api/library/publish")
+        )
     }
     | {
         ("PATCH", "/api/library/photos/{uid}"),

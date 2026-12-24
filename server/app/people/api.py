@@ -1,0 +1,141 @@
+"""API des personnes : `/api/people*` (opérateur, moteur local de GalWin seulement, voir auth/policy.py)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from ..db import Database
+from ..db.models import Folder, Photo
+from ..library.api import in_folder
+from .service import People, PeopleBusy, PeopleError
+
+MAX = 20_000
+
+
+class Target(BaseModel):
+    """Un dossier (sous-dossiers compris) ou des photos."""
+
+    folder: int | None = None
+    uids: list[str] | None = Field(default=None, min_length=1, max_length=MAX)
+
+
+class Action(BaseModel):
+    """`attach` : ces groupes ou visages sont cette personne (`person`, ou `name`) ; `detach` : ces groupes ne sont pas
+    leur personne ; `split` : ces visages sortent de leur groupe ; `exclude` / `restore` ; `rename` une personne."""
+
+    kind: Literal["attach", "detach", "split", "exclude", "restore", "rename"]
+    groups: list[int] = Field(default=[], max_length=MAX)
+    faces: list[int] = Field(default=[], max_length=MAX)
+    person: int | None = None
+    name: str | None = Field(default=None, max_length=300)
+
+
+def create_router(people: People, db: Database) -> APIRouter:
+    r = APIRouter(prefix="/api/people", tags=["personnes"])
+
+    def _user(request: Request) -> str | None:
+        user = getattr(request.state, "user", None)
+        return user.username if user else None
+
+    def _call(fn):
+        try:
+            return fn()
+        except PeopleBusy as e:
+            raise HTTPException(409, str(e)) from None
+        except PeopleError as e:
+            raise HTTPException(422, str(e)) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+
+    @r.get("")
+    def overview():
+        """Personnes, comptes de ce qui attend un nom, analyse et écriture des noms en cours."""
+        return people.overview()
+
+    @r.get("/persons/{person_id}")
+    def person(person_id: int):
+        """Une personne et ses groupes de détection."""
+        return _call(lambda: people.person(person_id))
+
+    @r.get("/groups")
+    def groups(lone: bool = False):
+        """Groupes sans personne : de plusieurs visages, ou (`lone`) d'un seul."""
+        return people.loose(lone)
+
+    @r.get("/groups/{group_id}/cut")
+    def cut(group_id: int):
+        """Coupure proposée d'un groupe en deux : visages du nouveau groupe. Rien n'est modifié."""
+        return {"faces": _call(lambda: people.cut(group_id))}
+
+    @r.get("/excluded")
+    def excluded():
+        """Visages exclus, le dernier d'abord."""
+        return people.excluded()
+
+    @r.get("/faces/{face_id}/image")
+    def image(face_id: int):
+        path = _call(lambda: people.image(face_id))
+        # Vary : le même numéro désigne un autre visage dans une autre instance
+        headers = {"Cache-Control": "private, no-cache", "Vary": "Cookie"}
+        return FileResponse(path, media_type="image/jpeg", headers=headers)
+
+    @r.post("/analyze", status_code=202)
+    def analyze(target: Target, request: Request):
+        """Cherche les visages d'un dossier ou de photos, en tâche de fond. Aucune photo n'est modifiée."""
+        if (target.uids is None) == (target.folder is None):
+            raise HTTPException(422, "donner soit des photos (uids), soit un dossier (folder)")
+        with db.session() as s:
+            if target.folder is not None:
+                folder = s.get(Folder, target.folder)
+                if folder is None:
+                    raise HTTPException(404, "dossier introuvable")
+                cond = in_folder(s, folder.id)
+                ids = list(s.scalars(select(Photo.id).where(*([cond] if cond is not None else []))))
+                label = folder.name or "Archives"
+            else:
+                ids = list(s.scalars(select(Photo.id).where(Photo.uid.in_(target.uids))))
+                if len(ids) != len(set(target.uids)):
+                    raise HTTPException(404, "photo introuvable")
+                label = f"{len(ids)} photo{'s' if len(ids) > 1 else ''}"
+        if not ids:
+            raise HTTPException(422, "aucune photo dans ce dossier")
+        _call(lambda: people.analyze(ids, label, _user(request)))
+        return people.job.as_dict()
+
+    @r.post("/stop")
+    def stop():
+        """Arrête l'analyse en cours ; ce qui est fait est gardé."""
+        people.stop()
+        return people.job.as_dict()
+
+    @r.post("/actions")
+    def act(a: Action, request: Request):
+        """Une décision de l'utilisateur, annulable. Les noms sont ensuite écrits dans les photos en tâche de fond."""
+        user = _user(request)
+        if a.kind == "rename":
+            if a.person is None or not a.name:
+                raise HTTPException(422, "donner la personne et son nouveau nom")
+            return _call(lambda: people.rename(a.person, a.name, user))
+        if not a.groups and not a.faces:
+            raise HTTPException(422, "rien de choisi")
+        if a.kind == "attach":
+            if (a.person is None) == (not a.name):
+                raise HTTPException(422, "donner une personne ou un nom")
+            return _call(lambda: people.attach(a.groups, a.faces, a.person, a.name, user))
+        if a.kind == "exclude":
+            return _call(lambda: people.exclude(a.groups, a.faces, user))
+        if a.kind == "detach":
+            return _call(lambda: people.detach(a.groups, user))
+        return _call(lambda: (people.split if a.kind == "split" else people.restore)(a.faces, user))
+
+    @r.post("/undo")
+    def undo(request: Request):
+        """Défait la dernière action, noms écrits compris."""
+        return _call(lambda: people.undo(_user(request)))
+
+    return r
