@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "galadriel"
-version = "0.1.19"
+version = "0.2.0"
 description = "Recadrage, métadonnées et classement de photos anciennes numérisées au téléphone."
 requires-python = ">=3.11"
 license = "PolyForm-Noncommercial-1.0.0"
