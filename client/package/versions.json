@@ -1,0 +1,20 @@
+{
+  "python": {
+    "version": "3.13.17",
+    "urls": ["https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip"],
+    "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
+  },
+  "syncthing": {
+    "version": "2.2.0",
+    "urls": ["https://github.com/syncthing/syncthing/releases/download/v2.2.0/syncthing-windows-amd64-v2.2.0.zip"],
+    "sha256": "b1d231de3656f3f0160f0cac88c6652da8e568827971a7b418b2c07de3184315"
+  },
+  "exiftool": {
+    "version": "13.71",
+    "urls": [
+      "https://exiftool.org/exiftool-13.71_64.zip",
+      "https://sourceforge.net/projects/exiftool/files/exiftool-13.71_64.zip/download"
+    ],
+    "sha256": "5f3fbd6803f8e5850aa7c998e3d482b7c3cd6bd2729d642cfa3d7fd85953bd09"
+  }
+}

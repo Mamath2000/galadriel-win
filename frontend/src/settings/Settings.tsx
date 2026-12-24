@@ -1,6 +1,6 @@
 import { Accounts } from "../auth/Accounts";
 import { useAuth } from "../auth/AuthProvider";
-import { hostServer, useHostReady } from "../library/hostWindow";
+import { hostServer, useHostReady, useHostUpdate } from "../library/hostWindow";
 import { href, type SettingsSection } from "../router";
 import { InstanceSync } from "./InstanceSync";
 import { Log } from "./Log";
@@ -24,6 +24,7 @@ const ON_THIS_PC: SettingsSection[] = ["status", "log"];
 export function Settings({ section }: { section: SettingsSection }) {
   const { instance } = useAuth();
   useHostReady();
+  const update = useHostUpdate();
   const sections = hostServer() ? [SERVER, ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
   const current = sections.find((s) => s.name === section) ?? sections[0];
   const Screen = current.screen;
@@ -43,6 +44,7 @@ export function Settings({ section }: { section: SettingsSection }) {
               <span>{s.what}</span>
             </a>
           ))}
+          {update && <p className="hint">GalWin {update.state.current}</p>}
         </nav>
         <div className="st-body"><Screen /></div>
       </div>

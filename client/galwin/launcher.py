@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import webbrowser
@@ -40,10 +41,15 @@ from pathlib import Path
 
 import firstrun
 import station as station_mod
+import windowed
 from archive_sync import build as build_archive_sync
 from archive_sync import describe
 from common import (
+    NO_WINDOW,
+    PACKAGED,
     POPEN_GROUP,
+    PYTHON,
+    ROOT,
     SERVER,
     env_with_tools,
     find_exiftool,
@@ -53,20 +59,23 @@ from common import (
     static_dir,
     stop,
     utf8_console,
+    version,
 )
 from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
 from link import Link
 from publish import Publisher
+from update import Updater
 
 # --- moteur ----------------------------------------------------------------------------------------------------------
 
 
 def backend(args: list[str], env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", *args],
+        [PYTHON, "-m", *args],
         cwd=SERVER,
+        creationflags=NO_WINDOW,
         env=env,
         capture_output=True,
         text=True,
@@ -316,7 +325,7 @@ class Engine:
             temporary = ensure_instance(env, self.cfg.owner)
         self._logf = self.log.open("ab")
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
+            [PYTHON, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
             + ["--port", str(self.port), "--log-level", "info"],
             cwd=SERVER,
             env=env,
@@ -371,7 +380,9 @@ class Services:
             threading.Thread(target=archive_loop, args=(sync, self.done), daemon=True).start()
 
 
-def open_window(engine: Engine, home: Path, cfg: Config, publisher: Publisher, link: Link, services: Services) -> None:
+def open_window(
+    engine: Engine, home: Path, cfg: Config, publisher: Publisher, link: Link, services: Services, updater: Updater
+) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
 
     class Bridge:
@@ -454,8 +465,22 @@ def open_window(engine: Engine, home: Path, cfg: Config, publisher: Publisher, l
                 services.start_archive()
             return answer
 
+        def update_status(self) -> dict:
+            """Version installée, et nouvelle version à proposer (homelab#511)."""
+            return updater.status()
+
+        def update_install(self) -> dict:
+            """Bouton « Installer » : téléchargement, puis GalWin se ferme et l'installeur prend la suite."""
+            return updater.start(on_ready=win.destroy)
+
+    icon = ROOT / "GalWin.ico"
     win = webview.create_window("GalWin", engine.url, width=1500, height=950, js_api=Bridge())
-    webview.start(storage_path=str(home / "webview"), private_mode=False, user_agent=USER_AGENT)
+    webview.start(
+        storage_path=str(home / "webview"),
+        private_mode=False,
+        user_agent=USER_AGENT,
+        icon=str(icon) if icon.is_file() else None,
+    )
 
 
 def main() -> int:
@@ -468,12 +493,16 @@ def main() -> int:
     ap.add_argument("--headless", action="store_true", help="ni fenêtre ni navigateur (smoke.py) : attend Ctrl-C")
     ap.add_argument("--publish", action="store_true", help="publie la bibliothèque vers le serveur, puis s'arrête")
     a = ap.parse_args()
+    home = a.home.resolve()
+    if windowed.ACTIVE:  # pas de console : les messages vont dans un journal
+        windowed.log_to(home / "launcher.log")
+        if not a.headless and not a.publish and not windowed.only_one(home):
+            return 0
     utf8_console()
     # `finally` arrête alors le moteur (Ctrl+Break : c'est ainsi que `stop()` demande l'arrêt sous Windows)
     for name in ("SIGTERM", "SIGBREAK"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
-    home = a.home.resolve()
     cfg = Config.load(home)
     if a.library:  # installation par script : les autres dossiers restent ceux des données de GalWin
         cfg.library = str(clean_path(a.library).resolve())
@@ -491,7 +520,7 @@ def main() -> int:
     (home / "data").mkdir(parents=True, exist_ok=True)
     rotate(home / "galwin.log")
     engine = Engine(home, cfg, web, cfg.port or free_port(18765))
-    print(f"GalWin : {home}")
+    print(f"GalWin {version()} : {home}")
     if engine.installed:
         print(f"Bibliothèque : {cfg.library_path() or home / 'data' / 'instances' / INSTANCE / 'library'}")
         print(
@@ -502,6 +531,7 @@ def main() -> int:
     print(f"exiftool : {find_exiftool() or 'ABSENT (python client/poc/fetch_tools.py)'}\n")
     done = threading.Event()
     st = start_station(home, cfg) if engine.installed else None
+    updater: Updater | None = None
     link: Link | None = None  # tient aussi le Syncthing lancé par un appairage fait dans la fenêtre
     try:
         engine.start()
@@ -516,6 +546,9 @@ def main() -> int:
             print(f"Publication : {answer['message']}", flush=True)
             return 0 if answer["ok"] else 1
         services.start()
+        if PACKAGED and not a.headless:
+            updater = Updater(home, version(), busy=lambda: publisher.status()["running"] or local.running())
+            updater.watch(done)
         try:
             if a.headless:
                 while engine.alive() or engine.lock.locked():
@@ -523,7 +556,7 @@ def main() -> int:
             else:
                 if a.browser:
                     raise ImportError
-                open_window(engine, home, cfg, publisher, link, services)
+                open_window(engine, home, cfg, publisher, link, services, updater or Updater(home, version()))
         except ImportError:
             print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
             webbrowser.open(engine.url)
@@ -538,8 +571,28 @@ def main() -> int:
             link.st.stop()
         if st is not None:
             st.stop()
+    if updater is not None:
+        updater.launch()  # tout est arrêté : l'installeur attend la fin de ce processus
     return 0
 
 
+def run() -> int:
+    """`main`, sans rien perdre quand il n'y a pas de console : une erreur est dite dans une boîte de message."""
+    try:
+        return main()
+    except SystemExit as e:
+        if not windowed.ACTIVE or not isinstance(e.code, str):
+            raise
+        message = e.code
+        print(message, flush=True)
+    except Exception as e:
+        if not windowed.ACTIVE:
+            raise
+        traceback.print_exc()
+        message = f"GalWin s'est arrêté ({type(e).__name__} : {e}). Détails dans launcher.log."
+    windowed.tell(message)
+    return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

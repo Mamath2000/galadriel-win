@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import threading
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -25,8 +28,22 @@ ROOT = find_root()
 SERVER = ROOT / "server"
 TOOLS = ROOT / "tools"
 IS_WIN = sys.platform == "win32"
+# Paquet installé (client/package/build.py, homelab#511) : Python embarqué, lancé sans console par `GalWin.exe`.
+PACKAGED = (ROOT / "python" / "GalWin.exe").is_file()
+# Python of the child processes: always the console flavour, so that exiftool inherits its (hidden) console and never
+# opens a window of its own.
+PYTHON = str(Path(sys.executable).with_name("python.exe")) if IS_WIN else sys.executable
+HAS_CONSOLE = not IS_WIN or ctypes.windll.kernel32.GetConsoleCP() != 0
+NO_WINDOW = 0 if HAS_CONSOLE else subprocess.CREATE_NO_WINDOW
 # Own process group on Windows, so that `stop` can send Ctrl+Break to the child alone.
-POPEN_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if IS_WIN else 0
+POPEN_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW if IS_WIN else 0
+_console = threading.Lock()  # un processus n'est attaché qu'à une console à la fois
+
+
+def version() -> str:
+    """Version de GalWin : celle de Galadriel (source unique, `server/pyproject.toml`)."""
+    with (SERVER / "pyproject.toml").open("rb") as f:
+        return tomllib.load(f)["project"]["version"]
 
 
 def utf8_console() -> None:
@@ -38,13 +55,30 @@ def utf8_console() -> None:
             pass
 
 
+def _ask_to_stop(proc: subprocess.Popen) -> None:
+    if not IS_WIN:
+        proc.send_signal(signal.SIGTERM)
+    elif HAS_CONSOLE:
+        proc.send_signal(signal.CTRL_BREAK_EVENT)
+    else:  # Ctrl+Break only travels within a console: borrow the hidden one of the child
+        k = ctypes.windll.kernel32
+        with _console:
+            if not k.AttachConsole(proc.pid):
+                raise OSError("console du processus inaccessible")
+            try:
+                if not k.GenerateConsoleCtrlEvent(signal.CTRL_BREAK_EVENT, proc.pid):
+                    raise OSError("Ctrl+Break refusé")
+            finally:
+                k.FreeConsole()
+
+
 def stop(proc: subprocess.Popen | None, timeout: float = 15) -> None:
     """Stop a child politely (Ctrl+Break on Windows, SIGTERM elsewhere: uvicorn and Syncthing then shut down
     cleanly), then kill it if it is still there after `timeout` seconds. The child needs `creationflags=POPEN_GROUP`."""
     if proc is None or proc.poll() is not None:
         return
     try:
-        proc.send_signal(signal.CTRL_BREAK_EVENT if IS_WIN else signal.SIGTERM)
+        _ask_to_stop(proc)
         proc.wait(timeout)
     except (subprocess.TimeoutExpired, OSError):
         proc.kill()
