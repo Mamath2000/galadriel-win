@@ -266,7 +266,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
     }
   };
 
-  const imageSrc = rev ? `${client.image(p.uid)}?v=${rev}` : client.image(p.uid);
+  const imageSrc = rev ? `${client.image(p.uid)}${client.image(p.uid).includes("?") ? "&" : "?"}v=${rev}` : client.image(p.uid);
   const strip = index >= 0 ? list.slice(Math.max(0, index - 7), index + 8) : [];
   const month = detail?.taken_at && detail.precision && detail.precision !== "year" ? new Date(detail.taken_at).getMonth() : null;
   const max = Math.max(1, ...(year?.months.map((m) => m.count) ?? []));

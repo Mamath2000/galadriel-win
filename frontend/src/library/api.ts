@@ -233,6 +233,17 @@ function filterParams(f: PhotoFilter, q: URLSearchParams) {
   return q;
 }
 
+/**
+ * L'identifiant d'une photo suit son chemin : après un changement d'ordre, `… - 001` désigne une autre photo à la même
+ * adresse, et le navigateur réutilise une image déjà affichée dans la page sans interroger le serveur. Chaque opération
+ * sur les fichiers change donc l'adresse des images.
+ */
+let filesRev = 0;
+export const filesChanged = () => {
+  filesRev += 1;
+};
+const rev = () => (filesRev ? `?r=${filesRev}` : "");
+
 /** Lectures communes à la bibliothèque (`/api/library`) et à un partage (`/api/shared/<id>`, homelab#428). */
 function readClient(base: string) {
   return {
@@ -252,8 +263,8 @@ function readClient(base: string) {
     folders: () => call<FolderInfo[]>(`${base}/folders`),
     folder: (id: number) => call<FolderDetail>(`${base}/folders/${id}`),
     photo: (uid: string, signal?: AbortSignal) => call<PhotoDetail>(`${base}/photos/${uid}`, { signal }),
-    thumb: (uid: string, size: 320 | 1280 = 320) => `${base}/photos/${uid}/thumb/${size}`,
-    image: (uid: string) => `${base}/photos/${uid}/image`,
+    thumb: (uid: string, size: 320 | 1280 = 320) => `${base}/photos/${uid}/thumb/${size}${rev()}`,
+    image: (uid: string) => `${base}/photos/${uid}/image${rev()}`,
   };
 }
 

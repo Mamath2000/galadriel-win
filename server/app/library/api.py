@@ -37,8 +37,9 @@ from .scope import Scope, request_scope
 COVERS_PER_YEAR = 4
 COVERS_PER_MONTH = 3
 SUGGESTIONS = 8
-# Miniatures et images changent seulement quand le fichier change (rescan) : un jour de cache, puis revalidation (ETag).
-CACHE = "private, max-age=86400"  # jamais « public » : l'accès dépend du compte ou du partage
+# L'identifiant d'une photo suit son chemin : après un changement d'ordre, la même adresse sert une autre photo.
+# Gardé par le navigateur mais revalidé à chaque affichage (ETag, 304).
+CACHE = "private, no-cache"  # jamais « public » : l'accès dépend du compte ou du partage
 # Formats affichés tels quels par les navigateurs ; les autres (RAW, TIFF) sont développés une fois en JPEG.
 BROWSER_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 PREVIEW_SIDE = 2560

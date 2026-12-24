@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { MONTHS, photos, sharedClient, type FolderDetail, type FolderInfo, type Summary } from "../library/api";
 import { YearsView, YearView } from "../library/Explorer";
-import { dateRange, SIZES, store, Subfolders, Tree } from "../library/folderParts";
+import { dateRange, FolderSortSelect, SIZES, store, Subfolders, Tree, useFolderSort } from "../library/folderParts";
 import { PhotoGrid } from "../library/PhotoGrid";
 import { SourceContext, useSource, type Source } from "../library/source";
 import { ViewerProvider } from "../library/viewer";
@@ -221,7 +221,7 @@ function FolderScreen({ id, info }: { id: number; info: PublicShare }) {
   const [detail, setDetail] = useState<FolderDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [size, setSize] = useState(() => Number(store.get("gal.size") ?? 2));
-  const [sort, setSort] = useState<"date" | "name">(() => (store.get("gal.sort") === "name" ? "name" : "date"));
+  const [sort, setSort] = useFolderSort();
 
   useEffect(() => {
     let live = true;
@@ -280,17 +280,7 @@ function FolderScreen({ id, info }: { id: number; info: PublicShare }) {
           </label>
           <label>
             <span className="sr-only">Tri</span>
-            <select
-              value={sort}
-              onChange={(e) => {
-                const v = e.target.value === "name" ? "name" : "date";
-                setSort(v);
-                store.set("gal.sort", v);
-              }}
-            >
-              <option value="date">Tri : date</option>
-              <option value="name">Tri : nom</option>
-            </select>
+            <FolderSortSelect value={sort} onChange={setSort} />
           </label>
         </div>
       </div>

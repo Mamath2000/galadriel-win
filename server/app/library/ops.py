@@ -899,13 +899,22 @@ class LibraryOps:
             op.status, op.finished_at, op.error = OpStatus.FAILED, now(), error[:2000]
 
     def _rename_thumbs(self, renames: list[tuple[str, str]]) -> None:
+        """Les miniatures suivent leurs photos. Deux temps, comme les fichiers : quand deux photos échangent leurs noms,
+        un renommage direct écraserait la miniature de l'autre. Les images préparées (RAW, partages) sont à refaire."""
+        moves = []
         for old, new in renames:
             for size in thumbs.SIZES:
-                src, dst = thumbs.thumb_path(self.thumbs, old, size), thumbs.thumb_path(self.thumbs, new, size)
+                src = thumbs.thumb_path(self.thumbs, old, size)
                 if src.is_file():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    fsutil.replace(src, dst)
-            (self.previews / old[:2] / f"{old}.jpg").unlink(missing_ok=True)
+                    tmp = src.with_suffix(".move")
+                    fsutil.replace(src, tmp)
+                    moves.append((tmp, thumbs.thumb_path(self.thumbs, new, size)))
+        for tmp, dst in moves:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            fsutil.replace(tmp, dst)
+        for uid in {u for pair in renames for u in pair}:
+            for f in (self.previews / uid[:2]).glob(f"{uid}*"):  # variantes « -sans-gps », « -sans-noms » comprises
+                fsutil.unlink(f, missing_ok=True)
 
     def _restore(self, deleted: dict) -> None:
         """Après une restauration : réindexe les photos remises en place, puis rétablit leurs favoris."""

@@ -19,7 +19,7 @@ import { type OpInfo, type OpKind } from "./ops";
 import "./ops.css";
 import { useInfinite, usePager } from "./pager";
 import { Reorder } from "./Reorder";
-import { dateRange, SIZES, store, Subfolders, Tree } from "./folderParts";
+import { dateRange, FolderSortSelect, SIZES, store, Subfolders, Tree, useFolderSort } from "./folderParts";
 import { TagPicker } from "./TagPicker";
 import { people } from "../people/api";
 import { Tile } from "./Tile";
@@ -34,9 +34,10 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   const [folders, setFolders] = useState<FolderInfo[] | null>(null);
   const [detail, setDetail] = useState<FolderDetail | null>(null);
   const [refresh, setRefresh] = useState(0); // après une écriture de tags
+  const [files, setFiles] = useState(0); // après une opération sur les fichiers ou son annulation : la grille est relue
   const [error, setError] = useState<string | null>(null);
   const [size, setSize] = useState(() => Number(store.get("gal.size") ?? 2));
-  const [sort, setSort] = useState<"date" | "name">(() => (store.get("gal.sort") === "name" ? "name" : "date"));
+  const [sort, setSort] = useFolderSort();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [items, setItems] = useState<PhotoItem[]>([]);
   const [picker, setPicker] = useState<null | "selection" | "folder">(null);
@@ -109,6 +110,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     setSelected(new Set());
     setToast({ text: `${op.summary} : fait.`, undo: op.undoable ? [op.id] : undefined });
     setRefresh((n) => n + 1);
+    setFiles((n) => n + 1);
     if (op.kind === "delete_folder" && detail) location.hash = href({ name: "folder", id: detail.parent_id ?? root?.id ?? detail.id });
     else if (op.target_id && op.target_id !== current) location.hash = href({ name: "folder", id: op.target_id });
   };
@@ -138,10 +140,14 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     try {
       await batch.undoAll(ids);
       setToast({ text: "Opération annulée." });
-      setRefresh((n) => n + 1);
     } catch (e) {
       setToast({ text: (e as Error).message });
     } finally {
+      // Relu même en cas d'échec : une partie des opérations a pu être annulée. Les identifiants suivent les noms.
+      setReordering(false);
+      setSelected(new Set());
+      setRefresh((n) => n + 1);
+      setFiles((n) => n + 1);
       setBusy(false);
     }
   };
@@ -243,17 +249,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                 </label>
                 <label className="sort">
                   <span className="sr-only">Tri</span>
-                  <select
-                    value={sort}
-                    onChange={(e) => {
-                      const v = e.target.value === "name" ? "name" : "date";
-                      setSort(v);
-                      store.set("gal.sort", v);
-                    }}
-                  >
-                    <option value="date">Tri : date</option>
-                    <option value="name">Tri : nom</option>
-                  </select>
+                  <FolderSortSelect value={sort} onChange={setSort} />
                 </label>
                 {canEdit && (
                   <button className="btn primary" onClick={() => setPicker("folder")} disabled={busy || detail.total === 0}>
@@ -304,6 +300,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                           role="menuitem"
                           onClick={() => {
                             if (menu.current) menu.current.open = false;
+                            setSort("name"); // l'ordre que l'on modifie est aussi celui de la grille, avant et après
                             setReordering(true);
                           }}
                         >
@@ -354,7 +351,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
             <Subfolders folders={detail.children} />
 
             <SelectableGrid
-              key={`${detail.id}-${sort}-${version}`}
+              key={`${detail.id}-${sort}-${version}-${files}`}
               folder={detail.id}
               sort={sort}
               tile={SIZES[size] ?? SIZES[2]}

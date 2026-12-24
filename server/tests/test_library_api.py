@@ -120,7 +120,7 @@ def test_thumbnails_cached(paths, app_client):
     Image.new("RGB", (32, 24)).save(out, "WEBP")
     r = client.get(url)
     assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
-    assert "max-age" in r.headers["cache-control"]
+    assert r.headers["cache-control"] == "private, no-cache"  # même adresse, autre photo après un changement d'ordre
     assert client.get(url, headers={"If-None-Match": r.headers["etag"]}).status_code == 304
     assert client.get(f"/api/library/photos/{uid}/thumb/999").status_code == 404
     assert client.get("/api/library/photos/..%2F..%2Fetc/thumb/320").status_code == 404

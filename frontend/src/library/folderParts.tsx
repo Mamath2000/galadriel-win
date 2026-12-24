@@ -21,6 +21,32 @@ export const store = {
     }
   },
 };
+
+export type FolderSort = "name" | "date";
+
+/**
+ * Tri des photos d'un dossier, commun à la bibliothèque et aux galeries. Par défaut l'ordre du dossier : les noms de
+ * fichiers, que l'atelier et « Changer l'ordre des photos » numérotent dans l'ordre choisi. Clé distincte de l'ancien
+ * `gal.sort`, dont la valeur « date » n'était que l'ancien défaut.
+ */
+export function useFolderSort(): [FolderSort, (v: FolderSort) => void] {
+  const [sort, setSort] = useState<FolderSort>(() => (store.get("gal.folder-sort") === "date" ? "date" : "name"));
+  const change = (v: FolderSort) => {
+    setSort(v);
+    store.set("gal.folder-sort", v);
+  };
+  return [sort, change];
+}
+
+export function FolderSortSelect(p: { value: FolderSort; onChange: (v: FolderSort) => void }) {
+  return (
+    <select value={p.value} onChange={(e) => p.onChange(e.target.value === "date" ? "date" : "name")}>
+      <option value="name">Tri : ordre du dossier</option>
+      <option value="date">Tri : date</option>
+    </select>
+  );
+}
+
 export function dateRange(d: FolderDetail): string {
   if (!d.first || !d.last) return "";
   const a = formatDate({ ...d.first, uid: "", width: null, height: null, folder_id: 0, folder: "" });

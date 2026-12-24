@@ -1,4 +1,4 @@
-import { call, json } from "./api";
+import { call, filesChanged, json } from "./api";
 
 /** Opérations sur les fichiers de la bibliothèque (homelab#421, #422, #423) : toujours un aperçu, puis l'exécution. */
 export type OpKind =
@@ -62,9 +62,12 @@ export interface UndoCheck {
   problems: string[];
 }
 
+/** Exécute puis renouvelle l'adresse des images, même en cas d'échec : des fichiers ont pu être renommés. */
+const change = (url: string, init: RequestInit) => call<OpInfo>(url, init).finally(filesChanged);
+
 export const ops = {
   preview: (r: OpRequest) => call<OpPreview>("/api/library/ops/preview", json("POST", r)),
-  run: (r: OpRequest) => call<OpInfo>("/api/library/ops", json("POST", r)),
+  run: (r: OpRequest) => change("/api/library/ops", json("POST", r)),
   history: (f: { folder?: number; photo?: string } = {}) => {
     const q = new URLSearchParams();
     if (f.folder !== undefined) q.set("folder", String(f.folder));
@@ -72,7 +75,7 @@ export const ops = {
     return call<OpInfo[]>(`/api/library/ops?${q}`);
   },
   undoCheck: (id: number) => call<UndoCheck>(`/api/library/ops/${id}/undo/preview`, { method: "POST" }),
-  undo: (id: number) => call<OpInfo>(`/api/library/ops/${id}/undo`, { method: "POST" }),
+  undo: (id: number) => change(`/api/library/ops/${id}/undo`, { method: "POST" }),
 };
 
 export const DELETES: OpInfo["kind"][] = ["delete_folder", "delete_photos"];

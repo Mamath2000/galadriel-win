@@ -313,6 +313,31 @@ def test_swapping_two_names_and_undoing_it(paths, lib, settings):
     assert snapshot(lib, paths) == before
 
 
+def test_thumbnails_follow_photos_that_swap_names(paths, lib, settings):
+    """Même adresse, autre photo : aucune miniature perdue ni attribuée à l'autre, et plus d'image préparée périmée."""
+    root = paths.library
+    jpeg(root / "swap" / "swap - 001.jpg", (1, 1, 1))
+    jpeg(root / "swap" / "swap - 002.jpg", (250, 250, 250))
+    Scanner(inst(lib).db, root, paths.thumbs).scan()
+    first, second = uid(lib, "swap/swap - 001.jpg"), uid(lib, "swap/swap - 002.jpg")
+    stale = ops(lib).previews / first[:2] / f"{first}-sans-gps.jpg"
+    jpeg(stale)
+
+    def bright(photo: str) -> list[bool]:
+        out = []
+        for size in thumbs.SIZES:
+            with Image.open(thumbs.thumb_path(paths.thumbs, photo, size)) as im:
+                out.append(im.convert("L").getpixel((0, 0)) > 128)
+        return out
+
+    assert bright(first) == [False, False] and bright(second) == [True, True]
+    op = ops(lib).run(Request("reorder", folder=folder_id(lib, "swap"), uids=[second, first]), "alice")
+    assert bright(first) == [True, True] and bright(second) == [False, False]
+    assert not stale.exists()
+    ops(lib).undo(op["id"], "alice")
+    assert bright(first) == [False, False] and bright(second) == [True, True]
+
+
 def test_chained_operations_are_undone_in_reverse_order(paths, lib, settings):
     before = snapshot(lib, paths)
     a = ops(lib).run(Request("rename_folder", folder=folder_id(lib, MONT), name="Alpes"), "alice")

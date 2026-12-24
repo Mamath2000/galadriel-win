@@ -130,7 +130,8 @@ hors de GalWin est vue comme une suppression suivie d'un ajout : elle perd ses f
 | `GET /api/library/photos/{uid}/original` | Téléchargement du fichier d'origine ; `?raw=true` pour le RAW associé |
 | `POST` / `GET /api/library/scan` | Lancer un scan, suivre sa progression |
 
-Miniatures, images et originaux : `Cache-Control` un jour puis revalidation par `ETag` (304). Les photos de couverture
+Miniatures, images et originaux : gardés par le navigateur, revalidés par `ETag` à chaque affichage (`no-cache`, 304), car
+l'adresse d'une photo suit son nom de fichier : après un changement d'ordre, elle sert une autre photo. Les photos de couverture
 sont choisies dans l'ordre de leur identifiant (un hash) : un échantillon étalé et stable d'un appel à l'autre.
 
 ## Recherche
@@ -225,7 +226,7 @@ qu'on n'a pas confirmé, et l'exécution est refusée s'il y a la moindre collis
 | Renommer | Dossier renommé ; ses photos nommées d'après lui (`<ancien nom> - 001.jpg`) sont renommées avec lui |
 | Déplacer | Dossier déplacé avec son contenu, sous le même nom |
 | Fusionner dans… | Photos, sous-dossiers et autres fichiers passent dans le dossier choisi, puis le dossier disparaît ; les photos nommées d'après lui sont renumérotées après le plus grand numéro du dossier d'arrivée |
-| Changer l'ordre des photos | Glisser-déposer (ou les flèches de chaque photo), puis les photos du dossier (sans ses sous-dossiers) sont renumérotées `<nom du dossier> - 001…` dans cet ordre |
+| Changer l'ordre des photos | Glisser-déposer (ou les flèches de chaque photo), puis les photos du dossier (sans ses sous-dossiers) sont renumérotées `<nom du dossier> - 001…` dans cet ordre, celui de l'écran Dossiers et des galeries (tri par défaut « ordre du dossier », par nom de fichier : donc l'ordre de l'atelier) |
 | Déplacer vers… (sélection) | Photos déplacées ; celles nommées d'après leur dossier sont renumérotées à la suite dans le dossier d'arrivée |
 | Supprimer (dossier ou sélection) | Fichiers déplacés dans la **corbeille** |
 

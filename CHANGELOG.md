@@ -6,6 +6,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **Dossiers, ordre de l'atelier respecté** : un dossier, dans la bibliothèque comme dans une galerie de partage, s'ouvre dans l'ordre de ses fichiers, donc celui réglé dans l'atelier ou par « Changer l'ordre des photos », et par nom pour les autres photos. Il s'ouvrait par date, ce qui cachait cet ordre ; « Tri : date » reste au choix. Après un changement d'ordre ou son annulation, la grille est relue et les miniatures ne viennent plus d'un cache périmé.
+- **Miniatures après un changement d'ordre** : quand deux photos échangeaient leurs noms, une miniature était perdue et l'autre montrait la mauvaise photo ; une image préparée pour un partage pouvait aussi rester celle de l'ancienne photo. Les photos elles-mêmes n'ont jamais été touchées.
 - **GalWin, installation bloquée sur « Les dossiers sont déjà choisis »** : quand le moteur ne démarrait pas avec les dossiers choisis, ils étaient retenus quand même ; la vraie erreur disparaissait au clic suivant et un choix corrigé était ignoré, mode d'archive compris. Rien n'est plus retenu d'un échec, sa raison reste affichée et va dans `launcher.log`. (homelab#513)
 - **GalWin, boîte d'arrivée ou archive déjà remplie** : acceptée à l'installation, par exemple après une réinstallation ; elle la faisait échouer. (homelab#513)
 
