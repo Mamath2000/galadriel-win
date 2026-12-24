@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.0.0 - 2026-12-24
+
 ### Ajouté
 
 - **Console en HTTPS, sans rien à préparer** : elle crée son certificat auto-signé au premier démarrage, le garde dans `GALADRIEL_CONSOLE_SECRETS`, le renouvelle et le recharge toute seule ; un certificat fourni à sa place n'est jamais remplacé. Le port 8010 ne répond plus en HTTP. **Après la mise à jour**, reporter dans le compose du serveur les lignes `command` et `healthcheck` du service `console` de `compose.sample.yml`. Voir [Configuration](docs/configuration.md#https-de-la-console).
