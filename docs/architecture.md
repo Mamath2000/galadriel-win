@@ -165,7 +165,7 @@ Fait (homelab#461).
   d'origine. Le propriétaire y a accès aussi.
 - **Regarder = le partage ; garder = une copie.** Le **propriétaire** d'une autre instance (pas un lecteur ni un opérateur)
   peut copier une photo ou un dossier du partage, si le téléchargement est autorisé (`POST /api/shared/<partage>/import`,
-  500 photos au plus par copie). Les JPEG servis au téléchargement (sans GPS si le partage les masque, jamais le RAW ni
+  500 photos au plus par copie). Les JPEG servis au téléchargement (sans GPS ni noms de personnes si le partage les masque, jamais le RAW ni
   l'original) arrivent dans **sa boîte d'arrivée** comme un nouveau lot `AAAA-MM-JJ - <nom du partage>`, à ranger depuis
   l'Atelier. Le lot n'apparaît qu'une fois complet (dossier caché puis renommé). La copie lui appartient et reste si le
   partage est retiré. Audit des deux côtés.

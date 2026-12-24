@@ -125,7 +125,7 @@ export function Shares() {
               {s.description && <div className="hint">{s.description}</div>}
               <div className="hint">
                 {photos(s.photos)} · {s.allow_download ? "téléchargement autorisé" : "téléchargement refusé"} ·{" "}
-                {s.hide_gps ? "lieu exact masqué" : "lieu exact visible"}
+                {s.hide_gps ? "lieu exact masqué" : "lieu exact visible"} · {s.show_people ? "noms visibles" : "noms masqués"}
               </div>
               <div className="share-chips">
                 {s.folders.map((f) => (

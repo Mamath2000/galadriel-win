@@ -120,6 +120,7 @@ class ShareBody(BaseModel):
     active: bool = True
     allow_download: bool = False
     hide_gps: bool = False
+    show_people: bool = False
     secret: SecretBody | None = None  # création seulement ; ensuite POST /api/shares/{id}/secret
 
 
@@ -133,6 +134,7 @@ class SharePatch(BaseModel):
     active: bool | None = None
     allow_download: bool | None = None
     hide_gps: bool | None = None
+    show_people: bool | None = None
 
 
 class PreviewBody(BaseModel):
@@ -155,6 +157,7 @@ def _scope(share: Share) -> Scope:
         folder_ids=tuple(sorted(r.folder_id for r in share.scope if r.folder_id is not None)),
         tag_ids=tuple(sorted(r.tag_id for r in share.scope if r.tag_id is not None)),
         hide_gps=share.hide_gps,
+        hide_people=not share.show_people,
         allow_download=share.allow_download,
     )
 
@@ -304,6 +307,7 @@ class Shares:
             "description": share.description,
             "allow_download": share.allow_download,
             "hide_gps": share.hide_gps,
+            "show_people": share.show_people,
             "expires_on": _on(share.expires_at),
         }
 
@@ -342,6 +346,7 @@ class Shares:
             "expires_on": _on(share.expires_at),
             "allow_download": share.allow_download,
             "hide_gps": share.hide_gps,
+            "show_people": share.show_people,
             "photos": photos,
             "folders": folders,
             "tags": tags,
@@ -502,6 +507,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
                 active=body.active,
                 allow_download=body.allow_download,
                 hide_gps=body.hide_gps,
+                show_people=body.show_people,
             )
             set_scope(share, body.folders, body.tags, body.users)
             token = new_secret(share, body.secret) if body.secret is not None else None
@@ -533,7 +539,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
                 share.description = (body.description or "").strip() or None
             if "expires_on" in given:
                 share.expires_at = _end_of_day(_parse_day(body.expires_on, "expiration"))
-            for field in ("active", "allow_download", "hide_gps"):
+            for field in ("active", "allow_download", "hide_gps", "show_people"):
                 if field in given and getattr(body, field) is not None:
                     setattr(share, field, getattr(body, field))
             if given & {"folders", "tags", "users"}:

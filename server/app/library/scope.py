@@ -16,7 +16,7 @@ from fastapi import Request
 from sqlalchemy import and_, exists, false, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from ..db.models import Folder, Photo, PhotoTag
+from ..db.models import Folder, Photo, PhotoTag, Tag, TagCategory
 
 
 def _like_escape(text: str) -> str:
@@ -32,7 +32,12 @@ class Scope:
     folder_ids: tuple[int, ...] = ()
     tag_ids: tuple[int, ...] = ()
     hide_gps: bool = False  # partage : ni coordonnées GPS dans les réponses, ni dans les fichiers servis
+    hide_people: bool = False  # partage : aucun tag de personne, ni dans les réponses, ni dans les fichiers servis
     allow_download: bool = False  # partage : téléchargement des JPEG autorisé (jamais les RAW ni les originaux)
+
+    def tags(self) -> list:
+        """Condition sur `Tag` : les tags que l'on peut nommer."""
+        return [Tag.category != TagCategory.PERSON] if self.hide_people else []
 
     @property
     def empty(self) -> bool:

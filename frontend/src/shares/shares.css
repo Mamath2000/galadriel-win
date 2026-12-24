@@ -39,7 +39,7 @@
 .share-form input:not([type="checkbox"]), .share-form select, .share-form textarea { box-sizing: border-box; padding: 0 12px; height: 40px; border-radius: 9px; border: 1px solid var(--line-3); background: var(--card); color: var(--text); font: inherit; font-size: 14px; }
 .share-form textarea { height: auto; padding: 10px 12px; resize: none; line-height: 1.4; }
 .share-form .check { flex-direction: row; align-items: flex-start; gap: 12px; color: var(--text); cursor: pointer; }
-.share-form .check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.share-form .check input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
 .share-form .check span { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .share-form .narrow { max-width: 300px; }
 .share-fields { display: flex; gap: 10px; flex-wrap: wrap; }

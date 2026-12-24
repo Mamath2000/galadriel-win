@@ -1,10 +1,12 @@
 """Partages (homelab#426, #427) : gestion, accès par comptes nommés et par lien secret, contrôle côté serveur."""
 
+import json
 import logging
 import re
 import subprocess
 import time
 from datetime import date, datetime, timedelta
+from pathlib import PurePosixPath
 
 import pytest
 from conftest import authed, inst
@@ -13,7 +15,8 @@ from PIL import Image
 from sqlalchemy import select
 from test_scope import SUB, A, B, world  # noqa: F401
 
-from app.db.models import AuditEvent, Photo, ShareGrant, ShareUser
+from app.db.models import AuditEvent, Photo, ShareGrant, ShareUser, Tag, TagCategory
+from app.library.scanner import photo_search_text
 from app.shares import _end_of_day, _on, share_of
 
 HASHED = "never"
@@ -408,8 +411,6 @@ def exif(data: bytes, tmp_path) -> dict:
     f = tmp_path / "x.jpg"
     f.write_bytes(data)
     out = subprocess.run(["exiftool", "-json", "-n", "-GPSLatitude", "-Make", str(f)], capture_output=True, text=True)
-    import json
-
     return json.loads(out.stdout)[0]
 
 
@@ -456,6 +457,118 @@ def test_hiding_gps_cleans_browser_image_formats(env, tmp_path, suffix):
     assert r.status_code == 200
     clean = exif(r.content, tmp_path)
     assert "GPSLatitude" not in clean
+
+
+@pytest.fixture
+def named(env):
+    """a1 porte famille (thème), Bretagne (lieu), Paul et Zoé ; a2 porte Paul, aussi nommé dans sa description.
+    Dans le fichier de a1, les noms sont dans tous les champs où d'autres logiciels les mettent."""
+    src = env["paths"].library / A / "a1.jpg"
+    fields = [
+        "-XMP-dc:Subject=famille",
+        "-XMP-dc:Subject=Paul",
+        "-XMP-dc:Subject=Zoé",
+        "-XMP-lr:HierarchicalSubject=famille",
+        "-XMP-lr:HierarchicalSubject=Personnes|Paul",
+        "-XMP-lr:HierarchicalSubject=People|Zoé",
+        "-IPTC:Keywords=Paul",
+        "-XMP-digiKam:TagsList=Personnes/Paul",
+        "-XMP-microsoft:LastKeywordXMP=Personnes/Paul",
+        "-XMP-iptcExt:PersonInImage=Paul",
+        "-EXIF:XPKeywords=Paul;Zoé",
+        "-RegionInfo={AppliedToDimensions={W=64,H=48,Unit=pixel},RegionList=[{Name=Paul,Type=Face,"
+        "Area={X=0.5,Y=0.5,W=0.1,H=0.1,Unit=normalized}}]}",
+        "-RegionInfoMP={Regions=[{PersonDisplayName=Paul,Rectangle=0.1|,0.1|,0.2|,0.2}]}",
+        "-XMP-dc:Description=Au bord de la mer",
+    ]
+    done = subprocess.run(["exiftool", "-overwrite_original", *fields, str(src)], capture_output=True, text=True)
+    assert done.returncode == 0 and "Warning" not in done.stderr, done.stderr
+    with inst(env["app"]).db.session() as s:
+        tags = {
+            n: Tag(category=c, name=n)
+            for n, c in (("Paul", TagCategory.PERSON), ("Zoé", TagCategory.PERSON), ("Bretagne", TagCategory.PLACE))
+        }
+        s.add_all(tags.values())
+        photos = {p.rel_path.rsplit("/", 1)[-1]: p for p in s.scalars(select(Photo))}
+        photos["a1.jpg"].tags += tags.values()
+        photos["a2.jpg"].tags.append(tags["Paul"])
+        photos["a2.jpg"].description = "Le bateau de Paul"
+        for p in photos.values():
+            p.search_text = photo_search_text(p, PurePosixPath(p.rel_path))
+        s.flush()
+        env["tag"] = {n: t.id for n, t in tags.items()}
+    return env
+
+
+def test_names_of_people_are_hidden_unless_the_share_shows_them(named):
+    env, c = named, named["claire"]
+    hidden, shown = make(env, name="masqué"), make(env, name="montré", show_people=True)
+    assert hidden["show_people"] is False and shown["show_people"] is True
+
+    def seen(share):
+        base = f"/api/shared/{share['id']}"
+        listed = c.get(f"{base}/tags").json()
+        folder = c.get(f"{base}/folders/{env['ids'][f'folder:{A}']}").json()["tags"]
+        detail = c.get(f"{base}/photos/{env['a1']}").json()["tags"]
+        return [sorted(t["name"] for t in ts) for ts in (listed, folder, detail)]
+
+    assert seen(hidden) == [["Bretagne", "famille"]] * 3
+    assert seen(shown) == [["Bretagne", "Paul", "Zoé", "famille"]] * 3
+    assert c.get(f"/api/shared/{hidden['id']}/tags", params={"category": "person"}).json() == []
+
+    def found(share, q):
+        r = c.get(f"/api/shared/{share['id']}/search", params={"q": q}).json()
+        tags = [t["name"] for t in r["suggestions"]["tags"]]
+        return sorted(i["name"] for i in r["items"]), tags
+
+    assert found(shown, "paul") == (["a1.jpg", "a2.jpg"], ["Paul"])
+    assert found(hidden, "paul") == (["a2.jpg"], [])  # « paul » est dans sa description
+    assert found(hidden, "zoe") == ([], []) and found(hidden, "zoe famille") == ([], [])
+    assert found(hidden, "famille") == (["a1.jpg"], ["famille"])
+    # deviner l'identifiant d'une personne ne dit pas sur quelles photos elle est
+    assert names(c, shown["id"], tag=env["tag"]["Paul"]) == ["a1.jpg", "a2.jpg"]
+    assert names(c, hidden["id"], tag=env["tag"]["Paul"]) == []
+    assert names(c, hidden["id"], tag=env["tag"]["Bretagne"]) == ["a1.jpg"]
+    # la bibliothèque, elle, montre tout, et l'option se change après coup
+    assert len(env["admin"].get(f"/api/library/photos/{env['a1']}").json()["tags"]) == 4
+    env["admin"].patch(f"/api/shares/{hidden['id']}", json={"show_people": True})
+    assert seen(hidden) == seen(shown)
+
+
+def test_an_album_does_not_tell_who_is_on_a_photo(named):
+    env, c = named, named["claire"]
+    body = {"name": "Paul", "tags": [env["tag"]["Paul"]]}
+    album = env["admin"].post("/api/library/albums", json=body).json()["id"]
+    hidden = make(env)
+    assert c.get(f"/api/shared/{hidden['id']}/photos", params={"album": album}).status_code == 404
+
+
+@pytest.mark.parametrize("gps", [False, True])
+def test_hidden_names_are_in_no_field_of_the_served_files(named, tmp_path, gps):
+    env, c = named, named["claire"]
+    src = env["paths"].library / A / "a1.jpg"
+    before = src.read_bytes()
+    assert before.count(b"Paul") > 5
+    hidden = make(env, name="masqué", allow_download=True, hide_gps=gps)
+    shown = make(env, name="montré", allow_download=True, show_people=True)
+    for what in ("image", "download"):
+        data = c.get(f"/api/shared/{hidden['id']}/photos/{env['a1']}/{what}").content
+        for name in ("Paul", "Zoé"):
+            assert not any(name.encode(enc) in data for enc in ("utf-8", "latin-1", "utf-16-le"))
+        f = tmp_path / f"{what}.jpg"
+        f.write_bytes(data)
+        out = subprocess.run(
+            ["exiftool", "-json", "-n", "-XMP:all", "-Keywords", "-Make", "-EXIF:GPSLatitude", str(f)],
+            capture_output=True,
+            check=True,
+        )
+        meta = json.loads(out.stdout)[0]
+        assert sorted(meta["Subject"]) == ["Bretagne", "famille"]  # les autres tags restent
+        assert sorted(meta["HierarchicalSubject"]) == ["Lieux|Bretagne", "famille"]
+        assert meta["Make"] == "Samsung" and meta["Description"] == "Au bord de la mer"
+        assert ("GPSLatitude" in meta) is not gps
+        assert c.get(f"/api/shared/{shown['id']}/photos/{env['a1']}/{what}").content == before
+    assert src.read_bytes() == before  # l'original n'est pas touché
 
 
 def test_download_only_when_the_share_allows_it(env, tmp_path):

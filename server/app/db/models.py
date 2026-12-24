@@ -237,6 +237,7 @@ class Share(Base):
     active: Mapped[bool] = mapped_column(default=True, server_default=true())
     allow_download: Mapped[bool] = mapped_column(default=False, server_default=false())
     hide_gps: Mapped[bool] = mapped_column(default=False, server_default=false())
+    show_people: Mapped[bool] = mapped_column(default=False, server_default=false())  # tags de personne
     # Lien secret facultatif : empreinte SHA-256 du jeton, mot de passe (scrypt) et fin de validité facultatifs.
     secret_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     secret_password_hash: Mapped[str | None] = mapped_column(String(255))

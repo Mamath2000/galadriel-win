@@ -13,14 +13,14 @@ import shutil
 import threading
 from collections.abc import Callable
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from PIL import Image
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, and_, exists, func, or_, select
+from sqlalchemy import Select, and_, bindparam, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from .. import fsutil
@@ -31,6 +31,7 @@ from ..images import load_image, orientation_for
 from . import folder_meta, search, thumbs, writer
 from .exiftool import ExifTool, run_once
 from .job import ScanJob
+from .scanner import photo_search_text
 from .scope import Scope, request_scope
 
 COVERS_PER_YEAR = 4
@@ -146,13 +147,52 @@ def in_folder(s: Session, folder_id: int):
     return Photo.folder_id.in_(sub)
 
 
-def strip_gps(src: Path, out: Path) -> None:
-    """Copie de `src` sans aucune coordonnée GPS (EXIF et XMP), écrite de façon atomique."""
+# Tout champ où un logiciel peut écrire le nom d'une personne : mots-clés (à plat ou en arbre), personnes et cadres de
+# visage. Vidés en entier plutôt que triés : un nom oublié dans l'un d'eux serait diffusé.
+PEOPLE_FIELDS = (
+    "XMP-dc:Subject",
+    "XMP-lr:HierarchicalSubject",
+    "XMP-lr:WeightedFlatSubject",
+    "XMP-digiKam:TagsList",
+    "XMP-microsoft:LastKeywordXMP",
+    "XMP-microsoft:LastKeywordIPTC",
+    "XMP-MP:all",
+    "XMP-MP1:all",
+    "XMP-mwg-rs:all",
+    "XMP-mwg-kw:all",
+    "XMP-iptcExt:PersonInImage",
+    "XMP-iptcExt:PersonInImageWDetails",
+    "XMP-iptcExt:ImageRegion",
+    "XMP-getty:Personality",
+    "XMP-mediapro:People",
+    "XMP-mediapro:CatalogSets",
+    "XMP-acdsee:all",
+    "XMP-acdsee-rs:all",
+    "XMP-pdf:Keywords",
+    "IPTC:Keywords",
+    "EXIF:XPKeywords",
+    "Photoshop:IPTCDigest",
+)
+
+
+def strip_private(src: Path, out: Path, *, gps: bool, keep_tags: list[tuple[TagCategory, str]] | None) -> None:
+    """Copie de `src`, écrite de façon atomique, sans aucune coordonnée GPS (`gps`) et sans aucun nom de personne :
+    `keep_tags`, les autres tags de la photo, sont alors les seuls mots-clés du fichier. `None` : mots-clés gardés."""
+    args = ["-GPS:all=", "-XMP-exif:GPS*="] if gps else []
+    if keep_tags is not None:
+        kept = {
+            "XMP-dc:Subject": [n for _, n in keep_tags],
+            "XMP-lr:HierarchicalSubject": [writer.hierarchical(c, n) for c, n in keep_tags],
+        }
+        if src.suffix.lower() in (".jpg", ".jpeg"):  # l'IPTC n'existe que là
+            kept["IPTC:Keywords"] = kept["XMP-dc:Subject"]
+        for f in PEOPLE_FIELDS:  # `=` répété : la liste entière est remplacée
+            args += [f"-{f}={v}" for v in kept.get(f) or [""]]
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f"{out.stem}.tmp{out.suffix}")
     shutil.copyfile(src, tmp)
     try:
-        run_once(["-q", "-overwrite_original", "-GPS:all=", "-XMP-exif:GPS*=", str(tmp)], timeout=60)
+        run_once(["-q", "-m", "-overwrite_original", *args, str(tmp)], timeout=60)
         fsutil.replace(tmp, out)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -459,7 +499,8 @@ def create_router(
         if month is not None:
             q = q.where(Photo.month.is_(None) if month == 0 else Photo.month == month)
         if tag is not None:
-            q = q.where(exists().where(PhotoTag.photo_id == Photo.id, PhotoTag.tag_id == tag))
+            named = select(Tag.id).where(Tag.id == tag, *scope_of(request).tags())
+            q = q.where(exists().where(PhotoTag.photo_id == Photo.id, PhotoTag.tag_id.in_(named)))
         with db.session() as s:
             if folder is not None and not scope_of(request).sees_folder(s, folder):
                 raise HTTPException(404, "dossier introuvable")
@@ -471,7 +512,8 @@ def create_router(
                 q = q.where(cond)
             if album is not None:
                 a = s.get(Album, album)
-                if a is None:
+                # noms masqués : un album de personne dirait sur quelles photos elle est
+                if a is None or scope_of(request).hide_people:
                     raise HTTPException(404, "album introuvable")
                 q = q.where(queries.album_condition(a))
             return _page(s, q, cursor, limit, sort)
@@ -529,7 +571,7 @@ def create_router(
                 select(Tag, n)
                 .join(PhotoTag, PhotoTag.tag_id == Tag.id)
                 .join(Photo, Photo.id == PhotoTag.photo_id)
-                .where(*where)
+                .where(*where, *scope_of(request).tags())
                 .group_by(Tag.id)
                 .order_by(n.desc(), Tag.name)
             ).all()
@@ -793,6 +835,7 @@ def create_router(
                 )
             else:
                 q = select(Tag, n).outerjoin(PhotoTag, PhotoTag.tag_id == Tag.id).group_by(Tag.id)
+            q = q.where(*scope_of(request).tags())
             if category:
                 q = q.where(Tag.category == category)
             rows = s.execute(q.order_by(Tag.category, Tag.name)).all()
@@ -822,15 +865,21 @@ def create_router(
         with db.session() as s:
             v = vis(request, s)
             stmt = stmt.where(*v)
+            named = scope_of(request).tags()
+            if named and parsed.words and (known := _found_by_name(s, stmt, parsed.words)):
+                # `literal_execute` : les identifiants sont dans le texte SQL, leur nombre n'est pas limité
+                stmt = stmt.where(
+                    Photo.id.not_in(bindparam("known_people", known, expanding=True, literal_execute=True))
+                )
             page = _page(s, stmt, cursor, limit)
             if cursor is None:
-                page["suggestions"] = _suggestions(s, stmt, parsed, v)
+                page["suggestions"] = _suggestions(s, stmt, parsed, v, named)
         return {"query": parsed.as_dict(), **page}
 
     @r.get("/photos/{uid}")
     def photo_detail(request: Request, uid: str):
         """Tout ce qu'on sait d'une photo : métadonnées, date (précision, source), dossier, tags, albums, fichiers."""
-        hide_gps = scope_of(request).hide_gps
+        hide_gps, hide_people = scope_of(request).hide_gps, scope_of(request).hide_people
         with db.session() as s:
             p = get_photo(s, uid, request)
             albums = [
@@ -852,7 +901,11 @@ def create_router(
                 "place": p.place,
                 "lat": None if hide_gps else p.lat,
                 "lon": None if hide_gps else p.lon,
-                "tags": [{"id": t.id, "name": t.name, "category": t.category.value} for t in p.tags],
+                "tags": [
+                    {"id": t.id, "name": t.name, "category": t.category.value}
+                    for t in p.tags
+                    if not (hide_people and t.category is TagCategory.PERSON)
+                ],
                 "favorite": False if shared else p.favorite is not None,
                 "albums": albums,
             }
@@ -953,19 +1006,28 @@ def create_router(
             raise HTTPException(404, "miniature absente (scan en cours ?)")
         return _file(path, request, "image/webp")
 
+    def public_tags(uid: str) -> list[tuple[TagCategory, str]]:
+        with db.session() as s:
+            p = s.scalar(select(Photo).where(Photo.uid == uid))
+            tags = [t for t in p.tags if t.category is not TagCategory.PERSON] if p else []
+            return [(t.category, " ".join(t.name.split())) for t in tags]  # une ligne : une option d'exiftool
+
     def image_file(p: Photo, scope: Scope) -> tuple[Path, str | None]:
         """Fichier de l'image à servir (et son type) : le fichier lui-même s'il est lisible par un navigateur, sinon un
-        JPEG développé une fois puis gardé (RAW, TIFF). Partage sans coordonnées : copie sans GPS, gardée aussi."""
+        JPEG développé une fois puis gardé (RAW, TIFF), sans métadonnées. Partage sans coordonnées ou sans noms : copie
+        qui n'a ni les unes ni les autres, gardée aussi."""
         uid = p.uid
         src = source_of(p)
         if src.suffix.lower() in BROWSER_EXTS:
-            if not scope.hide_gps:
+            if not scope.hide_gps and not scope.hide_people:
                 return src, None
             suffix = src.suffix.lower()
-            out = previews / uid[:2] / f"{uid}-sans-gps{suffix}"
+            out = previews / uid[:2] / f"{uid}{'-sans-gps' * scope.hide_gps}{'-sans-noms' * scope.hide_people}{suffix}"
             with preview_lock:
                 if not out.is_file() or out.stat().st_mtime_ns < src.stat().st_mtime_ns:
-                    strip_gps(src, out)
+                    strip_private(
+                        src, out, gps=scope.hide_gps, keep_tags=public_tags(uid) if scope.hide_people else None
+                    )
             media = {"png": "image/png", "webp": "image/webp"}.get(suffix.lstrip("."), "image/jpeg")
             return out, media
         out = previews / uid[:2] / f"{uid}.jpg"
@@ -1008,7 +1070,7 @@ def create_router(
         @r.post("/import")
         def import_photos(body: ImportBody, request: Request):
             """Copie des photos du partage dans la boîte d'arrivée du propriétaire d'**une autre** instance, comme un
-            lot à ranger (homelab#461). Mêmes fichiers que le téléchargement : JPEG, sans GPS si le partage les
+            lot à ranger (homelab#461). Mêmes fichiers que le téléchargement : JPEG, sans GPS ni noms si le partage les
             masque, jamais le RAW ni l'original."""
             if request.headers.get("sec-fetch-site") == "cross-site":
                 raise HTTPException(403, "cross_site")
@@ -1069,7 +1131,29 @@ def _escape(word: str) -> str:
     return word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _suggestions(s: Session, stmt: Select, parsed: search.Query, vis: list | None = None) -> dict:
+def _found_by_name(s: Session, stmt: Select, words: list[str]) -> list[int]:
+    """Photos que `stmt` ne trouve que par le nom d'une personne : à taire quand un partage masque les noms. Celles où
+    le mot est aussi ailleurs (dossier, fichier, description, lieu, autre tag) restent trouvées."""
+    people = [
+        t.id
+        for t in s.scalars(select(Tag).where(Tag.category == TagCategory.PERSON))
+        if any(w in search.normalize(t.name) for w in words)
+    ]
+    if not people:
+        return []
+    tagged = exists().where(PhotoTag.photo_id == Photo.id, PhotoTag.tag_id.in_(people))
+    out = []
+    for p in s.scalars(stmt.where(tagged).options(selectinload(Photo.tags))):
+        others = [t.name for t in p.tags if t.category is not TagCategory.PERSON]
+        text = photo_search_text(p, PurePosixPath(p.rel_path), others)
+        if not all(w in text for w in words):
+            out.append(p.id)
+    return out
+
+
+def _suggestions(
+    s: Session, stmt: Select, parsed: search.Query, vis: list | None = None, named: list | None = None
+) -> dict:
     """Années des photos trouvées, et dossiers / tags dont le nom contient tous les mots cherchés."""
     ids = stmt.with_only_columns(Photo.id).subquery()
     years = s.execute(
@@ -1101,7 +1185,7 @@ def _suggestions(s: Session, stmt: Select, parsed: search.Query, vis: list | Non
     tags = sorted(
         (
             {"id": t.id, "name": t.name, "category": t.category.value, "count": counts.get(t.id, 0)}
-            for t in s.scalars(select(Tag))
+            for t in s.scalars(select(Tag).where(*(named or [])))
             if matches(t.name) and (not vis or counts.get(t.id, 0) > 0)
         ),
         key=lambda t: -t["count"],
