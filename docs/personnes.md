@@ -36,7 +36,8 @@ main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées
 
 ## Dans l'atelier
 
-- Les visages sont cherchés **dès l'arrivée des photos**, en tâche de fond ; on peut trier pendant ce temps.
+- Les visages sont cherchés **dès l'arrivée des photos**, en tâche de fond : les visages trouvés
+  défilent dans l'écran Lots, et on peut trier pendant ce temps.
 - **Boîte de départ de la retouche** : l'interrupteur « Identifier les personnes », activé au départ, puis repris du
   dernier choix fait dans le lot. Coupé, GalWin oublie les visages du groupe ; « Détecter sur cette photo » les cherche
   sur une seule.

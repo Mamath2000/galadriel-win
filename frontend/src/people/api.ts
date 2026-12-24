@@ -14,6 +14,7 @@ export interface Job {
   stopped: boolean;
   error: string | null;
   atelier: boolean; // photos de l'atelier, lancée toute seule
+  recent: number[]; // derniers visages trouvés
 }
 
 export interface PersonInfo {

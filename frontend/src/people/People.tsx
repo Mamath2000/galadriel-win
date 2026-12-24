@@ -3,6 +3,7 @@ import { fmt, photos } from "../library/api";
 import { href, type PeopleView } from "../router";
 import { DRAG, people, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
 import { useFacePhoto } from "./FacePhoto";
+import { FaceStrip } from "./FaceStrip";
 import { Faces, GroupCard, nFaces, plural } from "./GroupCard";
 import { PersonPicker } from "./PersonPicker";
 import "./people.css";
@@ -206,6 +207,7 @@ function Progress({ info, onStop }: { info: Overview; onStop: () => void }) {
           </button>
         </section>
       )}
+      {job.running && job.phase !== "models" && <FaceStrip recent={job.recent} />}
       {!job.running && job.error && <p className="error">Identification interrompue : {job.error}</p>}
       {!job.running && job.phase === "done" && (
         <p className="ppl-note" role="status">

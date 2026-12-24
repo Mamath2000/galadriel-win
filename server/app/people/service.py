@@ -46,6 +46,9 @@ class PeopleBusy(RuntimeError):
     """Une analyse est déjà en cours."""
 
 
+RECENT = 12  # visages de la bande qui défile pendant l'analyse
+
+
 @dataclass
 class Job:
     label: str = ""
@@ -59,6 +62,7 @@ class Job:
     stopped: bool = False
     error: str | None = None
     atelier: bool = False  # photos de l'atelier, lancée toute seule
+    recent: list[int] = field(default_factory=list)  # derniers visages trouvés, pour la bande à l'écran
 
     def as_dict(self) -> dict:
         return {**self.__dict__, "failed": len(self.failed), "failed_examples": self.failed[:5]}
@@ -304,6 +308,7 @@ class People:
     def save_crops(self, crops: list[tuple[int, bytes]]) -> None:
         for fid, data in crops:
             self._save_crop(fid, data)
+        self.job.recent = [*self.job.recent, *(fid for fid, _ in crops)][-RECENT:]
 
     def group(self, c: sqlite3.Connection) -> None:
         """Range les visages nouveaux : réunis entre eux et avec les groupes que l'utilisateur n'a pas confirmés. Un

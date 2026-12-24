@@ -3,6 +3,7 @@ import type { AtelierPhoto, Point } from "../atelier/api";
 import { bounds, FULL, toView } from "../atelier/crop";
 import { fmt } from "../library/api";
 import { people, type Action, type AtelierFace, type Job, type Look, type PersonInfo } from "./api";
+import { FaceStrip } from "./FaceStrip";
 import { PersonPicker } from "./PersonPicker";
 import "./people.css";
 
@@ -223,7 +224,7 @@ export function PeopleJob() {
       const next = await people.job().catch(() => null);
       if (!live) return;
       setJob(next);
-      timer = window.setTimeout(tick, next?.running ? 1000 : 2000);
+      timer = window.setTimeout(tick, next?.running ? 700 : 2000);
     };
     void tick();
     return () => {
@@ -234,9 +235,21 @@ export function PeopleJob() {
   if (!job?.atelier) return null;
   if (job.error) return <p className="error">Recherche des personnes interrompue : {job.error}</p>;
   if (!job.running) return null;
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
   return (
-    <p className="at-meta" role="status">
-      {job.phase === "models" ? "Préparation de la recherche des personnes…" : `Recherche des personnes : ${fmt(job.done)} / ${fmt(job.total)} photos.`} Vous pouvez déjà trier.
-    </p>
+    <div className="ppl-search">
+      <div className="at-job" role="progressbar" aria-label="Recherche des personnes" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className="at-job-text">
+          <span>{job.phase === "models" ? "Préparation de la recherche des personnes" : "Recherche des personnes"}. Vous pouvez déjà trier.</span>
+          <span className="at-meta">
+            {fmt(job.done)} / {fmt(job.total)} photos, {fmt(job.faces)} {job.faces > 1 ? "visages" : "visage"}
+          </span>
+        </div>
+        <div className="at-job-track">
+          <div className="at-job-fill" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      <FaceStrip recent={job.recent} />
+    </div>
   );
 }

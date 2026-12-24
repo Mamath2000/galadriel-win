@@ -599,6 +599,8 @@ def test_arrivals_are_identified_on_their_own(workshop):
     assert workshop.who("a") == [("Paul", "auto")]
     assert workshop.who("b") == [("Paul", "auto"), (None, None)]
     assert workshop.look("c") == {"status": "done", "error": None, "rotate": 0, "faces": []}
+    found = {f["id"] for n in "ab" for f in workshop.look(n)["faces"]}
+    assert set(workshop.client.get("/api/people/job").json()["recent"]) == found  # bande de l'écran Lots
     assert workshop.see()["names"]["pending"] == 0  # rien à écrire pour une photo de l'atelier
     waiting = [
         g
