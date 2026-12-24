@@ -108,17 +108,17 @@ class StationApi:
         self.base, self.token = base.rstrip("/"), token
         self.opener = urllib.request.build_opener()
 
-    def send(self, make) -> tuple[int, dict]:
+    def send(self, make, timeout: float = 60) -> tuple[int, dict]:
         """`make(en-têtes)` construit la requête ; 401 lève `Revoked`, 5xx `Unreachable`."""
-        status, body = call(self.opener, make({"Authorization": f"Bearer {self.token}"}))
+        status, body = call(self.opener, make({"Authorization": f"Bearer {self.token}"}), timeout)
         if status == 401:
             raise Revoked("jeton du poste refusé : refaire l'appairage (station.py pair)")
         if status >= 500:
             raise Unreachable(f"HTTP {status} {body.get('detail', '')}".strip())
         return status, body
 
-    def get(self, path: str) -> dict:
-        status, body = self.send(lambda h: json_request(self.base + path, headers=h))
+    def get(self, path: str, timeout: float = 60) -> dict:
+        status, body = self.send(lambda h: json_request(self.base + path, headers=h), timeout)
         if status != 200:
             raise Refused(status, str(body.get("detail", "")))
         return body
@@ -312,6 +312,27 @@ def process_now(home: Path, cfg: Config) -> dict:
     if not body.get("started"):
         return {"ok": True, "message": "Le serveur envoie déjà les photos : elles arrivent dans l'atelier."}
     return {"ok": True, "message": "Le serveur envoie les photos reçues : elles arrivent dans l'atelier d'ici peu."}
+
+
+def server_inbox(home: Path, cfg: Config) -> dict:
+    """Ce qui attend sur le serveur (homelab#514), en nombres. Serveur injoignable ou trop ancien, jeton refusé :
+    rien en attente, jamais d'exception (la fenêtre le relit sans cesse)."""
+    body: dict = {}
+    api = station_api(home, cfg)
+    if api is not None:
+        try:
+            body = api.get("/api/sync/station", timeout=10)
+        except (Unreachable, Refused):
+            pass
+    inbox = body.get("inbox") or {}
+    return {
+        "receiving": int(inbox.get("receiving") or 0),
+        "waiting": int(inbox.get("waiting") or 0),
+        "unreadable": int(inbox.get("unreadable") or 0),
+        "transfer_at": inbox.get("transfer_at"),
+        "transferring": bool((body.get("transfer") or {}).get("running")),
+        "backup": bool(body.get("backup_in_progress")),
+    }
 
 
 def station_name(cfg: Config) -> str:

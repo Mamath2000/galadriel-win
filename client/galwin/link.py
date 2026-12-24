@@ -55,6 +55,20 @@ class Link:
             "connected": connected,
         }
 
+    def inbox(self) -> dict | None:
+        """Où en sont les photos des téléphones (homelab#514) : sur le serveur (`station.server_inbox`), puis `sending`,
+        les fichiers de l'atelier que ce PC doit encore recevoir. None si le PC n'est pas relié."""
+        pairing = station_mod.Pairing.load(self.home)
+        if pairing is None or station_mod.load_token(self.home) is None:
+            return None
+        sending = 0
+        if self.st is not None and self.st.running:
+            try:
+                sending = int(self.st.folder_status(pairing.folder_id).get("needFiles") or 0)
+            except Exception:  # noqa: BLE001 - état seulement
+                sending = 0
+        return {**station_mod.server_inbox(self.home, self.cfg), "sending": sending}
+
     def pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
         """`{"ok", "message", "code"}`, sans exception ; `code` `station_exists` : un autre PC est déjà relié."""
         base = clean_url(url)

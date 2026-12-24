@@ -26,8 +26,12 @@ log = logging.getLogger("galadriel.transfer")
 DELAY = 3600  # secondes : âge minimal d'un fichier pour le transfert automatique
 
 
+def _iso(when: datetime) -> str:
+    return when.isoformat(timespec="seconds")
+
+
 def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return _iso(datetime.now(UTC))
 
 
 class Transfer:
@@ -77,6 +81,16 @@ class Transfer:
 
     def status(self) -> dict:
         return {"running": self.running, "last": self.last}
+
+    def waiting(self, delay: float) -> dict | None:
+        """Ce qui attend dans la boîte d'arrivée (homelab#514), en nombres seulement ; `transfer_at` : heure à laquelle
+        tous les fichiers en attente auront passé le délai. None si la boîte d'arrivée ne se lit pas."""
+        try:
+            w = self.inbox.waiting()
+        except OSError:  # dossier retiré pendant la lecture (transfert en cours), disque absent
+            return None
+        at = None if w.last_at is None else _iso(datetime.fromtimestamp(w.last_at + delay, UTC))
+        return {"receiving": w.receiving, "waiting": w.waiting, "unreadable": w.unreadable, "transfer_at": at}
 
 
 class TransferLoop:

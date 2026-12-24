@@ -9,15 +9,12 @@ import { LotPreview } from "./LotPreview";
 import { JobBar, useJobs } from "./jobs";
 import { Steps } from "./Steps";
 import { PeopleJob } from "../people/AtelierFaces";
-import { hostProcessInbox, useHostLinked } from "../library/hostWindow";
-
-const processInbox = hostProcessInbox(); // dans GalWin seulement
+import { hostProcessInbox, inHost, useServerInbox, type ServerInbox } from "../library/hostWindow";
 
 /** Atelier, étape 1 : analyse de la boîte d'arrivée, puis les lots de l'atelier (un par mois et par dossier) avec leur
  * avancement ; on y choisit le lot à traiter. */
 export function Lots() {
   const [inbox, setInbox] = useState<InboxLot[] | null>(null);
-  const linked = useHostLinked() === true; // « Traiter maintenant » demande au serveur : PC relié seulement
   const [lots, setLots] = useState<LotSummary[] | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,17 +49,21 @@ export function Lots() {
 
   // GalWin : les lots arrivent aussi du serveur, par Syncthing (homelab#507) ; relus toutes les 15 s.
   useEffect(() => {
-    if (!processInbox) return;
+    if (!inHost()) return;
     const t = window.setInterval(refresh, 15000);
     return () => window.clearInterval(t);
   }, [refresh]);
   const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(0); // relire l'état du serveur tout de suite
+  const server = useServerInbox(asked);
   const processNow = async () => {
+    const processInbox = hostProcessInbox();
     if (!processInbox) return;
     setAsking(true);
     const answer = await processInbox();
     setAsking(false);
     setNote(answer.message);
+    setAsked((n) => n + 1);
     if (answer.ok) window.setTimeout(refresh, 5000);
   };
 
@@ -99,15 +100,11 @@ export function Lots() {
           <h1>Les lots</h1>
           <div className="sub">Choisissez le lot à traiter. Le travail est enregistré au fil de l'eau : on peut revenir ici et reprendre plus tard.</div>
         </div>
-        {processInbox && linked && (
-          <button className="btn primary" onClick={() => void processNow()} disabled={asking} title="Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure habituelle">
-            Traiter maintenant
-          </button>
-        )}
       </div>
       {error && <p className="error">{error}</p>}
       {planError && <p className="error">plan.json illisible, à corriger à la main : {planError}</p>}
 
+      {server && <ServerPanel state={server} asking={asking} onProcess={() => void processNow()} />}
       <InboxPanel inbox={inbox} job={running} starting={starting} onAnalyze={analyze} />
       {opened && <OpenReport result={opened.result} onClose={() => setOpened(null)} />}
 
@@ -128,6 +125,50 @@ export function Lots() {
 
     </main>
     </>
+  );
+}
+
+const files = (n: number) => `${fmt(n)} ${n > 1 ? "fichiers" : "fichier"}`;
+
+/** « vers 03:22 », avec le jour si ce n'est pas aujourd'hui ; « d'un instant à l'autre » une fois l'heure passée. */
+function transferTime(iso: string | null): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || at.getTime() <= Date.now()) return "d'un instant à l'autre";
+  const time = at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (at.toDateString() === new Date().toDateString()) return `vers ${time}`;
+  return `le ${at.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} vers ${time}`;
+}
+
+/** GalWin relié à un serveur (homelab#514) : les photos des téléphones encore en route, étape par étape. Rien quand il
+ * n'y a rien en attente. */
+function ServerPanel({ state: s, asking, onProcess }: { state: ServerInbox; asking: boolean; onProcess: () => void }) {
+  const lines: string[] = [];
+  if (s.waiting > 0) {
+    const next = s.transferring
+      ? "transfert en cours"
+      : s.backup
+        ? "transfert après la sauvegarde en cours"
+        : `transfert automatique ${transferTime(s.transfer_at)}`;
+    lines.push(`${files(s.waiting)} ${s.waiting > 1 ? "reçus" : "reçu"} sur le serveur, ${next}`);
+  }
+  if (s.receiving > 0) lines.push(`${files(s.receiving)} en cours de réception sur le serveur`);
+  if (s.sending > 0) lines.push(`${files(s.sending)} en cours d'envoi vers ce PC`);
+  if (s.unreadable > 0) lines.push(`${files(s.unreadable)} ${s.unreadable > 1 ? "illisibles ou incomplets, restés" : "illisible ou incomplet, resté"} sur le serveur`);
+  if (lines.length === 0) return null;
+  return (
+    <section className="at-arrival" aria-label="Photos en attente sur le serveur">
+      <div className="at-arrival-head">
+        <div className="at-grow" role="status">
+          <h2>{lines[0]}</h2>
+          {lines.slice(1).map((l) => <span key={l} className="at-meta">{l}</span>)}
+        </div>
+        {s.waiting > 0 && !s.transferring && !s.backup && (
+          <button className="btn primary" onClick={onProcess} disabled={asking} title="Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure prévue">
+            Traiter maintenant
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 
