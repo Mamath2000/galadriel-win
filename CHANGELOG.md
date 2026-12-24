@@ -7,6 +7,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Corrigé
 
 - **GalWin, première installation sur un poste de développement** : l'écran de choix des dossiers s'affiche toujours. Le GalWin lancé depuis le dépôt garde désormais ses réglages dans `%LOCALAPPDATA%\GalWin-dev`, et le GalWin installé ne les reprend plus. Un poste déjà utilisé avec le dépôt renomme une fois `GalWin` en `GalWin-dev`. Voir [GalWin](docs/galwin.md#paquet-windows). (homelab#511)
+- **GalWin, installation bloquée sur « Les dossiers sont déjà choisis »** : quand le moteur ne démarrait pas avec les dossiers choisis, ils étaient retenus quand même ; la vraie erreur disparaissait au clic suivant et un choix corrigé était ignoré, mode d'archive compris. Rien n'est plus retenu d'un échec, sa raison reste affichée et va dans `launcher.log`. (homelab#513)
+- **GalWin, boîte d'arrivée ou archive déjà remplie** : acceptée à l'installation, par exemple après une réinstallation ; elle la faisait échouer. (homelab#513)
 
 ## 1.0.0 - 2026-12-24
 

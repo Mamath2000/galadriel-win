@@ -98,6 +98,29 @@ def test_an_archive_already_there_is_never_adopted(server):
         core.dispose()
 
 
+def test_folders_chosen_by_path_may_already_hold_photos(server, tmp_path, monkeypatch):
+    """Installation de GalWin : boîte d'arrivée et archive choisies par l'utilisateur, souvent déjà remplies."""
+    kept = []
+    for name in ("INBOX", "ARCHIVE"):
+        folder = tmp_path / f"choisi-{name.lower()}"
+        folder.mkdir()
+        kept.append(folder / "a.dng")
+        kept[-1].write_bytes(b"x")
+        monkeypatch.setenv(f"GALADRIEL_{name}_FAMILLE", str(folder))
+    core = open_core(server)
+    try:
+        registry = Registry(core, server.roots)
+        registry.create("famille")
+        assert registry.get("famille") is not None
+        assert all(f.read_bytes() == b"x" for f in kept)
+        # le dossier de l'instance, lui, n'est jamais adopté
+        (server.instances / "autre" / "state").mkdir(parents=True)
+        with pytest.raises(RegistryError, match="n'est pas vide"):
+            registry.create("autre")
+    finally:
+        core.dispose()
+
+
 def test_an_instance_whose_archive_disk_is_missing_is_not_served(server):
     make_instance(server).archive.rmdir()
     app = create_app(server)
