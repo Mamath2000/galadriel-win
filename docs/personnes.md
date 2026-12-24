@@ -31,6 +31,10 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
    propose une coupure en deux, à corriger d'un clic. On peut aussi choisir des visages, puis les sortir du groupe ou les
    rattacher ailleurs.
 
+4. Dans la **visionneuse**, les visages connus sont encadrés sur la photo : un clic sur le nom le change, la croix ignore le
+   visage, « Oui » confirme un nom proposé. Si la photo n'a jamais été analysée, « Identifier les personnes » le fait pour elle
+   seule. Un bouton masque les cadres. Une photo tournée garde ses cadres ; une image remplacée est à identifier de nouveau.
+
 **Un nom n'est écrit dans les photos qu'une fois confirmé.** Il devient un tag `Personnes|<nom>`, comme un tag posé à la
 main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées dans « Publier ».
 

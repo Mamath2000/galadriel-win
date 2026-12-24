@@ -82,6 +82,18 @@ def create_router(people: People, db: Database) -> APIRouter:
         """Cherche (ou cherche de nouveau) les visages de cette photo, même si son groupe n'est pas identifié."""
         return people.atelier.detect(_photo(uid))
 
+    @r.get("/photos/{uid}")
+    def photo(uid: str):
+        """Visages d'une photo de la bibliothèque, cadres dans le repère de l'image affichée. Ne lance aucune analyse :
+        `status` `new` si elle n'en a pas eu."""
+        with db.session() as s:
+            row = s.execute(
+                select(Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns).where(Photo.uid == uid)
+            ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "photo introuvable")
+        return people.look(row)
+
     @r.get("/persons/{person_id}")
     def person(person_id: int):
         """Une personne et ses groupes de détection."""

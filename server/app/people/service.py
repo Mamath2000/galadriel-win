@@ -63,9 +63,11 @@ class Job:
     error: str | None = None
     atelier: bool = False  # photos de l'atelier, lancée toute seule
     recent: list[int] = field(default_factory=list)  # derniers visages trouvés, pour la bande à l'écran
+    photos: frozenset[int] = frozenset()  # photos de l'index demandées
 
     def as_dict(self) -> dict:
-        return {**self.__dict__, "failed": len(self.failed), "failed_examples": self.failed[:5]}
+        out = {k: v for k, v in self.__dict__.items() if k != "photos"}
+        return {**out, "failed": len(self.failed), "failed_examples": self.failed[:5]}
 
 
 def _key(name: str) -> str:
@@ -154,7 +156,9 @@ class People:
             if (t := self._job_thread) is not None:
                 t.join(30)
             self.atelier.resume_after()
-        self._start(Job(label=label, total=len(photo_ids)), lambda job: self._run(job, photo_ids))
+        self._start(
+            Job(label=label, total=len(photo_ids), photos=frozenset(photo_ids)), lambda job: self._run(job, photo_ids)
+        )
 
     def start_atelier(self) -> bool:
         """Lance l'analyse des photos de l'atelier ; faux si une autre est en cours."""
@@ -831,6 +835,41 @@ class People:
             add, remove = self._pending(c)
         out["names"] = self._names_status(len({p for p, _ in (*add, *remove)}))
         return out
+
+    def look(self, row) -> dict:
+        """Visages d'une photo de la bibliothèque (`row` : `id`, `rel_path`, `size`, `mtime_ns`) et ce qu'on sait d'eux,
+        cadres dans le repère de l'image affichée. `status` : `done`, `waiting` (analyse en cours), `new` (jamais
+        analysée, ou image remplacée depuis), `error`. Ne lance rien."""
+        waiting = self.job.running and row.id in self.job.photos
+        out = {"status": "waiting" if waiting else "new", "error": None, "rotate": 0, "faces": []}
+        if any(f.startswith(f"{row.rel_path} : ") for f in self.job.failed):
+            out |= {"status": "error", "error": "photo illisible"}
+        elif self.job.error and row.id in self.job.photos:  # modèles impossibles à télécharger, par exemple
+            out |= {"status": "error", "error": self.job.error}
+        if self.store.empty():
+            return out
+        with self.store.tx() as c:
+            mine = c.execute("SELECT * FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
+            lost = c.execute("SELECT 1 FROM photo WHERE missing = 1 AND atelier IS NULL LIMIT 1").fetchone()
+        if mine is None and lost is None:
+            return out
+        turned = None  # orientation donnée à la photo depuis l'analyse : ses cadres tournent avec elle
+        if not self._known(row):
+            try:
+                sig, turned = engine.fingerprint(self.library / row.rel_path)
+            except Exception:  # noqa: BLE001 - fichier absent ou illisible
+                return out
+            if mine is None or mine["sig"] != sig:
+                return out
+        with self.store.tx() as c:
+            mine = c.execute("SELECT id, orientation FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
+            faces = self.atelier._faces(c, mine["id"])
+        if waiting and not all(f["excluded"] or f["group"] for f in faces):
+            return out
+        if turned is not None:
+            for f in faces:
+                f["box"] = list(engine.reoriented(tuple(f["box"]), mine["orientation"], turned))
+        return {**out, "status": "done", "error": None, "faces": faces}
 
     def person(self, person: int) -> dict:
         with self._read() as c:

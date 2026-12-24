@@ -96,3 +96,4 @@
 @keyframes ppl-strip { to { transform: translateX(-50%); } }
 @keyframes ppl-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ppl-strip-track, .ppl-strip-track img { animation: none; } }
+.ppl-over { position: absolute; pointer-events: none; }

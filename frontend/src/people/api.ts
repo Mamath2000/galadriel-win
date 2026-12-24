@@ -60,7 +60,7 @@ export interface Person {
   groups: Group[];
 }
 
-/** Visage d'une photo de l'atelier. `state` : confirmé, `auto` (nom sûr, à accepter), `guess` (nom douteux). */
+/** Visage d'une photo, sur elle. `state` : confirmé, `auto` (nom sûr, à accepter), `guess` (nom douteux). */
 export interface AtelierFace {
   id: number;
   box: [number, number, number, number]; // x, y, largeur, hauteur (0..1), repère de l'original
@@ -70,7 +70,7 @@ export interface AtelierFace {
 }
 
 export interface Look {
-  status: "done" | "waiting" | "off" | "error";
+  status: "done" | "waiting" | "off" | "new" | "error"; // off : ne pas identifier (atelier) ; new : jamais analysée (bibliothèque)
   error: string | null;
   rotate: number; // sens de la photo pour lequel ces visages ont été cherchés
   faces: AtelierFace[];
@@ -96,6 +96,8 @@ export const people = {
   poll: () => call<Overview>("/api/people", { headers: { "X-Galadriel-Background": "1" } }),
   job: () => call<Job>("/api/people/job", { headers: { "X-Galadriel-Background": "1" } }),
   look: (photo: string) => call<Look>(`/api/people/atelier/${photo}`),
+  /** Visages d'une photo de la bibliothèque. */
+  photo: (uid: string) => call<Look>(`/api/people/photos/${uid}`),
   detect: (photo: string) => call<Look>(`/api/people/atelier/${photo}/detect`, { method: "POST" }),
   person: (id: number) => call<Person>(`/api/people/persons/${id}`),
   groups: (lone: boolean) => call<Group[]>(`/api/people/groups?lone=${lone}`),

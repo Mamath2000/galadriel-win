@@ -7,6 +7,7 @@ import { MiniMap } from "./MiniMap";
 import { useSource } from "./source";
 import { TagPicker } from "./TagPicker";
 import { useSlideshow } from "./Slideshow";
+import { FacesToggle, PhotoFrames, PhotoPeople, usePhotoFaces } from "../people/PhotoFaces";
 
 /** Liste parcourue par la visionneuse : les photos de l'écran d'où on l'ouvre (une page chargée, plus la suite). */
 interface Source {
@@ -187,6 +188,12 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.folder.id]);
 
+  const img = useRef<HTMLImageElement>(null);
+  const faces = usePhotoFaces(canEdit ? p.uid : null, rev, () => {
+    p.onChanged();
+    void reload();
+  });
+
   const index = list.findIndex((i) => i.uid === p.uid);
 
   // Fin de liste chargée : on demande la suite à l'écran d'origine.
@@ -306,6 +313,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
             {share?.copy && <CopyPhoto key={p.uid} uid={p.uid} copy={share.copy} />}
             {canEdit && (
             <>
+            <FacesToggle faces={faces} />
             <button className={`icon-btn ${detail?.favorite ? "fav" : ""}`} aria-pressed={!!detail?.favorite} aria-label={detail?.favorite ? "Retirer des favoris (F)" : "Ajouter aux favoris (F)"} onClick={toggleFavorite} disabled={!detail}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill={detail?.favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />
@@ -352,7 +360,8 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
           }}
         >
           {!loaded && <span className="vw-loading">Chargement…</span>}
-          <img key={p.uid} src={imageSrc} alt={detail?.description ?? detail?.file_name ?? ""} onLoad={() => setLoaded(true)} style={{ opacity: loaded ? 1 : 0 }} />
+          <img key={p.uid} ref={img} src={imageSrc} alt={detail?.description ?? detail?.file_name ?? ""} onLoad={() => setLoaded(true)} style={{ opacity: loaded ? 1 : 0 }} />
+          {canEdit && <PhotoFrames img={img} ready={loaded} faces={faces} />}
           {prev && (
             <button className="vw-nav prev" aria-label="Photo précédente (←)" onClick={() => p.onShow(prev.uid)}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -448,6 +457,8 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
                 {!detail.tags.length && <span className="muted">Aucun tag</span>}
               </div>
             </div>
+
+            {canEdit && <PhotoPeople faces={faces} />}
 
             {!share && (
               <div className="vw-block">
