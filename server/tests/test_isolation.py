@@ -90,7 +90,7 @@ def fill(app, name: str) -> dict:
         admin.post(
             "/api/shares",
             json={"name": mark, "folders": [folders[""]], "users": [users[f"viewer-{name}"]], "allow_download": True,
-                  "secret": {}},
+                  "show_people": True, "secret": {}},
         )
     )  # fmt: skip
     op = ok(
@@ -445,7 +445,13 @@ def test_a_share_opens_to_an_account_of_another_instance(twins):
     assert a["admin"].post("/api/shares/recipient", json={"email": "viewer@alpha.example"}).json()["instance"] is None
     assert reader_b.post("/api/shares/recipient", json={"email": "admin@beta.example"}).status_code == 403
     ids = [found.json()["id"], b["params"]["user_id"]]
-    body = {"name": "Pour beta", "folders": [a["folders"]["2001"]], "users": ids, "allow_download": True}
+    body = {
+        "name": "Pour beta",
+        "folders": [a["folders"]["2001"]],
+        "users": ids,
+        "allow_download": True,
+        "show_people": True,
+    }
     share = a["admin"].post("/api/shares", json=body).json()
     sid, uid = share["id"], a["params"]["uid"]
     assert {p["instance"] for p in share["people"]} == {"Instance beta"}

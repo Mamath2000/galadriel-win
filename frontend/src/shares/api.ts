@@ -15,6 +15,7 @@ export interface Share {
   expires_on: string | null; // AAAA-MM-JJ, dernier jour de validité
   allow_download: boolean;
   hide_gps: boolean;
+  show_people: boolean;
   photos: number;
   folders: { id: number; rel_path: string; name: string; count: number }[];
   tags: { id: number; name: string; category: string; count: number }[];
@@ -42,6 +43,7 @@ export interface ShareInput {
   active: boolean;
   allow_download: boolean;
   hide_gps: boolean;
+  show_people: boolean;
 }
 
 export interface ScopePreview {
@@ -65,6 +67,7 @@ export interface PublicShare {
   description: string | null;
   allow_download: boolean;
   hide_gps: boolean;
+  show_people: boolean;
   expires_on: string | null;
   owner_preview?: boolean;
   /** Propriétaire d'une autre photothèque, téléchargement autorisé : il peut copier des photos chez lui (homelab#461). */

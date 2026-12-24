@@ -27,6 +27,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
   const [active, setActive] = useState(true);
   const [allowDownload, setAllowDownload] = useState(false);
   const [hideGps, setHideGps] = useState(false);
+  const [showPeople, setShowPeople] = useState(false);
   const [secretOn, setSecretOn] = useState(false);
   const [password, setPassword] = useState("");
   const [secretExpires, setSecretExpires] = useState("");
@@ -54,6 +55,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
           setActive(s.active);
           setAllowDownload(s.allow_download);
           setHideGps(s.hide_gps);
+          setShowPeople(s.show_people);
         } else if (folder !== undefined) {
           const f0 = f.find((x) => x.id === folder);
           if (f0) setName(f0.name || "Archives");
@@ -121,6 +123,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
         active,
         allow_download: allowDownload,
         hide_gps: hideGps,
+        show_people: showPeople,
       };
       if (id === undefined) {
         const r = await shares.create({ ...body, secret: secretOn ? { password: password || null, expires_on: secretExpires || null } : null });
@@ -281,6 +284,8 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
               <span><strong>Autoriser le téléchargement</strong><span className="hint">Les JPEG en pleine taille ; jamais les RAW ni les originaux.</span></span></label>
             <label className="check"><input type="checkbox" checked={hideGps} onChange={(e) => setHideGps(e.target.checked)} />
               <span><strong>Ne pas montrer le lieu exact</strong><span className="hint">Le nom du lieu reste affiché, mais pas les coordonnées GPS (ni à l'écran, ni dans les fichiers servis).</span></span></label>
+            <label className="check"><input type="checkbox" checked={showPeople} onChange={(e) => setShowPeople(e.target.checked)} />
+              <span><strong>Montrer le nom des personnes</strong><span className="hint">Décoché : aucun tag de personne à l'écran, dans la recherche ni dans les fichiers servis. Un nom écrit dans un dossier, un nom de fichier, une description ou un tag de thème reste visible.</span></span></label>
             <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
               <span><strong>Partage actif</strong><span className="hint">Décoché : plus personne n'y accède, sans le supprimer.</span></span></label>
             <label className="narrow">Le partage expire le (facultatif)<input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>

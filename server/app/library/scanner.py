@@ -218,11 +218,10 @@ def merge_sidecar(meta: dict, sidecar: dict) -> dict:
     return out
 
 
-def photo_search_text(photo: Photo, rel: PurePosixPath) -> str:
-    """Texte de recherche : dossiers du chemin, nom du fichier, description, lieu, tags."""
-    return search.search_text(
-        *rel.parent.parts, rel.stem, photo.description, photo.place, *(t.name for t in photo.tags)
-    )
+def photo_search_text(photo: Photo, rel: PurePosixPath, tags: list[str] | None = None) -> str:
+    """Texte de recherche : dossiers du chemin, nom du fichier, description, lieu, tags (`tags` : ceux-là seulement)."""
+    names = [t.name for t in photo.tags] if tags is None else tags
+    return search.search_text(*rel.parent.parts, rel.stem, photo.description, photo.place, *names)
 
 
 # --- scanner ----------------------------------------------------------------------------------------------------------

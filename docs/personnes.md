@@ -47,8 +47,9 @@ main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées
 - À l'export, les noms confirmés deviennent des tags, et les visages suivent la photo dans la bibliothèque. Un visage dont
   le centre est hors du recadrage ne donne ni tag ni visage.
 
-:::caution Partages
-Un tag de personne d'une photo publiée est visible des destinataires d'un partage, à l'écran et dans le fichier.
+:::note Partages
+Un destinataire ne voit aucun nom, ni à l'écran ni dans les fichiers, sauf si le partage a l'option « Montrer le nom des
+personnes » ([Partages](comptes.md#partages)).
 :::
 
 ## Règles

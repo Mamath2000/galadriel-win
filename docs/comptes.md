@@ -74,6 +74,7 @@ de l'instance et, en option, à qui connaît un **lien secret** (Partages, menu 
 | Lien secret | facultatif, jeton long ; mot de passe (6 caractères au moins) et date d'expiration facultatifs |
 | Téléchargement | JPEG en pleine taille ; jamais les RAW ni les originaux ; refusé par défaut |
 | Lieu exact | « masqué » : plus de coordonnées GPS, ni dans les réponses ni dans les fichiers servis (copie sans GPS) |
+| Nom des personnes | masqué par défaut, partages déjà créés compris : ni à l'écran, ni dans la recherche, ni dans les fichiers servis, qui ne gardent comme mots-clés que les autres tags de la photo (copie ; l'original n'est pas modifié). Ne masque pas un nom écrit dans un dossier, un nom de fichier, une description ou un tag de thème. Les visages et les groupes de GalWin ne sont jamais partagés |
 | Expiration, actif | l'expiration prend effet à la fin du jour choisi, à l'heure locale du serveur (`TZ`) ; un partage expiré ou désactivé ne s'ouvre plus ; le propriétaire peut toujours le consulter (aperçu) |
 | Révoquer | supprime le partage, ses accès, son lien et les ouvertures en cours, tout de suite |
 
@@ -100,7 +101,7 @@ Une consultation en lecture seule, limitée au partage, sans la navigation de l'
 - **Dossiers** (arborescence, fil d'Ariane, sous-dossiers, mosaïque, tri, taille), **années** puis mois (y compris
   « mois inconnu » et « sans date ») et **recherche**. Ni tags à parcourir, ni albums, ni favoris.
 - **Visionneuse** sans aucune modification : balayage ou flèches, **Télécharger** photo par photo si le partage
-  l'autorise. Aucun chemin de fichier, RAW ni original ; lieu exact masqué si le partage le demande.
+  l'autorise. Aucun chemin de fichier, RAW ni original ; lieu exact masqué si le partage le demande, noms des personnes masqués sauf s'il les montre.
 - Le créateur du partage n'est jamais montré. Le propriétaire ouvre l'aperçu avec **Voir la galerie** (écran Partages).
 
 ## Console
