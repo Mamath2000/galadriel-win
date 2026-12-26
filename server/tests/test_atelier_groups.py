@@ -229,10 +229,10 @@ def test_the_inherited_date_is_fixed_when_the_export_starts(paths, client, monke
     validate(client, lot_id(A))
     real = execute.write_photo
 
-    def write(item, dest, et):
+    def write(item, dest, et, ref):
         if item.entry.stem == "b":
             raise OSError("disque plein")
-        return real(item, dest, et)
+        return real(item, dest, et, ref)
 
     monkeypatch.setattr(execute, "write_photo", write)
     assert len(run(client)["groups"][0]["failed"]) == 1

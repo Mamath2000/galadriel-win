@@ -483,7 +483,12 @@ def test_a_share_opens_to_an_account_of_another_instance(twins):
     assert (inbox / r.json()["lot"] / "a.jpg").read_bytes() == (a["instance"].paths.library / REL).read_bytes()
     assert not [p for p in inbox.iterdir() if p.name.startswith(".import-")]
     after = snapshot(app, a)
-    assert after["files"] == before["files"] and after["users"] == before["users"]
+    # seul ajout chez alpha : sa copie gardée de la photo servie, sans la référence à l'original (homelab#521)
+    added = after["files"].keys() - before["files"].keys()
+    assert all("library-previews" in f and f.endswith("-partage.jpg") for f in added)
+    assert {f: h for f, h in after["files"].items() if f not in added} == before["files"] and after["users"] == before[
+        "users"
+    ]
     assert [r for r in after["rows"] if "audit_event" not in r] == [r for r in before["rows"] if "audit_event" not in r]
     # une photo hors du partage : refusée, rien n'est déposé
     hors = a["admin"].get("/api/library/photos").json()["items"]

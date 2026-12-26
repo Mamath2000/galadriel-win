@@ -617,10 +617,11 @@ def _plan_names(files: list[Path], dest: Path) -> dict[str, str]:
     """Nouveau nom des fichiers à renommer : nom refusé par Windows, ou conflit dans `dest`. Un conflit (nom pris, à la
     casse près, ou nom de base qui ne diffère d'une photo de `dest` que par la casse) renomme toute la photo, même nom
     de base : `a.jpg` + `a.dng` → `a (2).jpg` + `a (2).dng`. Un RAW qui rejoint le JPEG de même nom n'est pas un
-    conflit."""
-    existing = {p.name.casefold() for p in dest.iterdir()}
+    conflit. `dest` peut ne pas exister encore."""
+    present = list(dest.iterdir()) if dest.is_dir() else []
+    existing = {p.name.casefold() for p in present}
     here: dict[str, str] = {}  # nom de base, à la casse près → tel qu'écrit dans `dest`
-    for p in dest.iterdir():
+    for p in present:
         here.setdefault(Path(p.name).stem.casefold(), Path(p.name).stem)
     by_stem: dict[str, list[Path]] = {}
     for p in files:

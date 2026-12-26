@@ -177,9 +177,12 @@ PEOPLE_FIELDS = (
 
 
 def strip_private(src: Path, out: Path, *, gps: bool, keep_tags: list[tuple[TagCategory, str]] | None) -> None:
-    """Copie de `src`, écrite de façon atomique, sans aucune coordonnée GPS (`gps`) et sans aucun nom de personne :
-    `keep_tags`, les autres tags de la photo, sont alors les seuls mots-clés du fichier. `None` : mots-clés gardés."""
-    args = ["-GPS:all=", "-XMP-exif:GPS*="] if gps else []
+    """Copie de `src`, écrite de façon atomique, sans la référence à l'original (chemin dans l'archive, homelab#521),
+    sans aucune coordonnée GPS (`gps`) et sans aucun nom de personne : `keep_tags`, les autres tags de la photo, sont
+    alors les seuls mots-clés du fichier. `None` : mots-clés gardés."""
+    args = ["-XMP-xmpMM:DerivedFrom="]
+    if gps:
+        args += ["-GPS:all=", "-XMP-exif:GPS*="]
     if keep_tags is not None:
         kept = {
             "XMP-dc:Subject": [n for _, n in keep_tags],
@@ -1017,15 +1020,16 @@ def create_router(
 
     def image_file(p: Photo, scope: Scope) -> tuple[Path, str | None]:
         """Fichier de l'image à servir (et son type) : le fichier lui-même s'il est lisible par un navigateur, sinon un
-        JPEG développé une fois puis gardé (RAW, TIFF), sans métadonnées. Partage sans coordonnées ou sans noms : copie
-        qui n'a ni les unes ni les autres, gardée aussi."""
+        JPEG développé une fois puis gardé (RAW, TIFF), sans métadonnées. Partage : copie sans la référence à l'original
+        et, selon ses options, sans coordonnées ni noms, gardée aussi."""
         uid = p.uid
         src = source_of(p)
         if src.suffix.lower() in BROWSER_EXTS:
-            if not scope.hide_gps and not scope.hide_people:
+            if not shared:
                 return src, None
             suffix = src.suffix.lower()
-            out = previews / uid[:2] / f"{uid}{'-sans-gps' * scope.hide_gps}{'-sans-noms' * scope.hide_people}{suffix}"
+            variant = "-sans-gps" * scope.hide_gps + "-sans-noms" * scope.hide_people or "-partage"
+            out = previews / uid[:2] / f"{uid}{variant}{suffix}"
             with preview_lock:
                 if not out.is_file() or out.stat().st_mtime_ns < src.stat().st_mtime_ns:
                     strip_private(

@@ -681,6 +681,19 @@ def test_hidden_names_are_in_no_field_of_the_served_files(named, tmp_path, gps):
     assert src.read_bytes() == before  # l'original n'est pas touché
 
 
+@pytest.mark.parametrize("options", [{"show_people": True}, {}, {"show_people": True, "hide_gps": True}])
+def test_the_reference_to_the_original_is_never_shared(env, options):
+    src = env["paths"].library / A / "a1.jpg"
+    ref = "-XMP-xmpMM:DerivedFrom={DocumentID=sha256:abc,FilePath=lot-secret/2026-12-27 10h00m00/IMG_1.jpg}"
+    subprocess.run(["exiftool", "-overwrite_original", ref, str(src)], check=True, capture_output=True)
+    assert b"lot-secret" in src.read_bytes()
+    share = make(env, allow_download=True, **options)
+    for what in ("image", "download"):
+        data = env["claire"].get(f"/api/shared/{share['id']}/photos/{env['a1']}/{what}").content
+        assert data[:2] == b"\xff\xd8" and b"lot-secret" not in data and b"DerivedFrom" not in data
+    assert b"lot-secret" in env["admin"].get(f"/api/library/photos/{env['a1']}/image").content
+
+
 def test_download_only_when_the_share_allows_it(env, tmp_path):
     no, yes = make(env, name="non"), make(env, name="oui", allow_download=True, hide_gps=True)
     a1, c = env["a1"], env["claire"]

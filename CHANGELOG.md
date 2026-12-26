@@ -12,6 +12,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 - **Partages, « Actualiser »** : un bouton relit la liste des partages, sur le site et dans GalWin. (homelab#519)
 - **GalWin, délier puis relier ce PC** : « Délier ce PC » (Paramètres › Serveur) coupe la liaison sans relancer GalWin ni supprimer une photo, une fois tout synchronisé ; serveur injoignable ou perdu, c'est possible après un avertissement. Au retour, le PC fait référence : une photo exportée ou supprimée pendant la coupure ne revient pas, celles des téléphones arrivent. Mettre à jour le serveur avant GalWin. (homelab#518)
 - **GalWin, serveur injoignable** : Publier et « Traiter maintenant » restent visibles, désactivés, avec la raison. (homelab#518)
+- **Référence à l'original dans chaque photo exportée** : le XMP (`xmpMM:DerivedFrom`) donne le chemin de l'original dans l'archive et son empreinte SHA-256, pour pouvoir recadrer après coup. Elle est retirée des fichiers servis ou copiés par un partage. Les photos déjà exportées n'en ont pas. (homelab#521)
 
 ### Corrigé
 

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import subprocess
@@ -320,3 +321,57 @@ def test_archive_lot(paths, client, settings):
     }  # b : jamais modifiée, pas de JSON
     assert client.get("/api/atelier/plan").json()["groups"] == []
     assert client.post(f"/api/atelier/lots/{lid}/archive").status_code == 404
+
+
+# --- référence à l'original (homelab#521) ----------------------------------------------------------------------------
+
+
+def reference(path):
+    m = meta(path)
+    return m.get("XMP:DerivedFromFilePath"), m.get("XMP:DerivedFromDocumentID")
+
+
+def expected(paths, archived: Path):
+    sha = hashlib.sha256(archived.read_bytes()).hexdigest()
+    return archived.relative_to(paths.archive).as_posix(), f"sha256:{sha}"
+
+
+@pytest.mark.parametrize(
+    "exif, data",
+    [("erase", {}), ("keep", {"corners": CORNERS}), ("keep", {})],
+    ids=["effacé", "gardé et rendu", "copié tel quel"],
+)
+def test_the_export_points_to_its_original(paths, client, exif, data):
+    lot = "2019 › Noël, [chez] {Zoé}"  # séparateurs des structures d'exiftool, accents
+    a = put(paths, lot, "a", make_slide, state="checked", **data)
+    source = paths.atelier / lot / "a.jpg"
+    other = "-XMP-xmpMM:DerivedFrom={DocumentID=autre,InstanceID=autre,FilePath=C:/ailleurs.psd}"
+    subprocess.run(["exiftool", "-overwrite_original", other, str(source)], check=True, capture_output=True)
+    run(client, [group(client, [a], options={**SCANS, "exif": exif})["id"]])
+    (out,) = (paths.library / "1987").rglob("*.jpg")
+    assert reference(out) == expected(paths, run_dir(paths, lot) / "a.jpg")
+    assert "XMP:DerivedFromInstanceID" not in meta(out)  # rien de la référence d'un autre logiciel
+
+    # Gardée quand on modifie ensuite la photo (un renommage ne touche pas au contenu).
+    before = reference(out)
+    [photo] = client.get("/api/library/photos").json()["items"]
+    r = client.patch(f"/api/library/photos/{photo['uid']}", json={"description": "Au salon", "rotate": 90})
+    assert r.status_code == 200, r.text
+    assert meta(out)["XMP:Description"] == "Au salon" and reference(out) == before
+
+
+def test_the_reference_has_the_name_given_in_the_archive(paths, client):
+    """Nom déjà pris dans l'archive, puis libéré pendant l'export (GalWin envoie et retire l'archive) : le nom écrit
+    dans la photo reste celui de l'original."""
+    put(paths, LOT, "a", state="checked")
+    stamp = "2026-12-27 10h00m00"
+    taken = paths.archive / LOT / stamp / "A.jpg"
+    entry = inst(client.app).plan_run.atelier.photo(f"{LOT}/a")
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"x")
+    names = execute.archive_names(entry, paths.archive, stamp)
+    assert names == {"a.jpg": "a (2).jpg", "a.json": "a (2).json"}
+    ref = execute.reference_for(entry, stamp, names)
+    taken.unlink()
+    execute.archive_photo(entry, paths.archive, stamp, names)
+    assert (ref.path, ref.document_id) == expected(paths, taken.with_name("a (2).jpg"))

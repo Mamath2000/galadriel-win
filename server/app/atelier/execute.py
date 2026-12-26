@@ -6,7 +6,8 @@ Pour chaque photo vérifiée d'un groupe, dans l'ordre du groupe :
    l'original), rotation, noir et blanc ;
 2. **métadonnées** : selon l'option EXIF de la photo (`values.exif_mode`, « effacé » si rien n'a été choisi), l'EXIF
    d'origine est gardé, ou tout est effacé (`-all=`) ; puis date (précision tirée des `xx`), lieu, description et tags
-   sont écrits, et le fichier est **relu** (`writer.Change.verify`) ;
+   sont écrits, avec la référence à l'original (`Reference`, homelab#521), et le fichier est **relu**
+   (`writer.Change.verify`) ;
 3. fichier mis en place **sans jamais écraser** : `<YYYY>/<YYYY-MM-DD - Label>/<YYYY-MM-DD - Label> - 001.jpg`, la
    numérotation continue après le plus grand numéro déjà présent dans le dossier ;
 4. **index** mis à jour directement (comme le ferait un scan), miniatures comprises ;
@@ -24,6 +25,7 @@ Une seule exécution à la fois, jamais pendant un scan ni une écriture dans la
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -257,7 +259,37 @@ def place_file(tmp: Path, dest: Path) -> None:
     fsutil.unlink(tmp)
 
 
-def write_photo(item: Item, dest: Path, et: ExifTool) -> dict:
+@dataclass(frozen=True)
+class Reference:
+    """Original d'une photo exportée, écrit dans son XMP (`xmpMM:DerivedFrom`, homelab#521) : image développée (JPEG ou
+    RAW), par son chemin relatif à l'archive (`<lot>/<exécution>/<nom>`) et son empreinte."""
+
+    path: str
+    sha256: str
+
+    @property
+    def document_id(self) -> str:
+        return f"sha256:{self.sha256}"
+
+    def args(self) -> list[str]:
+        """La structure entière est remplacée : rien ne reste d'une référence écrite par un autre logiciel."""
+        path = re.sub(r"([\[\]{}|,])", r"|\1", self.path)  # séparateurs des structures d'exiftool
+        return [f"-XMP-xmpMM:DerivedFrom={{DocumentID={self.document_id},FilePath={path}}}"]
+
+    def verify(self, meta: dict) -> str | None:
+        got = (str(meta.get("XMP:DerivedFromFilePath")), meta.get("XMP:DerivedFromDocumentID"))
+        return None if got == (self.path, self.document_id) else "référence à l'original non écrite"
+
+
+def reference_for(entry: PhotoEntry, stamp: str, names: dict[str, str]) -> Reference:
+    """`names` : fichiers renommés dans l'archive (`archive_names`)."""
+    src = entry.source_file
+    with open(src, "rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    return Reference(f"{entry.lot}/{stamp}/{names.get(src.name, src.name)}", sha)
+
+
+def write_photo(item: Item, dest: Path, et: ExifTool, ref: Reference) -> dict:
     """Fichier final, métadonnées (relues) et mise en place de `dest` ; rend les métadonnées relues.
 
     EXIF effacé : image rendue, puis seules les métadonnées saisies. EXIF gardé : JPEG ni recadré ni en noir et blanc,
@@ -269,12 +301,13 @@ def write_photo(item: Item, dest: Path, et: ExifTool) -> dict:
     tmp = Path(name)
     try:
         d = item.entry.data
+        written = [*item.change.args(in_file=True), *ref.args()]
         if item.copies:
             shutil.copyfile(item.entry.source_file, tmp)
             exif = []
             if d.rotate or d.flip:
                 exif = [f"-Orientation#={orientation_for(item.shot.orientation, d.rotate, d.flip)}"]
-            et.run(["-overwrite_original", *item.change.args(in_file=True), *exif, str(tmp)])
+            et.run(["-overwrite_original", *written, *exif, str(tmp)])
         else:
             render(item.entry).save(tmp, "JPEG", quality=JPEG_QUALITY, subsampling=0)
             if item.keep_exif:
@@ -288,13 +321,13 @@ def write_photo(item: Item, dest: Path, et: ExifTool) -> dict:
                     "-ExifImageWidth=",
                     "-ExifImageHeight=",
                 ]
-                et.run(["-overwrite_original", *keep, *item.change.args(in_file=True), str(tmp)])
+                et.run(["-overwrite_original", *keep, *written, str(tmp)])
             else:
-                et.run(["-overwrite_original", "-all=", *item.change.args(in_file=True), str(tmp)])
+                et.run(["-overwrite_original", "-all=", *written, str(tmp)])
         meta = et.read([tmp])[0]
         if not meta:
             raise ExportError("métadonnées illisibles après écriture")
-        if err := item.change.verify(meta):
+        if err := item.change.verify(meta) or ref.verify(meta):
             raise ExportError(err)
         place_file(tmp, dest)
         return meta
@@ -307,13 +340,15 @@ def run_stamp(at: datetime | None = None) -> str:
     return (at or datetime.now()).strftime("%Y-%m-%d %Hh%Mm%S")
 
 
-def archive_files(files: list[Path], dest: Path) -> None:
+def archive_files(files: list[Path], dest: Path, renamed: dict[str, str] | None = None) -> None:
     """Déplace `files` dans `dest` sans écraser (nom de base changé en cas de conflit, comme à l'ouverture).
+    `renamed` : noms déjà choisis (`archive_names`).
 
     Le dossier est recréé s'il disparaît entre-temps : en mode `remote`, GalWin retire de l'archive les dossiers qu'il
     a vidés (homelab#507)."""
     dest.mkdir(parents=True, exist_ok=True)
-    renamed = _plan_names(files, dest)
+    if renamed is None:
+        renamed = _plan_names(files, dest)
     for f in files:
         target = dest / renamed.get(f.name, f.name)
         try:
@@ -325,9 +360,18 @@ def archive_files(files: list[Path], dest: Path) -> None:
             _move(f, target)
 
 
-def archive_photo(entry: PhotoEntry, archive: Path, stamp: str) -> None:
-    files = [*entry.images] + ([entry.json_path] if entry.json_path.is_file() else [])
-    archive_files(files, archive / entry.lot / stamp)
+def _photo_files(entry: PhotoEntry) -> list[Path]:
+    return [*entry.images] + ([entry.json_path] if entry.json_path.is_file() else [])
+
+
+def archive_names(entry: PhotoEntry, archive: Path, stamp: str) -> dict[str, str]:
+    """Fichiers de la photo à renommer dans l'archive. Choisis avant l'export, qui écrit le nom final dans le XMP, puis
+    imposés à `archive_photo` : GalWin peut retirer des fichiers de l'archive entre les deux (mode `remote`)."""
+    return _plan_names(_photo_files(entry), archive / entry.lot / stamp)
+
+
+def archive_photo(entry: PhotoEntry, archive: Path, stamp: str, names: dict[str, str] | None = None) -> None:
+    archive_files(_photo_files(entry), archive / entry.lot / stamp, names)
 
 
 # --- exécution ------------------------------------------------------------------------------------------------------
@@ -554,7 +598,8 @@ class PlanRun:
             status.current = f"{p.group.name} : {e.stem}"
             dest = folder / p.group.file_name(rank, last=last)
             try:
-                meta = write_photo(item, dest, et)
+                names = archive_names(e, self.archive, status.stamp)
+                meta = write_photo(item, dest, et, reference_for(e, status.stamp, names))
             except Exception as err:  # noqa: BLE001 - une photo en échec n'arrête pas les autres
                 log.warning("export de %s en échec : %s", e.key, err)
                 result.failed.append({"id": e.id, "name": e.stem, "error": str(err) or type(err).__name__})
@@ -565,7 +610,7 @@ class PlanRun:
             self._index(dest, meta, status)
             self._faces_follow(item, p.group, dest, status)
             try:
-                archive_photo(e, self.archive, status.stamp)
+                archive_photo(e, self.archive, status.stamp, names)
                 touched.add(e.lot)
             except OSError as err:
                 status.warn(f"{e.key} : exportée dans {dest.name}, original non archivé ({err})")

@@ -22,6 +22,8 @@ TAGS = [
     "-XMP:Location",
     "-XMP:City",
     "-XMP:Country",
+    "-XMP-xmpMM:DerivedFromFilePath",  # original d'une photo exportée (homelab#521)
+    "-XMP-xmpMM:DerivedFromDocumentID",
     "-Composite:GPSLatitude",
     "-Composite:GPSLongitude",
     "-Composite:ImageSize",

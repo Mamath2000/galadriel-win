@@ -298,11 +298,14 @@ alimente l'aperçu des changements avant publication.
 
 ### Photo et original
 
-Une photo exportée n'est **pas reliée à son original** : l'archive est rangée par lot (`archive/<lot>/`) et rien dans la
-bibliothèque ne pointe vers l'original ni vers le JSON qui contient le cadre. Recadrer après coup exige un lien stable,
-l'accès à l'archive et une opération « remplacer par un nouveau rendu » qui respecte la règle de non-écrasement et le
-journal. **Reporté** ; écrire une référence dans le XMP à l'export (identifiant source, lot d'archive) évite de tout
-rattraper plus tard.
+Chaque photo exportée porte dans son XMP une référence à son original (homelab#521), dans le champ standard
+`xmpMM:DerivedFrom` : `filePath`, le chemin relatif à l'archive (`<lot>/<exécution>/<nom>`, valable quel que soit
+`archive_mode`), et `documentID`, `sha256:<empreinte de l'original>`. L'original est l'image développée, JPEG ou RAW ; le
+JSON qui contient le cadre est à côté, sous le même nom. La référence est retirée des fichiers servis ou copiés par un
+partage. Les photos exportées avant n'en ont pas.
+
+Recadrer après coup exige encore l'accès à l'archive et une opération « remplacer par un nouveau rendu » qui respecte la
+règle de non-écrasement et le journal : **reporté**.
 
 ### Front
 
@@ -363,7 +366,7 @@ l'installeur à une préversion GitHub.
 | G5 | Serveur visualiseur | **Fait** (homelab#509) : rôle `viewer` / `editor`, routes de modification non montées sur le serveur, albums désactivés, favoris et identité des dossiers dans `.galadriel.json`. |
 | G6 | Atelier local | **Fait** (homelab#510) : trier, grouper, retoucher et exporter sur le PC, dans l'atelier partagé ; pas de lot à réclamer, le serveur n'a plus d'atelier. Miniatures recalculées par le serveur après publication. |
 | G7 | Paquet Windows | **Fait** (homelab#511) : moteur Python, exiftool et Syncthing embarqués, installeur, mise à jour en un clic, construits et essayés en CI. Voir [Paquet Windows](#paquet-windows). |
-| — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
+| — | Référence à l'original dans le XMP | **Fait** (homelab#521) : écrite à chaque export ; prépare le recadrage après coup. Voir [Photo et original](#photo-et-original). |
 
 Plus tard : recadrage après coup, hors-ligne avec file d'attente, miniatures générées
 sur le PC.
