@@ -220,7 +220,8 @@ class Favorite(Base):
 
 class Share(Base):
     """Partage (homelab#426, #427) : des dossiers et / ou des tags ouverts, en lecture seule, à des comptes nommés
-    et, en option, à qui connaît un lien secret. Le jeton du lien n'est jamais gardé : seulement son empreinte."""
+    et, en option, à qui connaît un lien secret. L'empreinte du jeton ouvre le lien ; le jeton est gardé en clair pour
+    être réaffiché au propriétaire (homelab#520), et ne sort que par la route dédiée."""
 
     __tablename__ = "share"
 
@@ -240,6 +241,8 @@ class Share(Base):
     show_people: Mapped[bool] = mapped_column(default=False, server_default=false())  # tags de personne
     # Lien secret facultatif : empreinte SHA-256 du jeton, mot de passe (scrypt) et fin de validité facultatifs.
     secret_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Le jeton lui-même (homelab#520) ; vide pour un lien créé avant : il ne peut pas être réaffiché.
+    secret_token: Mapped[str | None] = mapped_column(String(64))
     secret_password_hash: Mapped[str | None] = mapped_column(String(255))
     secret_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_access_at: Mapped[datetime | None] = mapped_column(DateTime)

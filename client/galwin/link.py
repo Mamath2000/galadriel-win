@@ -4,14 +4,22 @@ sans `config.json` ni ligne de commande à écrire.
 L'adresse du serveur et l'identifiant sont enregistrés dans `config.json` une fois l'appairage réussi ; le mot de
 passe sert le temps de l'appel et n'est jamais gardé (comme `station.py pair`). Syncthing est lancé s'il ne l'était
 pas (PC encore jamais appairé), puis le serveur et ses dossiers y sont déclarés, la bibliothèque en pause.
+
+**Délier** (homelab#518) : l'inverse, sans relancer GalWin ni supprimer une photo. `unlink_check` dit si tout est
+synchronisé ; `unlink` refuse sinon. Quand le serveur ne répond pas, rien ne peut être vérifié : c'est possible quand
+même, sur demande explicite (`force`). Ce que le PC connaît du serveur est noté d'abord (`relink.py`), pour que rien ne
+revienne quand on le reliera.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import threading
+import time
 from pathlib import Path
 
+import archive_sync
+import relink
 import station as station_mod
 from common import find_syncthing
 from config import Config
@@ -30,13 +38,43 @@ def clean_url(raw: str) -> str | None:
     return f"{scheme.lower()}://{rest}"
 
 
-class Link:
-    """Tient le Syncthing du PC (None tant que le PC n'est pas appairé) ; `on_started` reçoit celui lancé ici."""
+PROBE_EVERY = 15.0  # secondes entre deux questions au serveur pour savoir s'il répond
+SETTLE = 20.0  # secondes laissées à Syncthing pour finir ce qu'il vient de voir, avant de dire « pas à jour »
 
-    def __init__(self, home: Path, cfg: Config, st, on_started=None) -> None:
+
+class Link:
+    """Tient le Syncthing du PC (None tant que le PC n'est pas appairé) ; `on_started` reçoit celui lancé ici.
+
+    Pour délier : `publisher` (`publish.Publisher`), `engine` (`launcher.LocalEngine`) et `services`
+    (`launcher.Services`, l'envoi de l'archive)."""
+
+    def __init__(
+        self, home: Path, cfg: Config, st, on_started=None, *, publisher=None, engine=None, services=None
+    ) -> None:
         self.home, self.cfg, self.st = home, cfg, st
         self.on_started = on_started
+        self.publisher, self.engine, self.services = publisher, engine, services
         self.lock = threading.Lock()
+        self._problem, self._probed, self._probing = "", 0.0, threading.Lock()
+
+    # --- état --------------------------------------------------------------------------------------------------------
+
+    def problem(self) -> str:
+        """Ce qui empêche de joindre le serveur, à montrer tel quel ; vide si tout va, si le PC n'est pas relié, ou tant
+        qu'on ne sait pas. Relevé en tâche de fond : la fenêtre n'attend jamais le réseau."""
+        if station_mod.Pairing.load(self.home) is None:
+            self._problem, self._probed = "", 0.0
+            return ""
+        if time.monotonic() - self._probed > PROBE_EVERY and self._probing.acquire(blocking=False):
+            threading.Thread(target=self._probe, name="serveur", daemon=True).start()
+        return self._problem
+
+    def _probe(self) -> None:
+        try:
+            self._problem = station_mod.server_problem(self.home, self.cfg)
+            self._probed = time.monotonic()
+        finally:
+            self._probing.release()
 
     def status(self) -> dict:
         pairing = station_mod.Pairing.load(self.home)
@@ -53,6 +91,7 @@ class Link:
             "remote_user": self.cfg.remote_user or "",
             "station_name": station_mod.station_name(self.cfg),
             "connected": connected,
+            "problem": self.problem() if paired else "",
         }
 
     def inbox(self) -> dict | None:
@@ -69,6 +108,10 @@ class Link:
                 sending = 0
         return {**station_mod.server_inbox(self.home, self.cfg), "sending": sending}
 
+    def shares(self, method: str, path: str, body: object | None = None) -> dict:
+        """L'écran Partages (homelab#519) : les partages sont ceux du serveur (`station.shares_call`)."""
+        return station_mod.shares_call(self.home, self.cfg, str(method).upper(), str(path), body)
+
     def pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
         """`{"ok", "message", "code"}`, sans exception ; `code` `station_exists` : un autre PC est déjà relié."""
         base = clean_url(url)
@@ -79,6 +122,7 @@ class Link:
             return answer(False, "Identifiant et mot de passe du serveur, s'il vous plaît.")
         if not self.lock.acquire(blocking=False):
             return answer(False, "Un appairage est déjà en cours.")
+        self._problem, self._probed = "", 0.0
         try:
             return self._pair(base, user, password, replace)
         finally:
@@ -101,8 +145,16 @@ class Link:
                 return answer(False, f"Syncthing n'a pas démarré ({e}).")
             started = True
         try:
+            if station_mod.Pairing.load(self.home) is None:
+                relink.clean(st)
             p = station_mod.pair(
-                self.home, trial, st.my_id(), name=station_mod.station_name(trial), replace=replace, password=password
+                self.home,
+                trial,
+                st.my_id(),
+                name=station_mod.station_name(trial),
+                replace=replace,
+                password=password,
+                resume=relink.resume,
             )
             station_mod.configure(st, self.home, trial, p)
         except station_mod.Refused as e:
@@ -113,7 +165,13 @@ class Link:
         except station_mod.Unreachable as e:
             if started:
                 st.stop()
+            if "backup_in_progress" in str(e):
+                return answer(False, f"Appairage refusé : {station_mod.PAIR_HINTS['backup_in_progress']}.")
             return answer(False, f"Serveur injoignable : vérifier l'adresse ({e}).")
+        except (OSError, KeyError, TypeError, ValueError) as e:  # Syncthing, disque, réponse inattendue
+            if started:
+                st.stop()
+            return answer(False, f"Liaison interrompue ({type(e).__name__} : {e}). Réessayer.")
         self.cfg.remote_url, self.cfg.remote_user = base, user
         self.cfg.save(self.home)
         station_mod.forget_old_secret(self.home)
@@ -124,9 +182,225 @@ class Link:
         threading.Thread(target=station_mod.process_now, args=(self.home, self.cfg), daemon=True).start()
         return answer(True, "Ce PC est relié au serveur.")
 
+    # --- délier (homelab#518) ----------------------------------------------------------------------------------------
+
+    def unlink_check(self) -> dict:
+        """Peut-on délier ce PC ? `state` : `ready` ; `busy` (quelque chose tourne, `missing` dit quoi) ; `pending`
+        (tout n'est pas synchronisé) ; `unverified` (le serveur ne répond pas : possible avec `force`, `reason` et ce
+        qui manque sont à montrer). `notes` : ce qu'il faut savoir avant de confirmer."""
+        out: dict = {"state": "ready", "reason": "", "missing": [], "notes": []}
+        try:
+            self._check(out)
+        except Exception as e:  # noqa: BLE001 - la fenêtre reçoit toujours une réponse ; dans le doute, on refuse
+            out.update(state="busy", missing=[f"état illisible ({type(e).__name__} : {e})"])
+        return out
+
+    def _check(self, out: dict) -> None:
+        missing, notes = out["missing"], out["notes"]
+        pairing = station_mod.Pairing.load(self.home)
+        if pairing is None:
+            out.update(state="busy", missing=["ce PC n'est pas relié à un serveur"])
+            return
+        archive = self.services.archive if self.services is not None else None
+        running = []
+        if self.publisher is not None and self.publisher.status()["running"]:
+            running.append("une publication est en cours")
+        if self.engine is not None and self.engine.running():
+            running.append("un export est en cours")
+        if self.st is None or not self.st.running:
+            running.append("Syncthing n'est pas lancé sur ce PC : fermer GalWin et le rouvrir")
+        if not station_mod.atelier_path(self.home, self.cfg).is_dir():
+            running.append("le dossier de l'atelier est introuvable (disque absent ?)")
+        if running:
+            out.update(state="busy", missing=running)
+            return
+
+        # ce que ce PC sait seul
+        if self.engine is not None and self.engine.get("/api/library/publish").get("pending"):
+            missing.append("la bibliothèque a des changements à publier")
+        if archive is not None:
+            if n := archive.pending():
+                missing.append(f"{plural(n, 'fichier')} de l'archive à envoyer (une passe par minute)")
+            if n := archive.conflicts():
+                notes.append(
+                    f"{plural(n, 'fichier')} de l'archive : le serveur a un autre contenu sous le même nom. La copie "
+                    "de ce PC reste sur ce PC."
+                )
+        if self.cfg.archive_mode == "remote":
+            notes.append(
+                "L'archive est gardée sur le serveur seul : les originaux déjà envoyés ne sont pas sur ce PC, et il "
+                "n'y accédera plus."
+            )
+
+        # ce que dit le serveur
+        api = station_mod.station_api(self.home, self.cfg)
+        info: dict = {}
+        try:
+            if api is None:
+                raise station_mod.Revoked("jeton du poste absent ou illisible")
+            info = api.get("/api/sync/station", timeout=15)
+        except station_mod.Revoked:
+            out["reason"] = "Le serveur ne reconnaît plus ce PC."
+        except (station_mod.Unreachable, station_mod.Refused):
+            out["reason"] = "Le serveur est injoignable."
+        if info.get("backup_in_progress"):
+            out.update(state="busy", missing=["le serveur fait sa sauvegarde, réessayer dans quelques minutes"])
+            return
+        if (info.get("transfer") or {}).get("running"):
+            out.update(state="busy", missing=["le serveur envoie des photos dans l'atelier"])
+            return
+        if waiting := sum(int((info.get("inbox") or {}).get(k) or 0) for k in ("waiting", "receiving")):
+            notes.append(
+                f"{plural(waiting, 'photo')} des téléphones en attente sur le serveur : elles y restent, et arriveront "
+                "quand un PC sera relié."
+            )
+
+        atelier = self._atelier_pending(pairing, wait=not out["reason"])
+        if not out["reason"] and not self.st.connected(pairing.server_device_id):
+            out["reason"] = "Le serveur répond, mais sa synchro est injoignable."
+        if atelier:
+            missing.append(atelier)
+        if out["reason"]:
+            out["state"] = "unverified"
+        elif missing:
+            out["state"] = "pending"
+
+    def _atelier_pending(self, p: station_mod.Pairing, wait: bool) -> str:
+        """Ce que l'atelier a encore à envoyer ou à recevoir ; vide si les deux côtés sont à jour."""
+        if not any(f["id"] == p.folder_id for f in self.st.folders()):
+            return ""
+        self.st.rescan(p.folder_id, timeout=600)  # une suppression toute fraîche doit être vue
+        end = time.monotonic() + (SETTLE if wait else 0)
+        while True:
+            status = self.st.folder_status(p.folder_id)
+            receive = int(status.get("needFiles") or 0) + int(status.get("needDeletes") or 0)
+            send = len(relink.unsent(self.st, p))
+            if status.get("state") == "idle" and not receive and not send:
+                return ""
+            if time.monotonic() >= end:
+                break
+            time.sleep(1)
+        parts = []
+        if send:
+            parts.append(f"{plural(send, 'fichier')} à envoyer au serveur")
+        if receive:
+            parts.append(f"{plural(receive, 'fichier')} à recevoir")
+        return "l'atelier n'est pas à jour : " + (", ".join(parts) or "lecture en cours")
+
+    def unlink(self, force: bool = False) -> dict:
+        """« Délier ce PC » : `{"ok", "message", "code"}`, sans exception. `force` : aussi quand le serveur ne répond
+        pas (`code` `unverified`), jamais quand il répond et que tout n'est pas synchronisé (`pending`)."""
+        if not self.lock.acquire(blocking=False):
+            return answer(False, "Une liaison est déjà en cours.")
+        held = False
+        try:
+            if self.publisher is not None:
+                held = self.publisher.hold()
+                if not held:
+                    return answer(False, "Impossible pour l'instant : une publication est en cours.", "busy")
+            return self._unlink(force)
+        except Exception as e:  # noqa: BLE001 - la fenêtre reçoit toujours une réponse
+            return answer(False, f"Le PC n'a pas pu être délié ({type(e).__name__} : {e}).")
+        finally:
+            if held:
+                self.publisher.release()
+            self._probed = 0.0
+            self.lock.release()
+
+    def _unlink(self, force: bool) -> dict:
+        state = self.unlink_check()
+        what = " ; ".join(state["missing"])
+        if state["state"] in ("busy", "pending"):
+            return answer(False, f"Impossible pour l'instant : {what}.", state["state"])
+        if state["state"] == "unverified" and not force:
+            return answer(False, state["reason"], "unverified")
+        pairing = station_mod.Pairing.load(self.home)
+        api = station_mod.station_api(self.home, self.cfg)
+        assert pairing is not None
+        archive = self.services.archive if self.services is not None else None
+        # une passe qui attend un serveur muet finit d'elle-même en une minute
+        if archive is not None and not archive.passing.acquire(timeout=75):
+            return answer(False, "L'envoi de l'archive est en cours : réessayer dans une minute.", "busy")
+        try:
+            removed = self._leave(pairing, api, force)
+            if isinstance(removed, dict):
+                return removed
+            if self.services is not None:
+                self.services.stop_archive()
+            archive_sync.forget_server(self.home)
+        finally:
+            if archive is not None:
+                archive.passing.release()
+        self._forget_syncthing()
+        if removed:
+            return answer(True, "Ce PC n'est plus relié au serveur. Aucune photo n'a été supprimée.")
+        return answer(
+            True,
+            "Ce PC n'est plus relié au serveur. Aucune photo n'a été supprimée. Le serveur n'a pas pu être prévenu : "
+            "ce PC y reste déclaré jusqu'à ce qu'il soit relié de nouveau, ou remplacé par un autre.",
+        )
+
+    def _leave(self, p: station_mod.Pairing, api, force: bool) -> bool | dict:
+        """Note ce que le PC connaît, puis se retire du serveur et efface l'appairage. Rend vrai si le serveur l'a
+        retiré, faux s'il n'a pas pu être prévenu, ou une réponse de refus (rien n'est alors changé)."""
+        atelier = station_mod.atelier_path(self.home, self.cfg)
+        before = relink.atelier_files(atelier)
+        shared = any(f["id"] == p.folder_id for f in self.st.folders())
+        if shared:
+            self.st.rescan(p.folder_id, timeout=600)
+        pending = relink.unsent(self.st, p)
+        if shared:
+            self.st.set_paused(p.folder_id, True)  # plus rien n'arrive ni ne part : la note est exacte
+        try:
+            relink.remember(self.home, self.cfg, p, before, pending)
+            reason = self._withdraw(api)
+            if reason and not force:
+                self._resume_folder(p, shared)
+                return answer(False, reason, "unverified")
+            station_mod.unpair(self.home)
+        except Exception:
+            self._resume_folder(p, shared)
+            raise
+        return not reason
+
+    @staticmethod
+    def _withdraw(api: station_mod.StationApi | None) -> str:
+        """Retire le poste du serveur, ce qui révoque son jeton. Rend la raison d'un échec, vide si c'est fait."""
+        if api is None:
+            return "Le serveur ne reconnaît plus ce PC."
+        try:
+            status, body = api.send(
+                lambda h: station_mod.json_request(api.base + "/api/sync/station", None, "DELETE", h), timeout=30
+            )
+        except station_mod.Unreachable as e:  # et `Revoked` : déjà retiré, ou serveur d'avant homelab#518
+            if "backup_in_progress" in str(e):
+                return "Le serveur fait sa sauvegarde : mieux vaut réessayer dans quelques minutes."
+            return "Le serveur n'a pas pu retirer ce PC (injoignable, ou à mettre à jour)."
+        return "" if status == 200 else f"Le serveur refuse de retirer ce PC ({body.get('detail', status)})."
+
+    def _resume_folder(self, p: station_mod.Pairing, shared: bool) -> None:
+        if shared:
+            self.st.set_paused(p.folder_id, False)
+
+    def _forget_syncthing(self) -> None:
+        """Le PC n'est plus relié : dossiers et serveur retirés de Syncthing, qui s'arrête. Un échec ici ne change rien
+        (`relink.clean` recommence à la prochaine liaison) ; les fichiers du disque ne sont jamais touchés."""
+        st, self.st = self.st, None
+        if self.publisher is not None:
+            self.publisher.st = None
+        try:
+            relink.clean(st)
+        except Exception as e:  # noqa: BLE001
+            print(f"Synchro : dossiers non retirés de Syncthing ({e}), ce sera fait à la prochaine liaison", flush=True)
+        st.stop()
+
     def stop(self) -> None:
         if self.st is not None:
             self.st.stop()
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n > 1 else ''}"
 
 
 def answer(ok: bool, message: str, code: str = "") -> dict:

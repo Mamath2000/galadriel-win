@@ -13,11 +13,13 @@ from conftest import authed, inst
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from test_scope import SUB, A, B, world  # noqa: F401
 
-from app.db.models import AuditEvent, Photo, ShareGrant, ShareUser, Tag, TagCategory
+from app import server_settings
+from app.db.models import AuditEvent, Folder, Photo, Share, ShareGrant, ShareUser, Tag, TagCategory
 from app.library.scanner import photo_search_text
-from app.shares import _end_of_day, _on, share_of
+from app.shares import _end_of_day, _on, _sha256, share_of
 
 HASHED = "never"
 
@@ -130,6 +132,11 @@ def test_only_owners_manage_shares(env):
         assert c.patch(f"/api/shares/{share['id']}", json={"active": False}).status_code in (401, 403)
         assert c.delete(f"/api/shares/{share['id']}").status_code in (401, 403)
         assert c.post("/api/shares/preview", json={"folders": [1]}).status_code in (401, 403)
+        assert c.get("/api/shares/choices").status_code in (401, 403)
+        assert c.post("/api/shares/recipient", json={"email": "a@b.fr"}).status_code in (401, 403)
+        for method in ("get", "post", "delete"):
+            assert getattr(c, method)(f"/api/shares/{share['id']}/secret").status_code in (401, 403)
+    assert env["admin"].get(f"/api/shares/{share['id']}").json()["active"] is True  # rien n'a bougé
 
 
 def test_status_active_expired_disabled(env):
@@ -156,6 +163,36 @@ def test_a_share_is_known_by_a_random_public_id(env):
     assert re.fullmatch(r"[0-9a-f]{16}", share["id"]) and make(env)["id"] != share["id"]
     assert env["admin"].get("/api/shares/1").status_code == 404
     assert env["admin"].get("/api/shared/1/info").status_code == 404
+
+
+def test_the_link_carries_the_public_address_of_the_server(env):
+    """Écran Réglages de la console (homelab#519) : sans elle, `public_url` est vide et l'interface prend la sienne."""
+    admin, core = env["admin"], env["app"].state.core
+    assert secret_share(env)["public_url"] is None
+    server_settings.write(core, server_settings.Values(public_url="https://photos.example.org"))
+    share = secret_share(env)
+    url = f"/api/shares/{share['id']}/secret"
+    for body in (share, admin.get(url).json(), admin.post(url, json={}).json()):
+        assert body["public_url"] == "https://photos.example.org" and body["link_token"]
+    assert "photos.example.org" not in admin.get("/api/shares").text
+
+
+def test_choices_say_what_can_be_shared_and_with_whom(env):
+    ids = env["ids"]
+    with inst(env["app"]).db.session() as s:
+        s.get(Folder, ids[f"folder:{A}"]).uid = "a" * 32
+        s.add(Tag(category=TagCategory.PLACE, name="jamais posé"))
+    body = env["admin"].get("/api/shares/choices").json()
+    folders = {f["rel_path"]: f for f in body["folders"]}
+    assert folders[A] == {"id": ids[f"folder:{A}"], "uid": "a" * 32, "rel_path": A, "name": "Alpha", "total": 3}
+    assert folders[B]["uid"] is None and [t["name"] for t in body["tags"]] == ["famille", "secret"]
+    # les comptes que l'on peut nommer : pas le propriétaire, et sans leur adresse e-mail
+    assert [p["username"] for p in body["people"]] == ["claire", "paul"]
+    assert set(body["people"][0]) == {"id", "username", "name"} and body["mail"] is False
+    local = {f["rel_path"]: f for f in env["admin"].get("/api/library/folders").json()}
+    assert local[A]["uid"] == "a" * 32
+    share = make(env)
+    assert "uid" not in env["claire"].get(f"/api/shared/{share['id']}/folders").json()[0]
 
 
 # --- accès par comptes nommés (#427) --------------------------------------------------------------------------------
@@ -296,14 +333,80 @@ def test_a_secret_link_opens_the_share_for_anyone_who_knows_it(env):
     assert anon.get(f"/api/shared/{other['id']}/photos").status_code == 401
 
 
-def test_the_token_is_shown_once_and_never_stored(env):
-    share = secret_share(env)
-    token = share["link_token"]
-    again = env["admin"].get(f"/api/shares/{share['id']}").json()
-    assert "link_token" not in again and token not in str(env["admin"].get("/api/shares").json())
+def stored(env) -> list[tuple]:
+    """Ce que la base garde du lien de chaque partage."""
     with inst(env["app"]).db.session() as s:
-        row = share_of(s, share["id"])
-        assert row.secret_hash != token and len(row.secret_hash) == 64
+        return list(s.execute(select(Share.secret_hash, Share.secret_token, Share.secret_password_hash)).all())
+
+
+def test_only_the_dedicated_route_shows_the_link_again(env):
+    """« Afficher le lien » (homelab#520) : le même lien, autant de fois qu'on veut, et par cette route seulement."""
+    admin, share = env["admin"], secret_share(env, password="un secret")
+    token, sid = share["link_token"], share["id"]
+    for _ in range(2):
+        r = admin.get(f"/api/shares/{sid}/secret")
+        assert r.status_code == 200 and r.json() == {
+            "link_token": token,
+            "public_url": None,
+        }  # ni mot de passe, ni empreinte
+        assert r.headers["cache-control"] == "no-store"
+    assert open_link(env["anon"], token, "un secret").status_code == 200  # le relire ne l'a pas changé
+    ways = [
+        admin.get("/api/shares"),
+        admin.get(f"/api/shares/{sid}"),
+        admin.patch(f"/api/shares/{sid}", json={"name": "Renommé"}),
+        admin.get(f"/api/shared/{sid}/info"),
+        admin.get("/api/settings/status"),
+        admin.get("/api/settings/log"),
+    ]
+    for r in ways:
+        assert r.status_code == 200 and token not in r.text, r.url
+        assert _sha256(token) not in r.text and "un secret" not in r.text, r.url
+    assert ways[1].json()["secret"] == {"enabled": True, "readable": True, "password": True, "expires_on": None}
+    for who in ("claire", "paul", "anon"):
+        assert env[who].get(f"/api/shares/{sid}/secret").status_code in (401, 403), who
+    assert authed(env["app"], "operator").get(f"/api/shares/{sid}/secret").status_code == 403
+
+
+def test_a_link_made_before_can_not_be_shown_but_still_opens(env):
+    """Avant homelab#520, seule l'empreinte était gardée : le lien marche, mais ne se retrouve pas."""
+    admin, share = env["admin"], secret_share(env)
+    url = f"/api/shares/{share['id']}/secret"
+    with inst(env["app"]).db.session() as s:
+        share_of(s, share["id"]).secret_token = None
+    assert admin.get(f"/api/shares/{share['id']}").json()["secret"]["readable"] is False
+    r = admin.get(url)
+    assert r.status_code == 410 and r.json()["detail"] == "link_not_kept"
+    assert open_link(env["anon"], share["link_token"]).status_code == 200
+    new = admin.post(url, json={}).json()  # « Nouveau lien »
+    assert new["secret"]["readable"] is True and admin.get(url).json()["link_token"] == new["link_token"]
+
+
+def test_the_kept_link_goes_with_the_link_and_the_share(env):
+    admin, share = env["admin"], secret_share(env)
+    old, url = share["link_token"], f"/api/shares/{share['id']}/secret"
+    assert stored(env) == [(_sha256(old), old, None)]
+    new = admin.post(url, json={}).json()["link_token"]  # renouvelé : plus trace de l'ancien
+    assert stored(env) == [(_sha256(new), new, None)] and admin.get(url).json()["link_token"] == new
+    assert admin.delete(url).status_code == 200  # supprimé
+    assert stored(env) == [(None, None, None)]
+    r = admin.get(url)
+    assert r.status_code == 404 and r.json()["detail"] == "no_link"
+    last = admin.post(url, json={}).json()["link_token"]
+    assert admin.delete(f"/api/shares/{share['id']}").status_code == 200  # partage révoqué
+    assert stored(env) == [] and admin.get(url).status_code == 404
+    with inst(env["app"]).db.session() as s:
+        dump = "\n".join(s.connection().connection.driver_connection.iterdump())
+    assert not [t for t in (old, new, last) if t in dump]  # nulle part ailleurs dans la base
+
+
+def test_an_sql_error_does_not_show_the_link(env):
+    """Une erreur SQL journalisée ne montre pas les valeurs de la requête, donc pas le jeton (`hide_parameters`)."""
+    token = secret_share(env)["link_token"]
+    with pytest.raises(IntegrityError) as e, inst(env["app"]).db.session() as s:
+        s.add(Share(name=None, created_at=datetime(2026, 1, 1), secret_token=token))
+        s.flush()
+    assert token not in str(e.value)
 
 
 def test_the_token_never_reaches_logs_or_audit(env, caplog):
@@ -314,11 +417,14 @@ def test_the_token_never_reaches_logs_or_audit(env, caplog):
     open_link(anon, token, "un secret")
     open_link(anon, token, "mauvais")
     open_link(anon, "x" + token)
+    assert env["admin"].get(f"/api/shares/{share['id']}/secret").json()["link_token"] == token
+    renewed = env["admin"].post(f"/api/shares/{share['id']}/secret", json={}).json()["link_token"]
+    env["admin"].delete(f"/api/shares/{share['id']}/secret")
     anon.get(f"/api/shared/{share['id']}/photos")
-    assert token not in caplog.text and "un secret" not in caplog.text
+    assert token not in caplog.text and renewed not in caplog.text and "un secret" not in caplog.text
     with inst(env["app"]).db.session() as s:
         text = " ".join(e.summary for e in s.scalars(select(AuditEvent)))
-    assert token not in text and "un secret" not in text
+    assert token not in text and renewed not in text and "un secret" not in text
 
 
 def test_wrong_links_and_passwords_are_refused_and_limited(env):

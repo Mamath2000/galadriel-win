@@ -325,13 +325,13 @@ def _photo_item_date(p: Photo | None) -> dict | None:
     return {"taken_at": p.taken_at.isoformat(), "precision": p.date_precision.value if p.date_precision else None}
 
 
-def _folder_counts(s: Session, vis: list | None = None):
+def folder_counts(s: Session, vis: list | None = None):
     """Dossiers, photos directes, photos sous-dossiers compris et nombre de sous-dossiers, en deux requêtes.
 
     `vis` : conditions de visibilité ; ne sont alors rendus que les dossiers qui contiennent une photo visible."""
     vis = vis or []
     direct = dict(s.execute(select(Photo.folder_id, func.count()).where(*vis).group_by(Photo.folder_id)).all())
-    rows = s.execute(select(Folder.id, Folder.parent_id, Folder.rel_path, Folder.name)).all()
+    rows = s.execute(select(Folder.id, Folder.parent_id, Folder.rel_path, Folder.name, Folder.uid)).all()
     total = dict.fromkeys((f.id for f in rows), 0)
     parent_of = {f.id: f.parent_id for f in rows}
     for fid, n in direct.items():
@@ -526,7 +526,7 @@ def create_router(
     ):
         """Dossiers avec leur nombre de photos : `count` (directes) et `total` (sous-dossiers compris)."""
         with db.session() as s:
-            rows, direct, total, children = _folder_counts(s, vis(request, s))
+            rows, direct, total, children = folder_counts(s, vis(request, s))
         out = [
             {
                 "id": f.id,
@@ -536,6 +536,8 @@ def create_router(
                 "count": direct.get(f.id, 0),
                 "total": total[f.id],
                 "children": children[f.id],
+                # identité du dossier (`.galadriel.json`), la même sur le PC et sur le serveur ; pas dans un partage
+                **({} if shared else {"uid": f.uid}),
             }
             for f in sorted(rows, key=lambda f: f.rel_path)
         ]
@@ -552,7 +554,7 @@ def create_router(
             v = vis(request, s)
             if f is None or not scope_of(request).sees_folder(s, folder_id):
                 raise HTTPException(404, "dossier introuvable")
-            rows, direct, total, children = _folder_counts(s, v)
+            rows, direct, total, children = folder_counts(s, v)
             by_id = {r.id: r for r in rows}
             crumbs, cur = [], f.parent_id
             while cur is not None:
@@ -1169,7 +1171,7 @@ def _suggestions(
         n = search.normalize(name)
         return bool(parsed.words) and all(w in n for w in parsed.words)
 
-    shown = {f.id for f in _folder_counts(s, vis)[0]} if vis else None  # compte restreint : ses dossiers seulement
+    shown = {f.id for f in folder_counts(s, vis)[0]} if vis else None  # compte restreint : ses dossiers seulement
     folders = [
         {"id": f.id, "rel_path": f.rel_path, "name": f.name}
         for f in s.scalars(select(Folder).where(Folder.rel_path != "").order_by(Folder.rel_path))

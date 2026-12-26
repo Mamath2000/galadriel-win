@@ -5,12 +5,20 @@ le moteur ne fait que préparer et constater :
 
 - `GET /api/library/publish` : l'aperçu, ce qui partira à la prochaine publication, par comparaison avec l'état de la
   dernière (`state/published.json`) : photos ajoutées, modifiées, supprimées, dossiers renommés (suivis par leur
-  `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté » ;
+  `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté ». `folders` : les dossiers jamais publiés
+  et ceux qui ont changé depuis, pour le dire avant de les partager (homelab#519) ;
 - `POST /api/library/publish/prepare` : chaque dossier reçoit son `.galadriel.json` (le serveur doit connaître
   l'identité d'un dossier avant qu'il soit renommé), puis l'état de la bibliothèque est noté
   (`state/publishing.json`) ;
 - `POST /api/library/publish/done` : une fois Syncthing à jour, l'état noté devient celui de la dernière publication.
   Ce qui a changé entre-temps reste dans l'aperçu suivant.
+
+L'état de la dernière publication ne vaut que pour **un** serveur (homelab#518). Quand GalWin relie le PC, il dépose
+`state/relinked.json` : ce que ce serveur a vraiment, et ce que ce PC lui avait publié. Au prochain aperçu, `rebase`
+en fait le nouvel état : un serveur vide a tout à recevoir, un serveur retrouvé montre ce qui a changé pendant la
+coupure. À la première publication qui suit, `aside` (réponse de `prepare`) nomme les fichiers que le serveur doit
+ranger dans sa corbeille avant l'envoi : Syncthing a perdu l'historique des suppressions. Ce que ce PC n'a jamais
+publié sur ce serveur n'est jamais retiré (`kept` : leur nombre).
 
 Le reste (reprendre Syncthing, attendre, remettre en pause, demander le scan au serveur) est l'affaire de GalWin
 (`client/galwin/publish.py`).
@@ -20,6 +28,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,6 +42,7 @@ from . import folder_meta, writer
 
 PUBLISHED = "published.json"
 PUBLISHING = "publishing.json"
+RELINKED = "relinked.json"  # déposé par GalWin quand le PC est relié (`client/galwin/relink.py`)
 EXAMPLES = 8  # noms montrés par catégorie
 # ce que Syncthing ne publie pas (`app/sync/worker.py`, LIBRARY_IGNORES), et ses propres fichiers
 _SKIP_NAMES = {"Thumbs.db", "desktop.ini", ".DS_Store", ".stignore", ".stfolder"}
@@ -85,6 +96,61 @@ def _rebase(rel: str, renames: list[tuple[str, str]]) -> str:
     return rel
 
 
+def _parents(rels: Iterable[str]) -> set[str]:
+    """Les dossiers de ces fichiers et tous ceux qui les contiennent, racine (`""`) comprise."""
+    out: set[str] = set()
+    for rel in rels:
+        while rel:
+            rel = rel.rpartition("/")[0]
+            if rel in out:
+                break
+            out.add(rel)
+    return out
+
+
+def _same(a: list[int], b: list[int]) -> bool:
+    """Même taille, même date à 2 s près : un même fichier vu par deux systèmes de fichiers."""
+    return a[0] == b[0] and abs(a[1] - b[1]) <= 2_000_000_000
+
+
+def rebase(relinked: dict, now: dict) -> dict:
+    """L'état de la dernière publication, refait d'après ce que le serveur a vraiment (`relinked` : `files` et `folders`
+    du serveur, `known` : ce que ce PC lui avait publié). Un fichier que le PC n'a pas n'y entre que si c'est lui qui
+    l'avait publié : il sera alors annoncé comme supprimé. Les autres restent sur le serveur, comptés dans `kept`."""
+    known, cur = relinked.get("known") or {}, now["files"]
+    ours = set(relinked["folders"]) & set(now["folders"])  # dossiers reconnus par leur identité
+    paths = {relinked["folders"][fid] for fid in ours}
+    renames = _renames(relinked["folders"], now["folders"])
+    files: dict[str, list[int]] = {}
+    kept = 0
+    for rel, sig in relinked["files"].items():
+        here = cur.get(rel)
+        moved = cur.get(_rebase(rel, renames))
+        if here is not None and _same(sig, here):
+            files[rel] = list(here)
+        elif moved is not None and _same(sig, moved):
+            files[rel] = list(moved)
+        elif rel in known or (here is not None and rel.rpartition("/")[0] in paths):
+            files[rel] = list(sig)
+        else:
+            kept += 1
+    return {
+        "files": files,
+        "folders": relinked["folders"],
+        "published_at": relinked.get("published_at"),
+        "aside": True,
+        "kept": kept,
+    }
+
+
+def to_put_aside(published: dict | None, now: dict) -> dict[str, list[int]]:
+    """Première publication après une liaison : les fichiers du serveur que le PC n'a plus à ce chemin, ou a changés."""
+    if not published or not published.get("aside"):
+        return {}
+    cur = now["files"]
+    return {r: sig for r, sig in published["files"].items() if r not in cur or not _same(sig, cur[r])}
+
+
 def compare(published: dict | None, now: dict) -> dict:
     """L'aperçu : ce qui change entre la dernière publication et maintenant."""
     before = published or {"files": {}, "folders": {}}
@@ -115,16 +181,24 @@ def compare(published: dict | None, now: dict) -> dict:
         return [r for r in rels if os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]  # un RAW suit son JPEG
 
     out = {
-        "first": published is None,
+        "first": not before["files"],  # rien de ce PC sur ce serveur : tout partira
         "published_at": (published or {}).get("published_at"),
         "renamed": shown,
         "files": len(added) + len(deleted) + len(modified) + len(moved),
         "moved": len(photos([n for _, n in moved])),
+        "kept": before.get("kept", 0),  # sur le serveur sans venir de ce PC : laissés en place
     }
     for key, rels in (("added", added), ("modified", modified), ("deleted", deleted)):
         out[key] = len(photos(rels))
         out[f"{key}_examples"] = photos(rels)[:EXAMPLES]
     out["pending"] = bool(out["files"] or shown)
+    known = {now["folders"][fid] for fid in before["folders"] if fid in now["folders"]}
+    new = _parents(photos(list(cur))) - known
+    # le fichier d'identité d'un dossier (favoris) n'est pas une photo : il ne change rien à un partage
+    moves = [rel for pair in moved for rel in pair]
+    touched = [r for r in (*added, *deleted, *modified, *moves) if os.path.splitext(r)[1].lower() in IMAGE_EXTS]
+    changed = _parents(touched) | _parents(n for _, n in renames) | {n for _, n in renames}
+    out["folders"] = {"new": sorted(new), "changed": sorted(changed - new)}
     return out
 
 
@@ -137,9 +211,22 @@ def _write(path: Path, data: dict) -> None:
 
 def create_router(db: Database, library: Path, state: Path) -> APIRouter:
     router = APIRouter()
+    lock = threading.Lock()
+
+    def last(now: dict) -> dict | None:
+        """La dernière publication, refaite d'abord si le PC vient d'être relié."""
+        with lock:
+            path = state / RELINKED
+            if path.is_file():
+                relinked = _load(path)
+                _write(state / PUBLISHED, rebase(relinked or {"files": {}, "folders": {}}, now))
+                (state / PUBLISHING).unlink(missing_ok=True)
+                fsutil.unlink(path, missing_ok=True)
+            return _load(state / PUBLISHED)
 
     def preview() -> dict:
-        return compare(_load(state / PUBLISHED), snapshot(library))
+        now = snapshot(library)
+        return compare(last(now), now)
 
     @router.get("/api/library/publish")
     def publish_preview():
@@ -152,8 +239,9 @@ def create_router(db: Database, library: Path, state: Path) -> APIRouter:
         with writer.write_lock(library), db.session() as s:
             folder_meta.sync_all(s, library)
         snap = snapshot(library)
+        published = last(snap)
         _write(state / PUBLISHING, snap)
-        return compare(_load(state / PUBLISHED), snap)
+        return {**compare(published, snap), "aside": to_put_aside(published, snap)}
 
     @router.post("/api/library/publish/done")
     def publish_done():

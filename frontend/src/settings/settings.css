@@ -99,3 +99,7 @@
 .in-modes input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
 .sv-benefits { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .sv-benefits .ph-card h2 { font-size: 15px; }
+/* « Délier ce PC » (homelab#518) */
+.sv-unlink { margin-top: 14px; }
+.sv-unlink-ask { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.sv-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; }

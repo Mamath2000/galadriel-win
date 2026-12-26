@@ -1,7 +1,10 @@
 """Essai de bout en bout de G3 (homelab#507) : le vrai serveur, sa console et deux vrais Syncthing, dans des dossiers
 temporaires (jamais la vraie bibliothèque), sans réseau.
 
-    python client/galwin/station_e2e.py
+    python client/galwin/station_e2e.py [--only base|relier|vide]
+
+`relier` et `vide` (homelab#518) : le PC est délié puis relié, au même serveur (avec et sans serveur joignable) et à un
+serveur vide ; voir `same_server` et `empty_server`. `base`, le reste :
 
 Déroulé : instance créée par la console, serveur lancé sur un port libre ; la console pilote le Syncthing « serveur ».
 Le PC s'appaire (mot de passe donné une fois, jamais écrit), puis GalWin est lancé sans fenêtre : il démarre son
@@ -10,9 +13,9 @@ serveur arrivent dans l'atelier du PC (noms accentués) ; le plan écrit par le 
 déplace les originaux dans son archive : la suppression se propage à l'atelier du serveur (gardée dans `.stversions`)
 et l'archive part au serveur avec le jeton du poste. G4 (homelab#508) : la bibliothèque du PC est publiée vers le
 serveur vide (tout est ajouté), un dossier partagé sur le serveur est renommé dans GalWin puis republié : le partage
-tient ; pendant une sauvegarde du serveur, la publication est reportée. Enfin, PC réinstallé (nouvel identifiant) :
-refusé sans remplacement explicite, accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est
-révoqué.
+tient. Partages (homelab#519) : l'écran de GalWin gère ceux du serveur, avec le jeton du poste. Pendant une sauvegarde
+du serveur, la publication est reportée. Enfin, PC réinstallé (nouvel identifiant) : refusé sans remplacement explicite,
+accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est révoqué.
 
 Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé sous Windows) : ils sont vérifiés par
 `server/tests/test_transfer.py` sous Linux (`make check`).
@@ -20,6 +23,7 @@ Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import http.cookiejar
 import json
@@ -34,8 +38,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import launcher as launcher_mod
+import relink
 import station
-from common import POPEN_GROUP, SERVER, env_with_tools, find_syncthing, free_port, stop, utf8_console
+from common import POPEN_GROUP, SERVER, env_with_tools, find_syncthing, static_dir, stop, utf8_console
 from config import Config
 from credentials import load as load_secret
 from link import Link
@@ -135,6 +141,50 @@ def scanned(owner: Client, total: int) -> None:
     )
 
 
+def shares_from_the_window(
+    tmp: Path, home: Path, cfg: Config, link: Link, owner: Client, base: str, known: str
+) -> None:
+    """Ce que fait l'écran Partages par le pont (`Bridge.server_shares`) : le partage est créé sur le serveur, son lien
+    s'y ouvre, et rien n'est possible sans lui."""
+
+    def ask(method: str, path: str, body: object | None = None, status: int = 200) -> dict:
+        out = link.shares(method, path, body)
+        assert (out["status"], out["error"]) == (status, ""), (method, path, out)
+        assert out["address"] == base, out  # sans adresse publique réglée, les liens portent celle de la liaison
+        return out["body"]
+
+    assert [s["id"] for s in ask("GET", "/api/shares")] == [known], "les partages faits sur le site"
+    choices = ask("GET", "/api/shares/choices")
+    folder = next(f for f in choices["folders"] if f["rel_path"].endswith("Essai à Noël"))
+    on_pc = [
+        json.loads(p.read_text(encoding="utf-8"))["id"]
+        for p in station.library_path(home, cfg).rglob("Essai à Noël/.galadriel.json")
+    ]
+    assert on_pc == [folder["uid"]], "le dossier se reconnaît par son identité, pas par son numéro"
+    assert choices["people"] == []
+    made = ask("POST", "/api/shares", {"name": "De GalWin", "folders": [folder["id"]], "secret": {}}, 201)
+    assert made["public_url"] is None and made["photos"] == 2, made
+    path = f"/api/shares/{made['id']}"
+    assert ask("GET", f"{path}/secret")["link_token"] == made["link_token"]
+    visitor = Client(base)  # quelqu'un qui a reçu le lien, sans compte
+    assert visitor.ok("POST", "/api/shared/open", {"token": made["link_token"]})["id"] == made["id"]
+    assert len(visitor.ok("GET", f"/api/shared/{made['id']}/photos")["items"]) == 2
+    assert ask("PATCH", path, {"active": False})["status"] == "disabled"
+    assert visitor.call("GET", f"/api/shared/{made['id']}/photos")[0] == 404
+    ask("DELETE", path)
+    assert [s["id"] for s in owner.ok("GET", "/api/shares")] == [known]
+    # le pont ne transmet rien d'autre, et dit clairement ce qui empêche
+    for method, other in (("GET", "/api/users"), ("GET", "/api/shares/../users"), ("PUT", "/api/shares")):
+        assert link.shares(method, other)["status"] == 0, other
+    away = station.shares_call(
+        home, dataclasses.replace(cfg, remote_url="http://127.0.0.1:9"), "POST", "/api/shares", {}
+    )
+    assert away["status"] == 0 and "injoignable" in away["error"], away
+    alone = station.shares_call(tmp / "ailleurs", cfg, "GET", "/api/shares")
+    assert alone["status"] == 0 and "relié" in alone["error"], alone
+    print("OK partages depuis GalWin : créés sur le serveur, lien ouvert sans compte, modifiés, révoqués")
+
+
 def console_command(env: dict, *args: str) -> None:
     r = subprocess.run(
         [sys.executable, "-m", "app.console", *args],
@@ -155,86 +205,441 @@ def no_password_on_disk(root: Path) -> None:
             assert needle not in p.read_bytes(), f"mot de passe en clair dans {p}"
 
 
-def main() -> int:
-    utf8_console()
-    if not find_syncthing():
-        print("Syncthing absent (python client/poc/fetch_tools.py) : essai ignoré.")
-        return 0
-    with tempfile.TemporaryDirectory(prefix="galwin-e2e-", ignore_cleanup_errors=True) as tmp:
-        return run(Path(tmp))
+class Server:
+    """Un serveur Galadriel, sa console et son Syncthing, dans `folder` ; vide, avec son propriétaire et la synchro."""
 
+    def __init__(self, folder: Path) -> None:
+        self.data = folder / "serveur"
+        self.env = env_with_tools({"GALADRIEL_DATA": str(self.data), "GALADRIEL_COOKIE_SECURE": "false"})
+        self.log = folder / "serveur.log"
+        self.sst = Syncthing(folder / "serveur-syncthing")
+        self.sync_port, self.core, self.proc = free_tcp(), None, None
+        self.inbox = self.data / "inbox" / INSTANCE
+        self.atelier = self.inbox / ".atelier"
+        self.library = self.data / "instances" / INSTANCE / "library"
+        self.archive = self.data / "instances" / INSTANCE / "archive"
 
-def run(tmp: Path) -> int:
-    data = tmp / "serveur"
-    env = env_with_tools({"GALADRIEL_DATA": str(data), "GALADRIEL_COOKIE_SECURE": "false"})
-    made = subprocess.run(
-        [sys.executable, "-m", "app.console", "create-instance", INSTANCE, "--owner", "proprietaire"],
-        cwd=SERVER,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert made.returncode == 0, made.stderr
-    temporary = re.search(r"^\s*Mot de passe\s*:\s*(\S+)", made.stdout, re.M).group(1)  # type: ignore[union-attr]
-
-    port, ps, pp, pp2 = free_port(18900), free_tcp(), free_tcp(), free_tcp()
-    base = f"http://127.0.0.1:{port}"
-    log = (tmp / "serveur.log").open("ab")
-    server = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
-        + ["--port", str(port)],
-        cwd=SERVER,
-        env=env,
-        stdout=log,
-        stderr=subprocess.STDOUT,
-        creationflags=POPEN_GROUP,
-    )
-    sst = Syncthing(tmp / "serveur-syncthing")
-    launcher = None
-    pcs2 = None
-    core = None
-    try:
-        wait("serveur", lambda: urllib.request.urlopen(base + "/api/health", timeout=2).status == 200, 60)
-        owner = Client(base)
-        owner.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": temporary})
-        owner.ok("POST", "/api/account/password", {"current_password": temporary, "new_password": PASSWORD})
-
+    def start(self) -> Server:
+        made = subprocess.run(
+            [sys.executable, "-m", "app.console", "create-instance", INSTANCE, "--owner", "proprietaire"],
+            cwd=SERVER,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert made.returncode == 0, made.stderr
+        temporary = re.search(r"^\s*Mot de passe\s*:\s*(\S+)", made.stdout, re.M).group(1)  # type: ignore[union-attr]
+        port = free_tcp()
+        self.base = f"http://127.0.0.1:{port}"
+        with self.log.open("ab") as log:
+            self.proc = subprocess.Popen(
+                [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1"]
+                + ["--port", str(port)],
+                cwd=SERVER,
+                env=self.env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=POPEN_GROUP,
+            )
+        wait("serveur", lambda: urllib.request.urlopen(self.base + "/api/health", timeout=2).status == 200, 60)
+        self.owner = Client(self.base)
+        self.owner.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": temporary})
+        self.owner.ok("POST", "/api/account/password", {"current_password": temporary, "new_password": PASSWORD})
         # la console, dans ce processus, avec le Syncthing du serveur
-        server_id = sst.start()
-        sst.isolate(ps)
-        os.environ.update(env)
-        sys.path.insert(0, str(SERVER))
+        self.id = self.sst.start()
+        self.sst.isolate(self.sync_port)
+        os.environ.update(self.env)
+        if str(SERVER) not in sys.path:
+            sys.path.insert(0, str(SERVER))
         from app.config import Settings
         from app.registry import open_core
         from app.sync.syncthing import SyncthingSettings
         from app.sync.worker import Reconciler
 
         settings = Settings.from_env()
-        core = open_core(settings)
-        console = Reconciler(
-            core,
+        self.core = open_core(settings)
+        self.console = Reconciler(
+            self.core,
             settings.roots,
             SyncthingSettings(
-                f"http://127.0.0.1:{sst.port}", sst.key, inbox=str(data / "inbox"), instances=str(data / "instances")
+                f"http://127.0.0.1:{self.sst.port}",
+                self.sst.key,
+                inbox=str(self.data / "inbox"),
+                instances=str(self.data / "instances"),
             ),
         )
-        console._check_mount = lambda: None  # chemins Windows dans /rest/system/browse ; vérifié par test_sync.py
-        console._library_seen = lambda _instance: True
-        console.check()
-        owner.ok("PUT", "/api/settings/sync", {"enabled": True})
+        self.console._check_mount = lambda: None  # chemins Windows dans /rest/system/browse ; vu par test_sync.py
+        self.console._library_seen = lambda _instance: True
+        self.console.check()
+        self.owner.ok("PUT", "/api/settings/sync", {"enabled": True})
+        return self
+
+    def stop(self) -> None:
+        self.sst.stop()
+        stop(self.proc)
+        if self.core is not None:
+            self.core.dispose()
+            self.core = None
+
+    def tail(self) -> str:
+        return self.log.read_text(encoding="utf-8", errors="replace")[-3000:] if self.log.is_file() else ""
+
+    def phone(self, *names: str) -> None:
+        """Des photos envoyées par un téléphone, dans la boîte d'arrivée."""
+        for n, name in enumerate(names):
+            jpeg(self.inbox / "proprietaire - Scans" / name, 20 + 17 * n + len(name))
+
+
+def pc_config(server: Server) -> dict:
+    return {
+        "remote_url": server.base,
+        "remote_user": "proprietaire",
+        "archive_mode": "both",
+        "server_addresses": [f"tcp://127.0.0.1:{server.sync_port}"],
+        "station_name": "PC d'essai",
+    }
+
+
+class Window:
+    """GalWin tel que sa fenêtre le pilote (`launcher.assemble`), sans WebView2 : moteur local, Syncthing, publication,
+    archive et liaison dans ce processus."""
+
+    def __init__(self, home: Path) -> None:
+        self.home, self.cfg = home, Config.load(home)
+        self.engine = launcher_mod.Engine(home, self.cfg, static_dir() or home, free_tcp())
+        st = launcher_mod.start_station(home, self.cfg)
+        self.engine.start()
+        self.local, self.publisher, self.link, self.services = launcher_mod.assemble(home, self.cfg, self.engine, st)
+        self.services.start()
+        self.api = Client(self.engine.url)
+        self.api.ok("POST", "/api/auth/login", {"username": self.cfg.owner, "password": self.engine.password})
+        self.atelier = station.atelier_path(home, self.cfg)
+        self.library = station.library_path(home, self.cfg)
+
+    def close(self) -> None:
+        self.services.stop_archive()
+        self.link.stop()
+        self.engine.stop()
+
+    def pair(self, server: Server) -> None:
+        self.cfg.server_addresses = [f"tcp://127.0.0.1:{server.sync_port}"]
+        done = self.link.pair(server.base, "proprietaire", PASSWORD)
+        assert done["ok"], done
+        self.services.start_archive()
+        server.console.run_once(full=True)
+
+    def export(self, label: str, *names: str) -> None:
+        """Trie, retouche et exporte ces photos de l'atelier, comme l'écran Exporter."""
+        self.api.ok("POST", "/api/atelier/arrivals")
+        found = {}
+        for lot in self.api.ok("GET", "/api/atelier/lots")["lots"]:
+            for p in self.api.ok("GET", f"/api/atelier/lots/{lot['id']}")["photos"]:
+                found[p["files"][0]] = p["id"]
+        pids = [found[n] for n in names]
+        for pid in pids:
+            self.api.ok("PATCH", f"/api/atelier/photos/{pid}", {"state": "checked"})
+        body = {"date": "1987", "label": label, "options": {}, "photos": pids}
+        group = self.api.ok("POST", "/api/atelier/groups", body)
+        self.api.ok("POST", "/api/atelier/execute", {"groups": [group["id"]]})
+        wait("export", lambda: not self.api.ok("GET", "/api/atelier/execute")["running"], 120)
+        status = self.api.ok("GET", "/api/atelier/execute")["status"]
+        assert status["error"] is None, status
+
+    def publish(self) -> dict:
+        done = self.publisher.run()
+        assert done["ok"], done
+        return done
+
+    def folder(self, end: str) -> dict:
+        return next(f for f in self.api.ok("GET", "/api/library/folders") if f["rel_path"].endswith(end))
+
+
+def photos(root: Path) -> set[str]:
+    """Noms des photos sous `root`, hors corbeilles."""
+    return {p.name for p in root.rglob("*.jpg") if not any(d in p.parts for d in (".stversions", ".galadriel"))}
+
+
+def everything(*roots: Path) -> dict[str, bytes]:
+    return {
+        str(p): p.read_bytes()
+        for root in roots
+        for p in root.rglob("*")
+        if p.is_file() and p.suffix in (".jpg", ".json") and ".stversions" not in p.parts
+    }
+
+
+def no_conflict(*roots: Path) -> None:
+    found = [str(p) for root in roots for p in root.rglob("*sync-conflict*")]
+    assert not found, f"copies de conflit : {found}"
+
+
+def in_phase(win: Window, server: Server) -> None:
+    """L'atelier est identique des deux côtés, et le reste."""
+
+    def same() -> bool:
+        server.console.run_once()
+        both = [{r: s[0] for r, s in relink.atelier_files(root).items()} for root in (win.atelier, server.atelier)]
+        return both[0] == both[1]
+
+    wait("atelier en phase", same, 120)
+    time.sleep(12)  # ce que Syncthing ferait encore (surveillance des fichiers : 10 s)
+    assert same(), "l'atelier a bougé après coup"
+
+
+def ready(win: Window) -> dict:
+    """Attend que tout soit synchronisé, archive comprise (une passe par minute, fichiers de 30 s au moins)."""
+    seen: dict = {}
+
+    def check() -> bool:
+        if win.services.archive is not None:
+            win.services.archive.sync_once()
+        seen.update(win.link.unlink_check())
+        return seen["state"] == "ready"
+
+    try:
+        wait("tout synchronisé", check, 150)
+    except SystemExit:
+        raise SystemExit(f"Pas synchronisé : {seen}") from None
+    return seen
+
+
+def linked_pc(tmp: Path, server: Server) -> Window:
+    """Un PC relié au serveur, avec des photos à trier, et une bibliothèque publiée et partagée."""
+    home = tmp / "pc"
+    home.mkdir()
+    (home / "config.json").write_text(json.dumps(pc_config(server)), encoding="utf-8")
+    server.phone("exportee.jpg", "supprimee.jpg", "gardee.jpg", "publiee-1.jpg", "publiee-2.jpg", "publiee-3.jpg")
+    win = Window(home)
+    try:
+        seed = Syncthing(home)  # le Syncthing de ce PC, sans réseau
+        seed.start()
+        seed.isolate(free_tcp())
+        seed.stop()
+        win.pair(server)
+        time.sleep(31)  # délai de stabilité de la boîte d'arrivée
+        assert station.process_now(home, win.cfg)["ok"]
+        wait("arrivée -> atelier du PC", lambda: len(photos(win.atelier)) == 6, 120)
+        win.export("Publiées", "publiee-1.jpg", "publiee-2.jpg", "publiee-3.jpg")
+        win.publish()
+        scanned(server.owner, 3)
+    except BaseException:
+        win.close()  # personne d'autre ne l'arrêterait : son Syncthing resterait lancé
+        raise
+    return win
+
+
+def same_server(tmp: Path) -> None:
+    """Délier puis relier au même serveur (homelab#518) : rien ne revient, rien n'est perdu ; puis la même chose avec un
+    serveur injoignable au moment de délier."""
+    server = Server(tmp).start()
+    win = None
+    try:
+        win = linked_pc(tmp, server)
+        owner, home = server.owner, win.home
+        shared = next(f for f in owner.ok("GET", "/api/library/folders") if f["rel_path"].endswith("Publiées"))
+        share = owner.ok("POST", "/api/shares", {"name": "Famille", "folders": [shared["id"]], "secret": {}})
+
+        def loved() -> list[str]:
+            """Les favoris que voit le serveur."""
+            items = owner.ok("GET", "/api/library/photos")["items"]
+            return [p["name"] for p in items if owner.ok("GET", f"/api/library/photos/{p['uid']}")["favorite"]]
+
+        # refusé tant que tout n'est pas parti
+        first = min(win.api.ok("GET", "/api/library/photos")["items"], key=lambda p: p["name"])  # pas touchée ensuite
+        win.api.ok("PUT", f"/api/library/photos/{first['uid']}/favorite")
+        refused = win.link.unlink(force=True)
+        assert not refused["ok"] and refused["code"] == "pending" and "publier" in refused["message"], refused
+        assert win.link.status()["paired"]
+        win.publish()
+        scanned(owner, 3)
+        ready(win)
+        print("OK délier : refusé tant qu'il reste à publier ou à envoyer, même en insistant")
+
+        token = station.load_token(home)
+        before = everything(win.atelier, win.library, server.atelier, server.library, server.archive)
+        done = win.link.unlink()
+        assert done["ok"], done
+        assert not win.link.status()["paired"] and win.link.st is None and win.services.archive is None
+        assert not (home / "station.json").exists() and not (home / "station.token").exists()
+        try:
+            station.StationApi(server.base, token).get("/api/sync/station")
+            raise AssertionError("le jeton doit être révoqué")
+        except station.Revoked:
+            pass
+        assert owner.ok("GET", "/api/sync/station")["station"] is None
+        server.console.run_once()
+        assert not [f for f in server.sst.folders() if f["id"].startswith("galadriel.")]
+        assert before == everything(win.atelier, win.library, server.atelier, server.library, server.archive)
+        visitor = Client(server.base)
+        assert visitor.ok("POST", "/api/shared/open", {"token": share["link_token"]})["id"] == share["id"]
+        assert win.api.ok("GET", "/api/library/summary")["total"] == 3, "GalWin continue sans être relancé"
+        print("OK délié sans relancer GalWin : jeton révoqué, Syncthing et archive arrêtés, aucune photo touchée,")
+        print("   partage du serveur toujours ouvert")
+
+        # pendant la coupure
+        win.export("Exportée seule", "exportee.jpg")
+        next(win.atelier.rglob("supprimee.jpg")).unlink()
+        kinds = {p["name"]: p["uid"] for p in win.api.ok("GET", "/api/library/photos")["items"]}
+        in_folder = sorted(n for n in kinds if n.startswith("Publiées") or "Publi" in n)
+        assert len(in_folder) == 3, kinds
+        win.api.ok("POST", "/api/library/ops", {"kind": "delete_photos", "uids": [kinds[in_folder[1]]]})
+        win.api.ok("PATCH", f"/api/library/photos/{kinds[in_folder[2]]}", {"description": "Changée pendant la coupure"})
+        folder = win.folder("Publiées")
+        body = {"kind": "rename_folder", "folder": folder["id"], "name": "Publiées à Noël"}
+        win.api.ok("POST", "/api/library/ops", body)
+        server.phone("telephone.jpg")
+        time.sleep(31)
+
+        win.pair(server)
+        wait("photo du téléphone -> PC", lambda: "telephone.jpg" in photos(win.atelier), 120)
+        in_phase(win, server)
+        assert photos(win.atelier) == {"gardee.jpg", "telephone.jpg"} == photos(server.atelier), photos(win.atelier)
+        no_conflict(win.atelier, server.atelier)
+        trash = {p.name for p in (server.atelier / ".stversions").rglob("*.jpg")}
+        assert {"exportee.jpg", "supprimee.jpg"} <= trash, trash
+        print("OK relié au même serveur : photos exportées et supprimées pendant la coupure pas revenues, celle du")
+        print("   téléphone arrivée, aucune copie de conflit")
+
+        preview = win.api.ok("GET", "/api/library/publish")
+        assert preview["first"] is False and preview["deleted"] >= 1 and preview["added"] >= 1, preview
+        assert [r["to"].rsplit("/", 1)[-1] for r in preview["renamed"]] == ["Publiées à Noël"], preview
+        assert len(photos(server.library)) == 3, "rien ne change sur le serveur avant de publier"
+        assert loved() == [first["name"]], (loved(), first["name"])
+        win.publish()
+        scanned(owner, 3)
+        names = {str(p.relative_to(r)) for r in (win.library,) for p in r.rglob("*.jpg") if ".galadriel" not in p.parts}
+        there = {
+            str(p.relative_to(server.library)) for p in server.library.rglob("*.jpg") if ".stversions" not in p.parts
+        }
+        assert names == there and len(names) == 3, (names, there)
+        no_conflict(win.library, server.library)
+        assert win.api.ok("GET", "/api/library/publish")["pending"] is False
+        seen = owner.ok("GET", f"/api/shares/{share['id']}")
+        assert seen["folders"][0]["rel_path"].endswith("Publiées à Noël") and seen["photos"] == 2, seen
+        # la photo a été renommée avec son dossier
+        assert loved() == [f"Publiées à Noël - {first['name'][-7:]}"], (loved(), first["name"])
+        assert len(list(server.library.rglob(".galadriel.json"))) >= 1
+        print("OK publié ensuite : le serveur a exactement la bibliothèque du PC ; dossier, partage et favori gardés")
+
+        # le serveur ne répond plus au moment de délier ; il reste déclaré et continue à recevoir les téléphones
+        ready(win)
+        server.phone("tardive.jpg")
+        time.sleep(31)
+        server.sst.stop()
+        next(win.atelier.rglob("gardee.jpg")).unlink()
+        real, win.cfg.remote_url = win.cfg.remote_url, "http://127.0.0.1:9"
+        assert win.link.unlink_check()["state"] == "unverified"
+        refused = win.link.unlink()
+        assert not refused["ok"] and refused["code"] == "unverified" and "injoignable" in refused["message"], refused
+        assert win.link.status()["paired"]
+        done = win.link.unlink(force=True)
+        assert done["ok"] and "reste déclaré" in done["message"], done
+        win.cfg.remote_url = real
+        assert owner.ok("GET", "/api/sync/station")["station"] is not None
+        owner.ok("POST", "/api/sync/station/process", {})
+        wait("transfert vers l'atelier", lambda: "tardive.jpg" in photos(server.atelier), 60)
+        next(win.atelier.rglob("telephone.jpg")).unlink()
+        server.sst.start()
+        server.console.client.settings = dataclasses.replace(
+            server.console.settings, url=f"http://127.0.0.1:{server.sst.port}"
+        )
+        server.console.settings = server.console.client.settings
+        assert "gardee.jpg" in photos(server.atelier), "le serveur n'a pas su qu'elle était supprimée"
+        win.pair(server)
+        wait("photo tardive -> PC", lambda: "tardive.jpg" in photos(win.atelier), 120)
+        in_phase(win, server)
+        assert photos(win.atelier) == {"tardive.jpg"} == photos(server.atelier), photos(win.atelier)
+        no_conflict(win.atelier, server.atelier)
+        print(
+            "OK délié sans le serveur (après avertissement), puis relié : la suppression qu'il n'avait pas reçue tient,"
+        )
+        print("   la photo qu'il avait reçue entre-temps arrive")
+    except BaseException:
+        print("--- journal du serveur ---\n" + server.tail())
+        raise
+    finally:
+        if win is not None:
+            win.close()
+        server.stop()
+
+
+def empty_server(tmp: Path) -> None:
+    """Le serveur est perdu : on délie quand même, puis on relie le PC à un serveur vide (homelab#518)."""
+    (tmp / "ancien").mkdir()
+    (tmp / "nouveau").mkdir()
+    server = Server(tmp / "ancien").start()
+    fresh, win = None, None
+    try:
+        win = linked_pc(tmp, server)
+        ready(win)
+        archived = {p.name for p in server.archive.rglob("*.jpg")}
+        assert len(archived) == 3, archived
+        server.stop()
+        mine = everything(win.atelier, win.library, win.engine.archive_dir())
+        assert win.link.unlink()["code"] == "unverified"
+        done = win.link.unlink(force=True)
+        assert done["ok"], done
+        assert mine == everything(win.atelier, win.library, win.engine.archive_dir())
+        print("OK serveur perdu : délié après avertissement, aucune photo touchée sur le PC")
+
+        fresh = Server(tmp / "nouveau").start()
+        win.pair(fresh)
+        in_phase(win, fresh)
+        assert photos(fresh.atelier) == {"exportee.jpg", "supprimee.jpg", "gardee.jpg"} == photos(win.atelier)
+        preview = win.api.ok("GET", "/api/library/publish")
+        assert preview["pending"] and preview["first"] and preview["added"] == 3, preview
+        win.publish()
+        scanned(fresh.owner, 3)
+        assert photos(fresh.library) == photos(win.library)
+        ready(win)
+        assert {p.name for p in fresh.archive.rglob("*.jpg")} == archived, "l'archive repart en entier"
+        no_conflict(win.atelier, win.library, fresh.atelier, fresh.library)
+        print("OK relié à un serveur vide : atelier, bibliothèque et archive envoyés en entier, rien de perdu")
+    except BaseException:
+        print("--- journal du serveur ---\n" + (fresh or server).tail())
+        raise
+    finally:
+        if win is not None:
+            win.close()
+        for s in (server, fresh):
+            if s is not None:
+                s.stop()
+
+
+def main() -> int:
+    utf8_console()
+    ap = argparse.ArgumentParser(description="Essai de bout en bout de GalWin et du serveur, dossiers temporaires.")
+    ap.add_argument("--only", choices=list(SCENARIOS), help="un seul scénario (tous par défaut, l'un après l'autre)")
+    only = ap.parse_args().only
+    if not find_syncthing():
+        print("Syncthing absent (python client/poc/fetch_tools.py) : essai ignoré.")
+        return 0
+    for name, scenario in SCENARIOS.items():
+        if only in (None, name):
+            print(f"\n== {name}")
+            with tempfile.TemporaryDirectory(prefix="galwin-e2e-", ignore_cleanup_errors=True) as tmp:
+                scenario(Path(tmp))
+    print("\nGalWin et serveur, bout en bout : OK")
+    return 0
+
+
+def first_link(tmp: Path) -> None:
+    """Appairage, atelier partagé, export, archive, publication, partages, sauvegarde, PC réinstallé."""
+    server = Server(tmp)
+    data, env, sst = server.data, server.env, server.sst
+    launcher = None
+    pcs2 = None
+    pp, pp2 = free_tcp(), free_tcp()
+    try:
+        server.start()
+        base, owner, console, server_id = server.base, server.owner, server.console, server.id
         print("OK serveur : instance, propriétaire, console reliée à Syncthing, synchro activée")
 
         # appairage du PC
         home = tmp / "pc"
         home.mkdir()
-        conf = {
-            "remote_url": base,
-            "remote_user": "proprietaire",
-            "archive_mode": "both",
-            "server_addresses": [f"tcp://127.0.0.1:{ps}"],
-            "station_name": "PC d'essai",
-        }
+        conf = pc_config(server)
         (home / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         cfg = Config.load(home)
         first, _, _ = start_launcher(home)  # premier lancement : l'instance locale et son propriétaire
@@ -297,8 +702,10 @@ def run(tmp: Path) -> int:
         late.unlink()
         lot_in.rmdir()
         nowhere = dataclasses.replace(cfg, remote_url="http://127.0.0.1:9")
-        assert not any(station.server_inbox(home, nowhere).values()), "serveur injoignable : rien, pas d'erreur"
-        print("OK photos en attente sur le serveur : annoncées en nombres ; serveur injoignable : rien d'affiché")
+        away = station.server_inbox(home, nowhere)
+        assert "injoignable" in away.pop("problem") and not any(away.values()), "serveur injoignable : dit, sans erreur"
+        assert not seen["problem"]
+        print("OK photos en attente sur le serveur : annoncées en nombres ; serveur injoignable : dit")
 
         # le PC travaille et exporte, avec son moteur local
         engine = Client(local)
@@ -377,6 +784,9 @@ def run(tmp: Path) -> int:
         assert len(seen) == 2, seen
         print("OK dossier partagé renommé dans GalWin et republié : le partage du serveur le suit (accents compris)")
 
+        # l'écran Partages de GalWin (homelab#519) : les partages du serveur, avec le jeton du poste
+        shares_from_the_window(tmp, home, cfg, link, owner, base, share["id"])
+
         # sauvegarde du serveur en cours : la publication est reportée, rien ne part
         console_command(env, "backup-prepare", "--instance", INSTANCE, "--wait", "60")
         try:
@@ -415,22 +825,17 @@ def run(tmp: Path) -> int:
         assert station.StationApi(base, station.load_token(home2)).get("/api/sync/station")["station"]["device_id"]
         print("OK jeton révoqué : l'ancien PC n'a plus accès, le nouveau oui")
     except BaseException:
-        log.flush()
-        text = (tmp / "serveur.log").read_text(encoding="utf-8", errors="replace")
-        print("--- journal du serveur ---\n" + text[-3000:])
+        print("--- journal du serveur ---\n" + server.tail())
         raise
     finally:
         if launcher is not None:
             stop(launcher)
         if pcs2 is not None:
             pcs2.stop()
-        sst.stop()
-        stop(server)
-        log.close()
-        if core is not None:
-            core.dispose()
-    print("\nG3 et G4 bout en bout : OK")
-    return 0
+        server.stop()
+
+
+SCENARIOS = {"base": first_link, "relier": same_server, "vide": empty_server}
 
 
 if __name__ == "__main__":

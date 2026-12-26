@@ -212,5 +212,18 @@ class Syncthing:
         q = urllib.parse.urlencode({"folder": folder_id, "device": device_id})
         return float(self.call("GET", "/rest/db/completion?" + q)["completion"])  # type: ignore[index]
 
-    def rescan(self, folder_id: str) -> None:
-        self.call("POST", "/rest/db/scan?folder=" + urllib.parse.quote(folder_id))
+    def rescan(self, folder_id: str, timeout: float = 10) -> None:
+        self.call("POST", "/rest/db/scan?folder=" + urllib.parse.quote(folder_id), timeout=timeout)
+
+    def remote_need(self, folder_id: str, device_id: str) -> list[str]:
+        """Fichiers dont `device_id` n'a pas la dernière version, suppressions comprises ; marche aussi s'il est hors
+        ligne, d'après ce qu'il avait annoncé."""
+        names: list[str] = []
+        page = 1
+        while True:
+            q = urllib.parse.urlencode({"folder": folder_id, "device": device_id, "page": page, "perpage": 5000})
+            files = self.call("GET", "/rest/db/remoteneed?" + q, timeout=60).get("files") or []  # type: ignore[union-attr]
+            names += [f["name"] for f in files if f.get("type") != "FILE_INFO_TYPE_DIRECTORY"]
+            if len(files) < 5000:
+                return names
+            page += 1

@@ -13,6 +13,10 @@ from pydantic import BaseModel, Field
 from ..atelier.transfer import Transfer
 from ..auth.api import CurrentUser, http_error
 from ..auth.sessions import AuthError
+from ..instance import InstancePaths
+from ..library import writer
+from ..library.publish import snapshot
+from . import realign
 from .requests import SyncSettings
 
 
@@ -31,12 +35,22 @@ class Pair(BaseModel):
     password: str | None = Field(default=None, max_length=200)  # redemandé pour un remplacement, jamais gardé
 
 
+class Aside(BaseModel):
+    """Fichiers à ranger dans la corbeille, tels que `GET /api/sync/station/files` les a donnés (homelab#518)."""
+
+    atelier: dict[str, tuple[int, int]] = Field(default_factory=dict)  # chemin relatif -> [taille, mtime_ns]
+    library: dict[str, tuple[int, int]] = Field(default_factory=dict)
+
+
 class StationSettings(BaseModel):
     transfer_delay: int = Field(ge=0, le=7 * 24 * 3600)  # secondes
 
 
 def create_router(
-    sync: SyncSettings, transfer: Transfer | None = None, frozen: Callable[[], bool] = lambda: False
+    sync: SyncSettings,
+    transfer: Transfer | None = None,
+    frozen: Callable[[], bool] = lambda: False,
+    paths: InstancePaths | None = None,
 ) -> APIRouter:
     """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`). `frozen` : une
     sauvegarde est en cours (homelab#462) ; le PC n'en publie pas la bibliothèque pendant ce temps (homelab#508)."""
@@ -93,7 +107,13 @@ def create_router(
         out = sync.station()
         out["transfer"] = transfer.status() if transfer is not None else None
         out["backup_in_progress"] = frozen()
+        out["server_id"] = realign.server_id(paths.state) if paths is not None else None
         return out
+
+    def files_of_station() -> InstancePaths:
+        if paths is None or sync.station()["station"] is None:
+            raise HTTPException(409, "station_not_found")
+        return paths
 
     @router.get("/api/sync/station")
     def station():
@@ -133,6 +153,27 @@ def create_router(
         started = transfer.start()
         return {**transfer.status(), "started": started}
 
+    @router.get("/api/sync/station/files")
+    def files():
+        """Ce que le serveur a, pour qu'un PC relié de nouveau compare avant que Syncthing reprenne (homelab#518)."""
+        p = files_of_station()
+        return {"atelier": realign.atelier_files(p.atelier), "library": snapshot(p.library)}
+
+    @router.post("/api/sync/station/aside")
+    def aside(body: Aside):
+        """Range dans la corbeille de Syncthing (30 jours) les fichiers que le PC n'a plus ou a changés pendant la
+        coupure. `changed` : ceux qui ne sont plus tels que listés, laissés en place."""
+        p = files_of_station()
+        done, changed = 0, []
+        for root, wanted in ((p.atelier, body.atelier), (p.library, body.library)):
+            if not wanted:
+                continue
+            with writer.write_lock(p.library):
+                present = realign.atelier_files(root) if root == p.atelier else snapshot(root)["files"]
+                n, left = realign.set_aside(root, {rel: list(sig) for rel, sig in wanted.items()}, present)
+            done, changed = done + n, changed + left
+        return {"aside": done, "changed": changed}
+
     @router.patch("/api/sync/station")
     def station_settings(body: StationSettings, user: CurrentUser):
         run(lambda: sync.set_transfer_delay(user, body.transfer_delay))
@@ -140,6 +181,7 @@ def create_router(
 
     @router.delete("/api/sync/station")
     def remove_station(user: CurrentUser):
+        """Retire le PC et révoque son jeton : par le propriétaire, ou par le PC lui-même (« Délier ce PC »)."""
         run(lambda: sync.remove_station(user))
         return station_view()
 

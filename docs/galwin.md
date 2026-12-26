@@ -66,9 +66,14 @@ au pont (`sign_in`) quand elle n'a pas de session, y compris après expiration ;
 sont affichés.
 
 **Sans serveur**, GalWin fonctionne seul : tri, retouche et export dans la bibliothèque du PC, à partir de la boîte
-d'arrivée locale. Partages, Partagés avec moi, Publier et « Traiter maintenant » sont masqués tant que le PC n'est pas
-relié, sans bandeau ni avertissement ; l'envoi de l'archive (`both`, `remote`) attend la liaison, l'archive restant sur
-le PC.
+d'arrivée locale. Ce qui demande un serveur est masqué tant que le PC n'est pas relié, sans bandeau ni avertissement ;
+une fois relié, ce qui ne peut pas marcher en ce moment reste visible, désactivé, avec la raison :
+
+| | Non relié | Relié, serveur injoignable |
+|---|---|---|
+| Consulter, trier, retoucher, exporter | oui | oui |
+| Partages, Publier, « Traiter maintenant » | masqués | visibles, désactivés avec la raison |
+| Archive (`both`, `remote`) | reste sur le PC | envoyée au retour du serveur |
 
 ## Décisions
 
@@ -87,7 +92,7 @@ le PC.
 | Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). `remote` est accepté sans condition de sauvegarde du PC (le serveur est en RAID). |
 | Nom de lot | Jamais de `:` (interdit sous Windows) ; une date et heure s'écrit `AAAA-MM-JJ HHhMM`. Le serveur nomme ses lots par mois de prise de vue (`AAAA-MM - <dossier>`, homelab#480) et lit toujours les anciens lots `AAAA-MM-JJ HH:MM`, sans les renommer. |
 | Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
-| Appairage | Mot de passe du propriétaire saisi une fois, jamais gardé ; le serveur rend son ID Syncthing, le dossier atelier et un **jeton de poste** révocable (archive, transfert, appairage seulement), chiffré par DPAPI sur le PC. PC réinstallé : remplacement explicite, mot de passe redonné, e-mail aux propriétaires. Voir [Syncthing](syncthing.md#le-pc-galwin). |
+| Appairage | Mot de passe du propriétaire saisi une fois, jamais gardé ; le serveur rend son ID Syncthing, le dossier atelier et un **jeton de poste** révocable (archive, transfert, appairage, scan après publication et gestion des partages seulement), chiffré par DPAPI sur le PC. « Délier ce PC » le révoque. PC réinstallé : remplacement explicite, mot de passe redonné, e-mail aux propriétaires. Voir [Syncthing](syncthing.md#le-pc-galwin). |
 | Boîte d'arrivée | Téléphone ► arrivée du serveur ► **transfert** (délai d'une heure, ou « traiter maintenant ») ► atelier partagé avec le PC. Le PC ne reçoit plus l'arrivée ; pas de purge : l'atelier se vide par l'export. |
 | Atelier | Un dossier Syncthing par instance, en envoi-réception entre serveur et PC, corbeille de 30 jours côté serveur. Le PC est le seul à écrire `plan.json` et les JSON ; le serveur n'y ajoute que des fichiers nouveaux. |
 | Précalcul | Aucun sur le serveur en V1 (miniatures, aperçus) : le PC les calcule. |
@@ -125,9 +130,62 @@ demande aucun transfert : l'étape Lots annonce les photos en attente. Le lanceu
 l'appairage avec le jeton et l'arrête proprement à la fermeture. Jeton illisible (autre session Windows) ou révoqué,
 serveur injoignable : GalWin démarre quand même ; l'archive et le transfert attendent un nouvel appairage.
 
+**Déjà relié**, « Relier de nouveau » ne vaut que pour le même serveur, qui connaît toujours ce PC (nouveau jeton). Autre
+serveur, Syncthing du serveur réinstallé, PC retiré du serveur : GalWin demande de le [délier](#délier-et-relier) d'abord.
+
 Côté serveur, le transfert ne tourne que pour une instance qui a un poste. **Sans PC GalWin, une instance ne peut plus
 importer** : le serveur n'a plus d'atelier (homelab#509). À la lecture des lots par GalWin (écran Lots, toutes les
 15 s), les photos reçues sont rangées à leur date de prise de vue dans le plan (`POST /api/atelier/arrivals`).
+
+## Délier et relier
+
+*Paramètres › Serveur* › **Délier ce PC** (homelab#518) coupe la liaison sans relancer GalWin et **sans supprimer une
+photo**, ni sur le PC ni sur le serveur ; les partages du serveur restent ouverts.
+
+- **Vérifié d'abord** : c'est refusé tant qu'il reste quelque chose à publier, à envoyer à l'archive ou à échanger dans
+  l'atelier, et pendant une publication, un export, un transfert ou une sauvegarde du serveur. L'écran dit ce qui manque.
+- **Serveur injoignable ou perdu**, ou qui ne reconnaît plus ce PC : la synchronisation ne peut pas être vérifiée.
+  L'écran prévient, montre ce que ce PC n'a pas pu envoyer, et propose « Délier quand même ». Le poste peut alors rester
+  déclaré sur le serveur, jusqu'à la prochaine liaison.
+- **Ce qui change** : sur le serveur, le poste est retiré et son jeton révoqué (`DELETE /api/sync/station`, avec le jeton
+  du poste) ; sur le PC, jeton et appairage sont effacés, les dossiers retirés de Syncthing, Syncthing et l'envoi de
+  l'archive arrêtés. L'adresse et l'identifiant restent dans `config.json`, pour préremplir le formulaire.
+- **Archive sur le serveur seul** (`remote`) : les originaux déjà envoyés ne sont pas sur le PC ; l'écran le rappelle.
+
+**Relier** : un dossier retiré de Syncthing puis redéclaré a perdu l'historique des suppressions. Essayé avec deux vrais
+Syncthing : dans l'atelier, une photo supprimée pendant la coupure revient, un fichier modifié fait une copie
+`.sync-conflict`. GalWin compare donc avant que Syncthing reprenne (`client/galwin/relink.py`) :
+
+1. **en déliant**, `unlinked.json` note, pour ce serveur, les fichiers de l'atelier que le PC connaît, les suppressions et
+   modifications que le serveur n'a pas encore reçues, et ce qui lui a été publié ;
+2. **en reliant**, le serveur donne la liste de ses fichiers (`GET /api/sync/station/files`). Ceux de l'atelier que le PC
+   connaissait et n'a plus, ou qu'il a changés, vont dans la **corbeille du serveur** (`.stversions`, 30 jours,
+   `POST /api/sync/station/aside`). Un fichier que le PC n'a jamais eu, comme une photo de téléphone reçue pendant la
+   coupure, reste et arrive dans l'atelier ;
+3. alors seulement, l'appairage est écrit et les dossiers sont déclarés dans Syncthing. Un échec avant ce point laisse le
+   PC non relié : il suffit de recommencer ;
+4. **bibliothèque** : rien ne bouge avant « Publier ». Son aperçu repart de ce que le serveur a vraiment
+   (`state/relinked.json`, puis `published.json`) : un serveur vide a tout à recevoir. À cette publication, le serveur
+   range d'abord dans sa corbeille ce que le PC lui avait publié et n'a plus, ou a changé ;
+5. **archive** : chaque fichier est revérifié auprès du serveur (`archive-sync.json` est lié à un serveur) ; rien n'est
+   retiré du PC avant que ce serveur ait confirmé.
+
+Le serveur est reconnu à son identité (`server_id`, gardée dans le `state/` de l'instance, donc sauvegardée avec elle).
+**Dans le doute, rien n'est rangé** : un serveur que ce PC ne connaît pas garde tout ce qu'il a, l'aperçu dit combien de
+fichiers ne viennent pas de ce PC, et deux versions différentes d'un même fichier sont gardées par Syncthing. Si l'atelier
+ou la bibliothèque du PC est introuvable (disque absent), la liaison est refusée : le serveur ne doit pas croire que tout
+a été supprimé.
+
+À savoir :
+
+- la première publication après une liaison relit toute la bibliothèque, des deux côtés : elle est longue, même si peu de
+  choses ont changé ;
+- un serveur **restauré d'une sauvegarde** plus ancienne peut remettre dans l'atelier des photos déjà exportées avant la
+  coupure : elles sont à écarter à la main ;
+- `server_addresses`, s'il est réglé à la main dans `config.json`, est à corriger avant de relier un autre serveur.
+
+Vérifié par `client/galwin/relink_selftest.py` (les décisions, en quelques secondes) et par `station_e2e.py --only relier` et
+`--only vide` (vrai serveur, vrais Syncthing : même serveur, joignable ou non au moment de délier, et serveur vide).
 
 ## Publication
 
@@ -138,7 +196,8 @@ moteur (`.galadriel/`) et ses temporaires (`.galadriel-*`) restent sur le PC ; `
 
 L'écran **Publier** (menu, dans GalWin seulement) montre ce qui partira, par comparaison avec la dernière publication
 (`state/published.json` du moteur local) : photos ajoutées, modifiées, supprimées, renommées (même taille et même
-date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La première fois, tout est « ajouté ». Le bouton « Publier » (ou `launcher.py --publish`, sans fenêtre) enchaîne :
+date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La première fois, tout est « ajouté ». Cet état
+ne vaut que pour un serveur : il est refait à chaque [liaison](#délier-et-relier). Le bouton « Publier » (ou `launcher.py --publish`, sans fenêtre) enchaîne :
 
 1. le serveur est-il en sauvegarde ? (`backup_in_progress` de `GET /api/sync/station`) : publication reportée, message ;
 2. le moteur écrit le `.galadriel.json` de chaque dossier et note l'état de la bibliothèque (`POST /api/library/publish/prepare`) ;
@@ -150,6 +209,26 @@ date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La p
 Un déplacement fait dans l'Explorateur Windows n'est pas garanti : le `.galadriel.json` suit le dossier, mais une
 photo déplacée hors de GalWin arrive sur le serveur comme une suppression et un ajout (son favori et ses tags de la
 base du serveur sont perdus ; ceux du XMP restent).
+
+## Partages
+
+L'écran **Partages** de GalWin lit, crée, modifie et révoque les partages **du serveur**, avec les comptes du serveur
+comme destinataires (homelab#519). Le même écran que sur le site : la page passe ses demandes au pont
+(`server_shares`), que GalWin transmet au serveur avec le jeton du poste (`station.shares_call`, routes `/api/shares…`
+seulement), sans mot de passe. Contrepartie acceptée : un jeton volé permettrait de créer des liens ; retirer le poste le
+révoque.
+
+- **Lien secret** : il porte l'adresse publique du serveur (console, écran Réglages), sinon l'adresse de la liaison.
+  « Voir la galerie » ouvre la galerie du serveur dans le navigateur, où l'on se connecte avec le compte du propriétaire.
+- **Dossiers** : retrouvés par leur identité (`.galadriel.json`), car les numéros diffèrent entre le PC et le serveur ; les
+  tags et les comptes proposés sont ceux du serveur (`GET /api/shares/choices`). « Partager ce dossier » est dans le menu d'un
+  dossier.
+- **Pas encore publié, ou modifié depuis** : l'écran le dit et propose « Publier ». L'aperçu de la publication donne ces
+  dossiers (`folders.new` et `folders.changed` de `GET /api/library/publish`). Un dossier jamais publié ne peut pas être
+  partagé ; un dossier modifié peut l'être, le partage montrant ce qui est déjà publié.
+- **Serveur injoignable** : ni lecture, ni création, ni modification, avec la raison.
+- **Anciens partages locaux** : avant homelab#519, un partage fait dans GalWin restait dans la base du PC et son lien
+  n'ouvrait rien. L'écran les signale et les retire quand on le demande.
 
 ## Archive
 
@@ -176,6 +255,7 @@ L'envoi utilise le jeton du poste ([Atelier partagé](#atelier-partagé)) : plus
   `remote`, un fichier modifié depuis l'envoi reste sur le PC.
 - **Avec le moteur local** : pas de passe pendant une exécution du plan ; un fichier ou un dossier modifié depuis moins
   de 30 s n'est ni lu ni retiré ; le moteur recrée un dossier d'exécution retiré entre-temps.
+- **Un état par serveur** : relié à un autre serveur, ou relié de nouveau, le PC fait tout revérifier (homelab#518).
 - **Conflit** : un nom déjà présent sur le serveur avec un autre contenu est signalé dans le journal, laissé en place
   des deux côtés.
 - **Serveur injoignable, jeton absent ou révoqué** : la passe s'arrête, la suivante reprend ; rien n'est supprimé du PC
@@ -281,7 +361,7 @@ l'installeur à une préversion GitHub.
 | G7 | Paquet Windows | **Fait** (homelab#511) : moteur Python, exiftool et Syncthing embarqués, installeur, mise à jour en un clic, construits et essayés en CI. Voir [Paquet Windows](#paquet-windows). |
 | — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
 
-Plus tard : recadrage après coup, hors-ligne avec file d'attente, commande de partage depuis GalWin, miniatures générées
+Plus tard : recadrage après coup, hors-ligne avec file d'attente, miniatures générées
 sur le PC.
 
 ## Dépôt unique : règles

@@ -9,7 +9,8 @@ Niveaux :
   session   tout compte connecté : son compte, son mot de passe, ses sessions
   shared    un partage : la garde du partage décide (compte nommé, propriétaire ou cookie d'un lien secret)
   station   le PC GalWin (homelab#507) : son jeton de poste (`Authorization: Bearer`), ou la session du propriétaire ;
-            l'archive, le transfert de la boîte d'arrivée, l'appairage et le scan après publication, rien d'autre
+            l'archive, le transfert de la boîte d'arrivée, l'appairage (et se délier, homelab#518), le scan après
+            publication et la gestion des partages (homelab#519), rien d'autre
   reader    consultation de la bibliothèque : tous les rôles
   operator  écritures de la bibliothèque, albums, corbeille, originaux, atelier d'import : opérateur et propriétaire
   owner     utilisateurs, paramètres, état et journal de l'instance, partages : propriétaire seulement
@@ -82,11 +83,14 @@ _add(
 # route n'accepte que le propriétaire d'une autre instance, et seulement si le partage autorise le téléchargement.
 _add("shared", "POST", "/api/shared/{share_id}/import")
 _add("reader", "GET", "/api/shares/mine")
-_add("owner", "POST", "/api/shares/recipient")
-_add("owner", "GET,POST", "/api/shares")
-_add("owner", "POST", "/api/shares/preview")
-_add("owner", "GET,PATCH,DELETE", "/api/shares/{share_id}")
-_add("owner", "POST,DELETE", "/api/shares/{share_id}/secret")
+# Gestion des partages : le propriétaire, ou son PC GalWin (homelab#519), qui crée les partages sur le serveur sans
+# redemander le mot de passe. Contrepartie acceptée : un jeton de poste volé permettrait d'ouvrir des liens ; le retrait
+# du poste le révoque. Un lecteur ou un opérateur n'y a jamais accès.
+_add("station", "GET,POST", "/api/shares")
+_add("station", "GET", "/api/shares/choices")
+_add("station", "POST", "/api/shares/preview", "/api/shares/recipient")
+_add("station", "GET,PATCH,DELETE", "/api/shares/{share_id}")
+_add("station", "GET,POST,DELETE", "/api/shares/{share_id}/secret")  # GET : le lien réaffiché (homelab#520)
 
 # Préférences d'e-mail du propriétaire : photos en attente dans la boîte d'arrivée (homelab#472).
 _add("owner", "PUT", "/api/account/notifications")
@@ -97,11 +101,14 @@ _add("operator", "POST,DELETE", "/api/sync/pairing")
 _add("operator", "DELETE", "/api/sync/devices/{device_id}", "/api/sync/folders/{sync_folder}")
 _add("operator", "POST", "/api/sync/folders/{sync_folder}/accept")
 
-# PC GalWin du propriétaire (homelab#507) : appairage (jeton de poste), état, « traiter maintenant ». Le délai et le
-# retrait du poste demandent la session du propriétaire.
+# PC GalWin du propriétaire (homelab#507) : appairage (jeton de poste), état, « traiter maintenant ». Le délai
+# demande la session du propriétaire.
 _add("station", "GET", "/api/sync/station")
 _add("station", "POST", "/api/sync/station/pair", "/api/sync/station/process")
-_add("owner", "PATCH,DELETE", "/api/sync/station")
+_add("station", "DELETE", "/api/sync/station")  # le PC se délie lui-même (homelab#518)
+_add("station", "GET", "/api/sync/station/files")
+_add("station", "POST", "/api/sync/station/aside")  # vers la corbeille de 30 jours, jamais supprimé
+_add("owner", "PATCH", "/api/sync/station")
 
 # Paramètres de l'instance : synchro de tous les téléphones, état et journal.
 _add("owner", "GET,PUT", "/api/settings/sync")

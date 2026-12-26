@@ -1,7 +1,10 @@
 """Partages (homelab#426, #427) : des dossiers et / ou des tags ouverts en lecture seule à des comptes nommés et, en
 option, à qui connaît un lien secret.
 
-- `/api/shares/*` (propriétaire) : créer, modifier, lister avec statut, révoquer, lien secret ;
+- `/api/shares/*` (propriétaire, ou son PC GalWin avec le jeton du poste, homelab#519) : créer, modifier, lister avec
+  statut, révoquer, lien secret ;
+- `/api/shares/choices` : ce que l'on peut partager (dossiers, tags) et avec qui ; les numéros sont ceux d'ici, un
+  dossier se reconnaît d'une base à l'autre par son identité (`uid`, `.galadriel.json`) ;
 - `/api/shares/mine` : les partages ouverts au compte connecté, toutes instances confondues (homelab#461) ;
 - `/api/shares/recipient` : trouve un destinataire par son adresse e-mail exacte, dans n'importe quelle instance ;
 - `/api/shared/open` : ouvre un lien secret (jeton et mot de passe dans le **corps** de la requête, jamais dans une
@@ -13,7 +16,9 @@ autre : le partage est le seul pont entre instances, homelab#461), ou cookie d'u
 propriétaire d'une autre instance peut en plus copier des photos dans sa boîte d'arrivée si le partage autorise le
 téléchargement (`library.api`, `/api/shared/{id}/import`).
 Un partage désactivé, expiré ou supprimé coupe tout de suite : les contrôles se font à chaque requête.
-Le jeton du lien n'est jamais gardé (seulement son empreinte) et n'apparaît ni dans les journaux ni dans l'audit.
+Le lien s'ouvre par l'empreinte de son jeton. Le jeton est aussi gardé en clair, pour être réaffiché au propriétaire
+(homelab#520) : il ne sort que par `GET /api/shares/{id}/secret`, jamais dans la liste, les journaux ni l'audit, et
+s'efface avec le lien.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from . import server_settings
 from .audit import record
 from .auth.api import client_ip, cookie_secure
 from .auth.limits import FailureLimiter, ip_key
@@ -46,8 +52,9 @@ from .db.models import (
     ShareUser,
     Tag,
 )
+from .library.api import folder_counts
 from .library.scope import Scope
-from .mail.queue import already_told, enqueue
+from .mail.queue import already_told, enqueue, mail_enabled
 from .mail.templates import SHARE
 
 log = logging.getLogger("galadriel.shares")
@@ -353,6 +360,7 @@ class Shares:
             "people": people,
             "secret": {
                 "enabled": share.secret_hash is not None,
+                "readable": share.secret_token is not None,  # faux : lien créé avant homelab#520, pas réaffichable
                 "password": share.secret_password_hash is not None,
                 "expires_on": _on(share.secret_expires_at),
             },
@@ -417,6 +425,11 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if ok != set(users):
             raise HTTPException(422, "destinataire inconnu (le propriétaire de l'instance voit déjà tout)")
 
+    def link(token: str | None) -> dict:
+        """Le jeton d'un lien, et l'adresse publique du serveur où l'ouvrir (console, écran Réglages) ; None si elle
+        n'est pas réglée : celle par laquelle on est venu. Le lien est `<adresse>/#/partage/<jeton>`."""
+        return {"link_token": token, "public_url": server_settings.read(shares.auth.db).public_url or None}
+
     def set_scope(share: Share, folders: list[int], tags: list[int], users: list[int]) -> None:
         if not folders and not tags:
             raise HTTPException(422, "un partage ouvre au moins un dossier ou un tag")
@@ -429,7 +442,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if body.password is not None and body.password != "" and len(body.password) < 6:
             raise HTTPException(422, "mot de passe du lien : 6 caractères au moins")
         token = random_token(32)
-        share.secret_hash = _sha256(token)
+        share.secret_hash, share.secret_token = _sha256(token), token
         share.secret_password_hash = hash_password(body.password) if body.password else None
         share.secret_expires_at = _end_of_day(_parse_day(body.expires_on, "expiration du lien"))
         return token
@@ -449,6 +462,28 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if shares.bridge is not None:
             return shares.bridge.received(user)
         return [{**x, "instance": None} for x in shares.received_by(user)]
+
+    @manage.get("/api/shares/choices")
+    def choices():
+        """Ce que l'on peut mettre dans un partage, avec les numéros d'ici : dossiers et tags qui ont des photos, et
+        comptes de l'instance (sans leur adresse) ; `mail` : les destinataires seront prévenus."""
+        with db.session() as s:
+            rows, _, total, _ = folder_counts(s)
+            folders = [
+                {"id": f.id, "uid": f.uid, "rel_path": f.rel_path, "name": f.name, "total": total[f.id]}
+                for f in sorted(rows, key=lambda f: f.rel_path)
+                if total[f.id]
+            ]
+            n = func.count(PhotoTag.photo_id)
+            used = select(Tag, n).join(PhotoTag, PhotoTag.tag_id == Tag.id).group_by(Tag.id)
+            tags = [
+                {"id": t.id, "name": t.name, "category": t.category.value, "count": c}
+                for t, c in s.execute(used.order_by(Tag.category, Tag.name))
+            ]
+        people = [
+            {"id": u.id, "username": u.username, "name": u.name} for u in shares.auth.list_users() if not shares.owns(u)
+        ]
+        return {"folders": folders, "tags": tags, "people": people, "mail": mail_enabled(shares.auth.db)}
 
     # Recherche d'un destinataire par adresse : limitée, sans quoi elle dirait qui a un compte sur le serveur.
     lookups = FailureLimiter(free=20, base_delay=60.0, max_delay=3600.0, window=3600.0)
@@ -517,8 +552,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if out["status"] == "active":
             shares.tell(out["id"], out["name"], set(body.users), getattr(request.state, "user", None))
         record(db, actor(request), "share", f"Partage créé : « {out['name']} » ({out['photos']} photos)", row_id)
-        # Le jeton n'est rendu qu'ici (jamais relisible) ; le lien est `<adresse du site>/#/partage/<jeton>`.
-        return {**out, "link_token": token}
+        return {**out, **link(token)}  # ensuite, le jeton se relit par `GET /api/shares/{id}/secret`
 
     @manage.get("/api/shares/{share_id}")
     def get_share(share_id: str):
@@ -576,6 +610,20 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         record(db, actor(request), "share", f"Partage révoqué : « {name} »", row_id)
         return {"ok": True}
 
+    @manage.get("/api/shares/{share_id}/secret")
+    def read_secret(share_id: str, response: Response):
+        """Le jeton du lien en cours, sans le changer (homelab#520) : seule route qui le relit. 404 `no_link` sans lien,
+        410 `link_not_kept` pour un lien créé avant : seule son empreinte est gardée. Jamais le mot de passe."""
+        with db.session() as s:
+            share = load(s, share_id)
+            enabled, token = share.secret_hash is not None, share.secret_token
+        if not enabled:
+            raise HTTPException(404, "no_link")
+        if token is None:
+            raise HTTPException(410, "link_not_kept")
+        response.headers["Cache-Control"] = "no-store"
+        return link(token)
+
     @manage.post("/api/shares/{share_id}/secret")
     def rotate_secret(share_id: str, body: SecretBody, request: Request):
         """(Re)crée le lien secret : l'ancien cesse de marcher et les ouvertures en cours se ferment."""
@@ -587,13 +635,13 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
             s.flush()
             name, row_id, secret = share.name, share.id, shares.describe(s, share, utcnow())["secret"]
         record(db, actor(request), "share", f"Lien secret créé pour « {name} »", row_id)
-        return {"link_token": token, "secret": secret}
+        return {**link(token), "secret": secret}
 
     @manage.delete("/api/shares/{share_id}/secret")
     def drop_secret(share_id: str, request: Request):
         with db.session() as s:
             share = load(s, share_id)
-            share.secret_hash = share.secret_password_hash = share.secret_expires_at = None
+            share.secret_hash = share.secret_token = share.secret_password_hash = share.secret_expires_at = None
             for g in s.scalars(select(ShareGrant).where(ShareGrant.share_id == share.id)):
                 s.delete(g)
             name, row_id = share.name, share.id

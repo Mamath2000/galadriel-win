@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { fmt, photos } from "../library/api";
 import { href } from "../router";
-import { linkOf, shares, STATUS_LABEL, type Share, type ShareStatus } from "./api";
+import { shares, STATUS_LABEL, type Share, type ShareStatus } from "./api";
+import { copyText } from "./copy";
+import { SecretLink } from "./SecretLink";
 import "./shares.css";
 
 const FILTERS: { value: ShareStatus | "all"; label: string }[] = [
@@ -14,37 +16,15 @@ const FILTERS: { value: ShareStatus | "all"; label: string }[] = [
 const when = (iso: string | null) =>
   iso ? new Date(iso + "Z").toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "jamais";
 
-/** Copie dans le presse-papiers ; repli sur execCommand en contexte non sécurisé (http). */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-/** Le lien secret n'est montré qu'une fois : on ne le garde nulle part. */
-export function LinkReveal({ token, onClose }: { token: string; onClose: () => void }) {
+/** Le lien secret qui vient d'être créé, à copier tout de suite ou à retrouver plus tard (`SecretLink`). */
+export function LinkReveal({ link, onClose }: { link: string; onClose: () => void }) {
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
-  const link = linkOf(token);
   return (
     <div className="share-link" role="status">
       <strong>Lien secret</strong>
       <code>{link}</code>
       <span className="hint">
-        Il n'est affiché qu'une seule fois : copiez-le maintenant. Pour en obtenir un autre, créez un nouveau lien (l'ancien cesse de marcher).
+        Vous pourrez le retrouver dans la liste des partages : « Afficher le lien ». Un nouveau lien, lui, fait cesser de marcher celui-ci.
       </span>
       <div className="row">
         <button className="btn small" onClick={async () => setCopied((await copyText(link)) ? "ok" : "failed")}>
@@ -56,17 +36,53 @@ export function LinkReveal({ token, onClose }: { token: string; onClose: () => v
   );
 }
 
+/** Partages d'avant homelab#519, enregistrés sur ce PC au lieu du serveur : signalés, puis retirés sur demande. */
+function Stranded({ list, busy, onRemove }: { list: Share[]; busy: boolean; onRemove: () => void }) {
+  return (
+    <section className="share-link" aria-label="Partages à refaire">
+      <strong>{list.length > 1 ? `${list.length} anciens partages n'ont jamais marché` : "Un ancien partage n'a jamais marché"}</strong>
+      <span className="hint">
+        Les partages se font maintenant sur le serveur. Ceux d'avant n'existent que sur ce PC : leur lien ne s'ouvre nulle part ailleurs et
+        personne ne les a reçus. Refaites ceux qui servent encore avec « Nouveau partage », puis retirez les anciens. Les photos ne changent pas.
+      </span>
+      <ul className="share-stranded">
+        {list.map((s) => (
+          <li key={s.id}>
+            {s.name} <span className="hint">{[...s.folders.map((f) => f.rel_path || "Archives"), ...s.tags.map((t) => t.name)].join(" · ")}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <button className="btn small" disabled={busy} onClick={onRemove}>Retirer de ce PC</button>
+      </div>
+    </section>
+  );
+}
+
 /** Partages en cours (propriétaire) : périmètre, accès, dernier accès, expiration, statut ; modifier, désactiver, révoquer. */
 export function Shares() {
   const [list, setList] = useState<Share[] | null>(null);
+  const [gallery, setGallery] = useState<{ of: (id: string) => string; outside: boolean }>();
+  const [stranded, setStranded] = useState<Share[]>([]);
   const [filter, setFilter] = useState<ShareStatus | "all">("all");
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [link, setLink] = useState<{ id: string; token: string } | null>(null);
+  const [link, setLink] = useState<{ id: string; link: string } | null>(null);
+  const [rev, setRev] = useState(0); // après chaque action : un lien affiché peut avoir changé, il se referme
 
   const load = useCallback(() => {
-    shares.list().then(setList).catch((e) => setError((e as Error).message));
+    shares
+      .list()
+      .then((r) => {
+        setList(r.list);
+        setGallery({ of: r.gallery, outside: r.outside });
+      })
+      .catch((e) => {
+        setList(null); // serveur injoignable : rien à montrer ni à modifier
+        setError((e as Error).message);
+      });
+    shares.stranded().then(setStranded).catch(() => {}); // ils se relisent à la prochaine ouverture
   }, []);
   useEffect(load, [load]);
 
@@ -75,6 +91,7 @@ export function Shares() {
     setError(null);
     try {
       await fn();
+      setRev((n) => n + 1);
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -96,10 +113,19 @@ export function Shares() {
             Ce que vous avez ouvert à d'autres : un partage = des dossiers et / ou des tags, vus en lecture seule.
           </div>
         </div>
-        <a className="btn primary" href={href({ name: "share-form" })}>Nouveau partage</a>
+        {list ? (
+          <a className="btn primary" href={href({ name: "share-form" })}>Nouveau partage</a>
+        ) : (
+          <button className="btn primary" disabled>Nouveau partage</button>
+        )}
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {link && <LinkReveal token={link.token} onClose={() => setLink(null)} />}
+      {error && (
+        <p className="error" role="alert">
+          {error} {!list && <button className="btn small" onClick={() => { setError(null); load(); }}>Réessayer</button>}
+        </p>
+      )}
+      {link && <LinkReveal link={link.link} onClose={() => setLink(null)} />}
+      {stranded.length > 0 && <Stranded list={stranded} busy={busy} onRemove={() => run(async () => { for (const s of stranded) await shares.removeStranded(s.id); })} />}
 
       <div className="share-filters" role="group" aria-label="Filtrer par statut">
         {FILTERS.map((f) => (
@@ -111,7 +137,7 @@ export function Shares() {
 
       {list && shown.length === 0 && (
         <div className="notice">
-          {list.length === 0 ? "Aucun partage. Créez-en un, ou partagez un dossier depuis Dossiers › Dossier ▾." : "Aucun partage dans cet état."}
+          {list.length === 0 ? "Aucun partage. Créez-en un, ou ouvrez un dossier (Dossiers), puis « Partager ce dossier »." : "Aucun partage dans cet état."}
         </div>
       )}
       <ul className="share-list">
@@ -146,6 +172,7 @@ export function Shares() {
               {s.secret.enabled && (
                 <span className="share-secret">Lien secret{s.secret.password ? " · mot de passe" : ""}{s.secret.expires_on ? ` · jusqu'au ${s.secret.expires_on}` : ""}</span>
               )}
+              <SecretLink key={rev} id={s.id} secret={s.secret} />
             </div>
             <div className="share-last">
               <span>{s.last_access_at ? when(s.last_access_at) : "jamais"}</span>
@@ -155,17 +182,17 @@ export function Shares() {
               {confirm === s.id ? (
                 <>
                   <span className="hint">Révoquer ? L'accès est coupé tout de suite.</span>
-                  <button className="btn small danger" disabled={busy} onClick={() => run(async () => { await shares.remove(s.id); setConfirm(null); })}>Oui</button>
+                  <button className="btn small danger" disabled={busy} onClick={() => run(async () => { await shares.remove(s.id); setConfirm(null); if (link?.id === s.id) setLink(null); })}>Oui</button>
                   <button className="btn small" onClick={() => setConfirm(null)}>Non</button>
                 </>
               ) : (
                 <>
-                  <a className="btn small" href={href({ name: "shared", id: s.id })}>Voir la galerie</a>
+                  {gallery && <a className="btn small" href={gallery.of(s.id)} target={gallery.outside ? "_blank" : undefined} rel="noreferrer" title={gallery.outside ? "S'ouvre dans votre navigateur, sur le serveur : connectez-vous avec votre compte de propriétaire" : undefined}>Voir la galerie</a>}
                   <a className="btn small" href={href({ name: "share-form", id: s.id })}>Modifier</a>
                   <button className="btn small" disabled={busy} onClick={() => run(async () => { await shares.update(s.id, { active: !s.active }); })}>
                     {s.active ? "Désactiver" : "Activer"}
                   </button>
-                  <button className="btn small" disabled={busy} title="Crée un nouveau lien : l'ancien cesse de marcher" onClick={() => run(async () => { setLink({ id: s.id, token: (await shares.rotateSecret(s.id, {})).link_token }); })}>
+                  <button className="btn small" disabled={busy} title="Crée un nouveau lien, sans mot de passe ni expiration : l'ancien cesse de marcher" onClick={() => run(async () => { setLink({ id: s.id, link: await shares.rotateSecret(s.id, {}) }); })}>
                     Nouveau lien
                   </button>
                   <button className="btn small danger" onClick={() => setConfirm(s.id)}>Révoquer</button>

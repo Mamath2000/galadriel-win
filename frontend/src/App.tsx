@@ -13,7 +13,7 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
-import { hostPublisher, inHost, useHostLinked, useHostReady, useHostUpdate } from "./library/hostWindow";
+import { hostPublisher, inHost, useHostReady, useHostUpdate, useSharing } from "./library/hostWindow";
 import { People } from "./people/People";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
@@ -90,8 +90,7 @@ export default function App() {
   useHostReady();
   const publisher = hostPublisher() !== null;
   // GalWin : relier le PC au serveur est une option ; sans elle, ni partages ni publication (l'atelier, lui, reste)
-  const linked = useHostLinked();
-  const online = !inHost() || linked === true;
+  const online = useSharing();
   const views = [
     ...VIEWS.filter((v) => canEdit || (v !== ATELIER_VIEW && v !== PEOPLE_VIEW)),
     ...(!online ? [] : isOwner ? [SHARES_VIEW, MY_SHARES_VIEW] : [MY_SHARES_VIEW]),

@@ -4,8 +4,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Partages, lien secret réaffichable** : « Afficher le lien » et « Copier », dans la liste des partages et dans le partage, rendent le lien en cours sans le changer. Un lien créé avant cette version marche toujours mais ne se retrouve pas : « Nouveau lien » en crée un autre. Le jeton est désormais gardé en clair dans la base de l'instance, donc dans ses sauvegardes ; il est effacé avec le lien. Voir [Partages](docs/comptes.md#partages). (homelab#520)
+- **Partages faits depuis GalWin, sur le serveur** : l'écran Partages de GalWin gère les partages du serveur, avec ses comptes, et le lien secret s'ouvre partout ; jusqu'ici, un partage fait dans GalWin restait sur le PC et son lien ne marchait jamais. « Partager ce dossier » est dans le menu d'un dossier, sur le site aussi. Un dossier pas encore publié, ou modifié depuis, est signalé avec « Publier ». Les anciens partages locaux sont signalés, puis retirés à la demande. Le jeton du poste donne maintenant accès à la gestion des partages. **Mettre à jour le serveur avant GalWin.** Voir [GalWin](docs/galwin.md#partages). (homelab#519)
+- **Lien secret, adresse publique** : sur le site aussi, le lien porte l'adresse publique réglée dans la console, écran Réglages. Sans elle, rien ne change. (homelab#519)
+- **GalWin, délier puis relier ce PC** : « Délier ce PC » (Paramètres › Serveur) coupe la liaison sans relancer GalWin ni supprimer une photo, une fois tout synchronisé ; serveur injoignable ou perdu, c'est possible après un avertissement. Au retour, le PC fait référence : une photo exportée ou supprimée pendant la coupure ne revient pas, celles des téléphones arrivent. Mettre à jour le serveur avant GalWin. (homelab#518)
+- **GalWin, serveur injoignable** : Publier et « Traiter maintenant » restent visibles, désactivés, avec la raison. (homelab#518)
+
 ### Corrigé
 
+- **GalWin, relié à un serveur vide** : « Publier » disait « Rien de neuf depuis la dernière publication » et l'archive déjà envoyée à l'ancien serveur ne repartait pas. L'état de la publication et de l'archive est maintenant lié à un serveur. (homelab#518)
 - **Dossiers, ordre de l'atelier respecté** : un dossier, dans la bibliothèque comme dans une galerie de partage, s'ouvre dans l'ordre de ses fichiers, donc celui réglé dans l'atelier ou par « Changer l'ordre des photos », et par nom pour les autres photos. Il s'ouvrait par date, ce qui cachait cet ordre ; « Tri : date » reste au choix. Après un changement d'ordre ou son annulation, la grille est relue et les miniatures ne viennent plus d'un cache périmé.
 - **Miniatures après un changement d'ordre** : quand deux photos échangeaient leurs noms, une miniature était perdue et l'autre montrait la mauvaise photo ; une image préparée pour un partage pouvait aussi rester celle de l'ancienne photo. Les photos elles-mêmes n'ont jamais été touchées.
 - **GalWin, installation bloquée sur « Les dossiers sont déjà choisis »** : quand le moteur ne démarrait pas avec les dossiers choisis, ils étaient retenus quand même ; la vraie erreur disparaissait au clic suivant et un choix corrigé était ignoré, mode d'archive compris. Rien n'est plus retenu d'un échec, sa raison reste affichée et va dans `launcher.log`. (homelab#513)

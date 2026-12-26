@@ -112,6 +112,23 @@ def test_existing_shares_get_a_public_id_and_keep_their_scope(db):
         assert [len(x.people) for x in shares] == [1, 1]
 
 
+def test_links_made_before_keep_working_without_their_token(db):
+    """Migration b693e01248d0 (homelab#520) : l'empreinte et le périmètre restent, le jeton est inconnu."""
+    db.downgrade("3b8e5f07c1d4")
+    with db.engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO share (id, uid, name, created_at, secret_hash)"
+                " VALUES (1, 'aaaa', 'x', '2026-12-01 00:00:00', 'empreinte')"
+            )
+        )
+        c.execute(text("INSERT INTO share_user (share_id, user_id) VALUES (1, 7)"))
+    db.upgrade()
+    with db.session() as s:
+        x = s.scalars(select(Share)).one()
+        assert (x.secret_hash, x.secret_token, len(x.people)) == ("empreinte", None, 1)
+
+
 def test_roles_replace_profiles_without_losing_what_names_an_account(tmp_path):
     """Migration 7b3e02c4d9a1 (homelab#460) : la table des comptes est recréée, leurs sessions restent."""
     core = Database(sqlite_url(tmp_path / "core.db"), "core")
