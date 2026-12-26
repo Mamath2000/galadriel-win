@@ -79,7 +79,7 @@ le PC.
 | Écrivain unique | Seul GalWin modifie les fichiers de la bibliothèque ; le serveur la reçoit (Syncthing en réception seule). Syncthing n'a pas de notion de référence : un seul écrivain évite les conflits. |
 | Publication | Pas de synchronisation à l'aveugle : la bibliothèque reste en pause dans Syncthing ; GalWin montre l'**aperçu** (photos ajoutées, modifiées, supprimées, dossiers renommés), puis « Publier » reprend la synchro, attend la fin, remet en pause et demande au serveur de ranger ce qu'il a reçu. Voir [Publication](#publication). |
 | Moteur et interface | Python et front React dans WebView2 : **validé par le POC** (inutile de réécrire en .NET). |
-| Lot | Un seul propriétaire à la fois : le PC réclame le lot, le serveur ne le traite plus. |
+| Lot | Traité sur le PC seulement : le serveur n'a plus d'atelier (homelab#509), il n'y a donc rien à réclamer. |
 | Albums | Désactivés (homelab#509) : ils n'existent qu'en base, et la publication ne transporte que des fichiers. Rangez en dossiers. |
 | Favoris et dossiers | Dans un fichier caché par dossier, `.galadriel.json` (identité stable du dossier, favoris), écrit par GalWin : le serveur suit un dossier renommé ou déplacé dans GalWin sans perdre ses partages, favoris et tags. Voir [Bibliothèque](bibliotheque.md#identité-des-dossiers-et-favoris). |
 | Miniatures | Recalculées par le serveur à son scan, après chaque publication. |
@@ -277,7 +277,7 @@ l'installeur à une préversion GitHub.
 | G3 | Syncthing intégré | **Fait** (homelab#507) : archive par exécution (client et serveur), appairage par jeton de poste, transfert de l'arrivée vers l'atelier partagé en envoi-réception, Syncthing lancé par GalWin, « traiter maintenant ». Vérifié par `archive_selftest.py`, `syncthing_selftest.py` et `station_e2e.py` (vrai serveur, deux Syncthing). La bibliothèque passe à G4. |
 | G4 | Publication avec aperçu | **Fait** (homelab#508) : bibliothèque en pause, écran « Publier » (aperçu), reprise de la synchro, scan du serveur. Vérifié par `station_e2e.py` (publication vers un serveur vide, dossier partagé renommé puis republié, sauvegarde en cours). |
 | G5 | Serveur visualiseur | **Fait** (homelab#509) : rôle `viewer` / `editor`, routes de modification non montées sur le serveur, albums désactivés, favoris et identité des dossiers dans `.galadriel.json`. |
-| G6 | Atelier local | Réclamer des lots, trier, grouper, retoucher sur le PC. |
+| G6 | Atelier local | **Fait** (homelab#510) : trier, grouper, retoucher et exporter sur le PC, dans l'atelier partagé ; pas de lot à réclamer, le serveur n'a plus d'atelier. Miniatures recalculées par le serveur après publication. |
 | G7 | Paquet Windows | **Fait** (homelab#511) : moteur Python, exiftool et Syncthing embarqués, installeur, mise à jour en un clic, construits et essayés en CI. Voir [Paquet Windows](#paquet-windows). |
 | — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
 
