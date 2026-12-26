@@ -71,8 +71,9 @@ export function Shares() {
   const [link, setLink] = useState<{ id: string; link: string } | null>(null);
   const [rev, setRev] = useState(0); // après chaque action : un lien affiché peut avoir changé, il se referme
 
-  const load = useCallback(() => {
-    shares
+  const load = useCallback(async () => {
+    shares.stranded().then(setStranded).catch(() => {}); // ils se relisent à la prochaine ouverture
+    await shares
       .list()
       .then((r) => {
         setList(r.list);
@@ -82,9 +83,8 @@ export function Shares() {
         setList(null); // serveur injoignable : rien à montrer ni à modifier
         setError((e as Error).message);
       });
-    shares.stranded().then(setStranded).catch(() => {}); // ils se relisent à la prochaine ouverture
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => void load(), [load]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -92,7 +92,7 @@ export function Shares() {
     try {
       await fn();
       setRev((n) => n + 1);
-      load();
+      await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -121,7 +121,7 @@ export function Shares() {
       </div>
       {error && (
         <p className="error" role="alert">
-          {error} {!list && <button className="btn small" onClick={() => { setError(null); load(); }}>Réessayer</button>}
+          {error} {!list && <button className="btn small" disabled={busy} onClick={() => run(async () => {})}>Réessayer</button>}
         </p>
       )}
       {link && <LinkReveal link={link.link} onClose={() => setLink(null)} />}
@@ -133,6 +133,9 @@ export function Shares() {
             {f.label} <span>{count(f.value)}</span>
           </button>
         ))}
+        <button className="btn small share-refresh" disabled={busy} title="Relire la liste des partages" onClick={() => run(async () => {})}>
+          <span aria-hidden="true">↻</span> Actualiser
+        </button>
       </div>
 
       {list && shown.length === 0 && (

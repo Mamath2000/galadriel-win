@@ -1,9 +1,10 @@
 /* Partages (homelab#426, #427) */
 .shares-page { max-width: 1280px; }
-.share-filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
+.share-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
 .share-filter { height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--line-3); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .share-filter span { color: var(--muted); margin-left: 4px; }
 .share-filter.on { border-color: var(--accent); background: var(--active); color: var(--accent); font-weight: 600; }
+.share-refresh { margin-left: auto; }
 .share-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .share-row { display: grid; grid-template-columns: 2.2fr 1.6fr 1.1fr auto; gap: 16px; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .share-row:last-child { border-bottom: 0; }
