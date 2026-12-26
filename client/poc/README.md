@@ -29,7 +29,7 @@ fichier à me renvoyer (il ne contient ni photo ni mot de passe).
 
 `exiftool` et Syncthing sont téléchargés depuis exiftool.org (ou SourceForge) et GitHub ; l'empreinte SHA-256 de
 Syncthing est vérifiée, la signature GPG et l'empreinte d'exiftool ne le sont pas. Les données vont dans
-`%LOCALAPPDATA%\GalWin`.
+`%LOCALAPPDATA%\GalWin-dev`.
 
 ## Ce que le test vérifie
 

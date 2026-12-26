@@ -48,7 +48,7 @@ défaut. Le moteur local tourne alors **sans instance** ; elle n'est créée qu'
    | Atelier | Les lots en cours de tri et de retouche ; partagé avec le serveur si le PC y est relié | `GALADRIEL_ATELIER_GALWIN` |
    | Archive | Originaux, RAW et JSON après export, et où la garder (`archive_mode`, voir [Archive](#archive)) | `GALADRIEL_ARCHIVE_GALWIN` |
 
-   Refusés : un disque entier, deux dossiers identiques ou l'un dans l'autre, un dossier dans `%LOCALAPPDATA%\GalWin`,
+   Refusés : un disque entier, deux dossiers identiques ou l'un dans l'autre, un dossier dans celui des réglages de GalWin,
    un atelier qui n'est pas vide (sauf un atelier existant). Une bibliothèque, une boîte d'arrivée ou une archive qui
    contiennent déjà des photos conviennent. À la validation, l'instance et le compte du propriétaire local sont créés,
    le moteur est relancé avec ces dossiers, puis `config.json` est écrit. En cas d'échec, rien n'est retenu : la raison
@@ -320,8 +320,12 @@ même version que l'image du serveur. Il s'installe **pour l'utilisateur courant
 complémentaires, puis Exécuter quand même.
 
 Les réglages (`%LOCALAPPDATA%\GalWin`) et les photos sont ailleurs : ni la mise à jour ni la désinstallation n'y touchent.
-Un GalWin installé reprend donc les réglages d'un GalWin lancé depuis le dépôt ; pour garder les deux séparés, lancer
-celui du dépôt avec `client\galwin\run.ps1 --home DOSSIER`.
+Un GalWin réinstallé reprend donc ses réglages.
+
+**Installé et dépôt sont séparés** : un GalWin lancé depuis le dépôt range ses réglages dans `%LOCALAPPDATA%\GalWin-dev`
+(`--home DOSSIER` pour un autre). Sur un poste de développement, la première installation montre donc l'écran des
+dossiers comme ailleurs. Ne pas donner la même bibliothèque aux deux : GalWin est prévu pour être seul à y écrire. Un
+poste qui a lancé le dépôt avant cette séparation renomme une fois `GalWin` en `GalWin-dev`, avant d'installer.
 
 **Mise à jour** (`client/galwin/update.py`) : au lancement, puis toutes les 12 heures, GalWin lit la dernière release du
 dépôt. Une version plus récente est annoncée en haut de la fenêtre. « Installer et rouvrir » télécharge l'installeur,

@@ -61,7 +61,7 @@ def static_dir() -> Path | None:
 
 def default_data() -> Path:
     if IS_WIN:
-        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GalWin" / "data"
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GalWin-dev" / "data"
     return Path.home() / ".local" / "share" / "galwin" / "data"
 
 

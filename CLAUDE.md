@@ -33,7 +33,7 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
 - En local : `make check-server` / `make check-front` sur dev-hub ; `client\check.ps1` sous Windows (ce qui a changé ; `-All` : tout), sans `make`.
 - Docker, releases et accès ssh au serveur : sur dev-hub seulement (`make docker-*`, `make publish`).
 - Sessions cloud, sans exiftool : 3 échecs et 39 erreurs d'exiftool y sont attendus, à ne pas corriger.
-- Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin`,
+- Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin*`,
   `tools/`, `.venv/`). Le front construit (`frontend/dist`) n'est pas versionné : le construire avant `client\poc\run.ps1`.
 - `W:\Nos Photos` est la bibliothèque réelle de l'utilisateur : ne jamais y écrire depuis un test ou un script ; les tests
   utilisent un dossier temporaire.
