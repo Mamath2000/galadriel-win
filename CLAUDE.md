@@ -20,27 +20,19 @@ label `GALW`. Cadrage de GalWin : [docs/galwin.md](docs/galwin.md).
   fichiers texte avec `encoding="utf-8"` ; noms de fichiers donnés à exiftool en UTF-8 ; noms de groupe validés par
   `service.safe_group` (noms réservés Windows refusés). `client/poc/selftest.py` doit rester sans échec sous Windows.
 
-## Environnements de développement
+## Développement
 
-Un seul dépôt (GitHub, `main`), **deux clones**, un par machine ; ils ne se synchronisent que par `git pull` / `git push`,
-jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` / `$env:OS`) et rester dans sa zone.
+Application personnelle, pas un produit : **aller au plus simple**, les raccourcis sont permis tant que les photos ne risquent rien.
 
-| | dev-hub (Debian) | Poste Windows (`W:\galadriel-win`, NVMe local) |
-|---|---|---|
-| Zone | `server/`, `frontend/`, `docs/`, Docker, releases | `client/` (GalWin), tests de portabilité Windows |
-| Vérifier | `make check-server` ou `make check-front`, selon ce qui change | `client\check.ps1` (ne lance que ce qui est concerné ; `-All` : tout) ; pas de `make` |
-| Interdit | Rien de Windows à valider ici | `make docker-*`, `make publish` (Docker et l'accès ssh au serveur sont sur dev-hub) |
-
-- `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander (pas de merge ni de rebase décidé seul).
-- Un changement hors de sa zone passe par une **branche** (`feat/...`), à récupérer sur l'autre machine avant d'y toucher.
-- **C'est la CI qui vérifie** (`.github/workflows/ci.yml`) : sur chaque PR, elle ne teste que ce qui a changé (`server/` sous Linux et
-  Windows, `frontend/`, `client/` sous Windows ; rien pour la doc). CI verte = vérifié : ne pas demander à l'utilisateur de relancer
-  `make check`, `check.ps1` ou `selftest.ps1`. Pendant le travail, lancer seulement les tests concernés.
-- Une seule vérification à la main : l'interface, d'un coup d'œil dans le navigateur. Les essais GalWin tournent aussi en CI quand change
-  le code serveur dont ils dépendent (synchro, archive, publication, partages, comptes) : tenir à jour cette liste dans `ci.yml` et `check.ps1`.
-- Ne modifier `server/`, `frontend/` ou `client/` que si le changement demandé l'exige.
-- Les sessions cloud (sans exiftool ni Windows) ne remplacent pas la CI : 3 échecs et 39 erreurs d'exiftool y sont
-  attendus, à signaler comme non vérifié, pas à corriger.
+- **Travailler directement sur `main`**, sans branche ni PR. Deux clones, dev-hub (Debian) et le poste Windows (`W:\galadriel-win`), qui ne
+  se synchronisent que par git : `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander.
+- **Ne modifier et ne tester que le nécessaire** : lancer les tests du code touché, puis pousser. Ne pas attendre la CI, ne pas demander à
+  l'utilisateur de lancer `make check`, `check.ps1` ou `selftest.ps1`, ni de vérifier sur l'autre machine. Rien à tester pour la doc.
+- La CI teste à chaque push ce qui a changé (Linux) ; tout, Windows compris, pour une release (tag `v*`) ou à la main
+  (`gh workflow run ci.yml`), utile après un gros changement de GalWin ou de la synchro.
+- En local : `make check-server` / `make check-front` sur dev-hub ; `client\check.ps1` sous Windows (ce qui a changé ; `-All` : tout), sans `make`.
+- Docker, releases et accès ssh au serveur : sur dev-hub seulement (`make docker-*`, `make publish`).
+- Sessions cloud, sans exiftool : 3 échecs et 39 erreurs d'exiftool y sont attendus, à ne pas corriger.
 - Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin`,
   `tools/`, `.venv/`). Le front construit (`frontend/dist`) n'est pas versionné : le construire avant `client\poc\run.ps1`.
 - `W:\Nos Photos` est la bibliothèque réelle de l'utilisateur : ne jamais y écrire depuis un test ou un script ; les tests

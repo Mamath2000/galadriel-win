@@ -96,7 +96,7 @@ et a dû être réécrite.
 ## Vérification
 
 - `make check-server` (ruff, pytest) ou `make check-front` (`tsc`, build), selon ce qui change, passe avant de déclarer un lot
-  terminé ; la CI refait le reste sur la PR.
+  terminé ; la CI refait ces tests à chaque push.
 - `make check` ne dit rien du rendu et il n'y a **pas de tests front** : tout changement d'interface se vérifie dans un
   navigateur (`make dev`), à 390 px et en grand écran.
 - Le compte rendu dit ce qui a été vérifié **et ce qui ne l'a pas été**. Ne jamais affirmer qu'une chose marche sans

@@ -1,9 +1,12 @@
 name: CI
 
+# Every push: the Linux tests of what changed. A release (tag) or a run by hand: everything, Windows included.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 # Read-only token: the CI publishes nothing (the Docker images are pushed by `make docker-release`, see docs/developpement.md).
 permissions:
@@ -12,13 +15,12 @@ permissions:
 # Actions pinned by commit SHA (a tag can be moved), kept up to date by Dependabot (.github/dependabot.yml).
 # On Linux, Python comes from the runner (3.12, the project needs >= 3.11); on Windows, 3.13 as shipped with GalWin.
 jobs:
-  # Only what a change can break is tested; a change to this file or to the Makefile runs everything.
+  # No previous commit to compare with (tag, run by hand): everything is tested.
   changes:
     runs-on: ubuntu-latest
     outputs:
       server: ${{ steps.diff.outputs.server }}
       front: ${{ steps.diff.outputs.front }}
-      client: ${{ steps.diff.outputs.client }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,8 +35,6 @@ jobs:
           area() { if grep -qE "^(Makefile$|\.github/workflows/ci\.yml$|$2)" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi | tee -a "$GITHUB_OUTPUT"; }
           area server 'server/|tools/|docker-release\.sh$|compose\.sample\.yml$'
           area front 'frontend/'
-          # GalWin, and the server code its end-to-end tests go through (same list in client/check.ps1)
-          area client 'client/|server/app/(sync|auth)/|server/app/(archive|backup|hub|instance|instance_app|registry|shares)\.py$|server/app/atelier/(execute|inbox|transfer)\.py$|server/app/library/(ops|ops_api|publish)\.py$|server/app/console/(__main__|hosting|syncthing)\.py$'
 
   server:
     needs: changes
@@ -62,8 +62,7 @@ jobs:
 
   # Portability of the server, which GalWin runs on the PC.
   server-windows:
-    needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -97,8 +96,7 @@ jobs:
 
   # The installer has its own workflow (galwin.yml).
   client:
-    needs: changes
-    if: needs.changes.outputs.client == 'true'
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
