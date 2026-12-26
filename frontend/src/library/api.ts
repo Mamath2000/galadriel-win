@@ -166,6 +166,7 @@ export interface PublishPreview {
   /** Dossiers (`rel_path`) jamais publiés, et ceux qui ont changé depuis la dernière publication (homelab#519). */
   folders: { new: string[]; changed: string[] };
   files: number; // fichiers à envoyer, `.galadriel.json` et RAW compris
+  kept?: number; // fichiers du serveur qui ne viennent pas de ce PC : laissés en place (homelab#518)
   pending: boolean;
 }
 

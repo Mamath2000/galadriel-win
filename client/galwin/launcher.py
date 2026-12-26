@@ -42,8 +42,8 @@ from pathlib import Path
 import firstrun
 import station as station_mod
 import windowed
+from archive_sync import ArchiveSync, describe
 from archive_sync import build as build_archive_sync
-from archive_sync import describe
 from common import (
     NO_WINDOW,
     PACKAGED,
@@ -151,7 +151,10 @@ class LocalEngine:
         raise RuntimeError("connexion au moteur local refusée")
 
     def running(self) -> bool:
-        return bool(self._call(lambda: self.api.get("/api/atelier/execute")).get("running"))
+        return bool(self.get("/api/atelier/execute").get("running"))
+
+    def get(self, path: str) -> dict:
+        return self._call(lambda: self.api.get(path))
 
     def post(self, path: str) -> dict:
         return self._call(lambda: self.api.post(path, {}))
@@ -244,7 +247,7 @@ def start_station(home: Path, cfg: Config):
 def station_start(home: Path, cfg: Config, st) -> None:
     """En tâche de fond, au lancement : appairage relu avec le jeton (ID du serveur, dossier). Rien de
     bloquant : un serveur injoignable ou un jeton révoqué est seulement signalé."""
-    if not cfg.remote_url:
+    if not cfg.remote_url or station_mod.Pairing.load(home) is None:
         return
     if station_mod.load_token(home) is None:
         print("Serveur : jeton du poste absent ou illisible, archive et transfert en attente (station.py pair)")
@@ -252,7 +255,9 @@ def station_start(home: Path, cfg: Config, st) -> None:
     try:
         if st is not None:
             pairing = station_mod.refresh(home, cfg, st.my_id())
-            if pairing is not None:
+            with station_mod.STATE_LOCK:  # le PC a pu être délié pendant la demande : Syncthing ne reprend rien
+                if pairing is None or station_mod.Pairing.load(home) is None:
+                    return
                 station_mod.configure(st, home, cfg, pairing, pause_library=False)  # la pause vient du lancement
                 if station_mod.forget_old_secret(home):  # appairage relu : l'ancien mot de passe gardé ne sert plus
                     print("Serveur : remote.secret, qui ne sert plus, est supprimé", flush=True)
@@ -359,9 +364,10 @@ class Engine:
 class Services:
     """Ce qui tourne à côté du moteur une fois GalWin installé : appairage relu, transfert, envoi de l'archive."""
 
-    def __init__(self, home: Path, cfg: Config, engine: Engine, local: LocalEngine, st, done: threading.Event):
-        self.home, self.cfg, self.engine, self.local, self.st, self.done = home, cfg, engine, local, st, done
-        self.archive_started = False
+    def __init__(self, home: Path, cfg: Config, engine: Engine, local: LocalEngine, st):
+        self.home, self.cfg, self.engine, self.local, self.st = home, cfg, engine, local, st
+        self.archive: ArchiveSync | None = None  # l'envoi en cours, None s'il n'y en a pas
+        self._archive_stop = threading.Event()
 
     def start(self) -> None:
         if not self.engine.installed:
@@ -372,12 +378,36 @@ class Services:
     def start_archive(self) -> None:
         """Envoi de l'archive au serveur (`archive_mode` both / remote) : seulement une fois le PC relié, la liaison
         étant facultative ; jusque-là l'archive reste sur ce PC."""
-        if self.archive_started or not self.engine.installed or not self.cfg.remote_url:
+        if self.archive is not None or not self.engine.installed or not self.cfg.remote_url:
+            return
+        if station_mod.Pairing.load(self.home) is None:
             return
         sync = build_archive_sync(self.home, self.cfg, self.engine.archive_dir(), busy=self.local.running)
         if sync:
-            self.archive_started = True
-            threading.Thread(target=archive_loop, args=(sync, self.done), daemon=True).start()
+            self.archive, self._archive_stop = sync, threading.Event()
+            threading.Thread(target=archive_loop, args=(sync, self._archive_stop), daemon=True).start()
+
+    def stop_archive(self) -> None:
+        """Plus de passe après celle en cours (homelab#518) ; `start_archive` la relance une fois le PC relié."""
+        self._archive_stop.set()
+        self.archive = None
+
+
+def assemble(home: Path, cfg: Config, engine: Engine, st):
+    """Ce qui relie la fenêtre au moteur et au serveur : `(local, publisher, link, services)`."""
+    local = LocalEngine(engine.url.rstrip("/"), cfg.owner, lambda: engine.password)
+    publisher = Publisher(home, cfg, st, local.post)
+    services = Services(home, cfg, engine, local, st)
+    link = Link(
+        home,
+        cfg,
+        st,
+        on_started=lambda started: setattr(publisher, "st", started),
+        publisher=publisher,
+        engine=local,
+        services=services,
+    )
+    return local, publisher, link, services
 
 
 def open_window(
@@ -466,6 +496,14 @@ def open_window(
                 services.start_archive()
             return answer
 
+        def server_unlink_check(self) -> dict:
+            """« Délier ce PC » (homelab#518) : est-ce possible, et que faut-il savoir avant ?"""
+            return link.unlink_check()
+
+        def server_unlink(self, force: bool = False) -> dict:
+            """« Délier ce PC », confirmé ; `force` : le serveur ne répond pas, on délie quand même."""
+            return link.unlink(bool(force))
+
         def server_shares(self, method: str, path: str, body: dict | None = None) -> dict:
             """Écran Partages (homelab#519) : les partages du serveur, avec le jeton du poste."""
             return link.shares(method, path, body)
@@ -529,7 +567,8 @@ def main() -> int:
     if engine.installed:
         print(f"Bibliothèque : {cfg.library_path() or home / 'data' / 'instances' / INSTANCE / 'library'}")
         print(
-            f"Archive : {cfg.archive_mode}" + (f" ({cfg.remote_url})" if cfg.archive_mode != "local" else " (PC seul)")
+            f"Archive : {cfg.archive_mode}"
+            + (f" ({cfg.remote_url or 'aucun serveur'})" if cfg.archive_mode != "local" else " (PC seul)")
         )
     else:
         print("Premier lancement : écran d'installation dans la fenêtre")
@@ -541,10 +580,7 @@ def main() -> int:
     try:
         engine.start()
         print(f"GalWin : {engine.url}", flush=True)
-        local = LocalEngine(engine.url.rstrip("/"), cfg.owner, lambda: engine.password)
-        publisher = Publisher(home, cfg, st, local.post)
-        link = Link(home, cfg, st, on_started=lambda started: setattr(publisher, "st", started))
-        services = Services(home, cfg, engine, local, st, done)
+        local, publisher, link, services = assemble(home, cfg, engine, st)
         if a.publish:  # sans fenêtre : l'appairage relu, puis la publication
             station_start(home, cfg, st)
             answer = publisher.run()
@@ -571,6 +607,8 @@ def main() -> int:
         pass
     finally:
         done.set()
+        if link is not None and link.services is not None:
+            link.services.stop_archive()
         engine.stop()
         if link is not None and link.st is not None and link.st is not st:
             link.st.stop()

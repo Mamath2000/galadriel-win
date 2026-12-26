@@ -6,6 +6,8 @@ Une publication enchaîne :
 
 1. le serveur est-il en sauvegarde ? (`backup_in_progress` de `GET /api/sync/station`) : si oui, rien ne part ;
 2. le moteur local écrit l'identité de chaque dossier et note l'état de la bibliothèque (`publish/prepare`) ;
+   si le PC vient d'être relié (homelab#518), le serveur range d'abord dans sa corbeille ce que le PC n'a plus ou a
+   changé pendant la coupure, Syncthing ayant perdu l'historique des suppressions ;
 3. Syncthing reprend le dossier, le relit et l'envoie ; on attend que le serveur ait tout (100 %), puis **pause** ;
 4. le serveur range ce qu'il a reçu (`POST /api/library/scan`, jeton du poste) et refait ses miniatures ;
 5. le moteur local note la publication (`publish/done`) : l'aperçu suivant repart de là.
@@ -41,6 +43,19 @@ class Publisher:
         self.home, self.cfg, self.st, self.engine = home, cfg, st, engine
         self._lock = threading.Lock()
         self._state = {"running": False, "step": "", "progress": None, "ok": None, "message": ""}
+        self._held = False  # on délie le PC : aucune publication ne part
+
+    def hold(self) -> bool:
+        """Bloque toute publication le temps de délier le PC ; faux si une publication est en cours."""
+        with self._lock:
+            if self._state["running"]:
+                return False
+            self._held = True
+            return True
+
+    def release(self) -> None:
+        with self._lock:
+            self._held = False
 
     def status(self) -> dict:
         with self._lock:
@@ -55,6 +70,8 @@ class Publisher:
         with self._lock:
             if self._state["running"]:
                 return dict(self._state)
+            if self._held:
+                return {**self._state, "ok": False, "message": "Ce PC est en train d'être délié du serveur."}
             self._state.update(running=True, step="", progress=None, ok=None, message="")
         threading.Thread(target=self._run, name="publication", daemon=True).start()
         return self.status()
@@ -63,6 +80,8 @@ class Publisher:
         with self._lock:
             if self._state["running"]:
                 return {"ok": False, "message": "Une publication est déjà en cours."}
+            if self._held:
+                return {"ok": False, "message": "Ce PC est en train d'être délié du serveur."}
             self._state.update(running=True)
         return self._run()
 
@@ -101,6 +120,7 @@ class Publisher:
 
         self._set(step="prepare")
         preview = self.engine("/api/library/publish/prepare")
+        self._put_aside(api, preview.get("aside") or {})
         self._set(step="send", progress=0.0)
         self._send(pairing)
         self._set(step="scan", progress=None)
@@ -108,6 +128,19 @@ class Publisher:
         self._set(step="done")
         self.engine("/api/library/publish/done")
         return summary(preview)
+
+    def _put_aside(self, api: station_mod.StationApi, files: dict) -> None:
+        """Première publication après une liaison : ces fichiers vont dans la corbeille du serveur (30 jours). Un
+        fichier qui n'est plus tel que le serveur l'avait listé reste : Syncthing en gardera alors les deux versions."""
+        if not files:
+            return
+        try:
+            status, body = api.post("/api/sync/station/aside", {"library": files})
+        except station_mod.Unreachable as e:
+            why = "il fait sa sauvegarde" if "backup_in_progress" in str(e) else "il est injoignable"
+            raise Postponed(f"Le serveur ne peut pas recevoir la publication, {why} : réessayer plus tard.") from None
+        if status != 200:
+            raise Postponed(f"Le serveur refuse de préparer la publication ({body.get('detail', status)}).")
 
     def _send(self, p: station_mod.Pairing) -> None:
         """Reprise du dossier, envoi complet, pause remise quoi qu'il arrive."""

@@ -14,6 +14,8 @@ label `GALW`. Cadrage de GalWin : [docs/galwin.md](docs/galwin.md).
   l'aveugle (aperçu des changements avant publication).
 - **Partages** (homelab#519) : ceux du serveur, jamais de la base du PC ; `frontend/src/shares/api.ts` passe toutes ses demandes par
   `ask()` (page ou pont `server_shares`), et un dossier du PC se retrouve sur le serveur par son identité, pas par son numéro.
+- **Délier, relier** (homelab#518) : un dossier retiré de Syncthing puis redéclaré oublie les suppressions. Ne jamais retirer ni redéclarer
+  un dossier `galadriel.*` hors de `link.py` / `relink.py`, ni écrire `station.json` avant la reprise ; dans le doute, ne rien ranger sur le serveur.
 - Code portable Windows : renommer, remplacer, supprimer via `app/fsutil.py` (nouvelle tentative sur un fichier ouvert) ;
   fichiers texte avec `encoding="utf-8"` ; noms de fichiers donnés à exiftool en UTF-8 ; noms de groupe validés par
   `service.safe_group` (noms réservés Windows refusés). `client/poc/selftest.py` doit rester sans échec sous Windows.

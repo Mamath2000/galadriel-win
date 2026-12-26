@@ -4,6 +4,8 @@ la console sur un faux Syncthing qui reproduit les comportements vérifiés dans
 from __future__ import annotations
 
 import copy
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -607,7 +609,6 @@ def test_the_station_token_opens_its_routes_and_nothing_else(world):
         ("GET", "/api/auth/me"),
         ("GET", "/api/shares/mine"),
         ("PATCH", "/api/sync/station"),
-        ("DELETE", "/api/sync/station"),
     ):
         assert pc.request(method, url, json={"transfer_delay": 0}).status_code == 401, (method, url)
     for bad in ("galwin.test.faux", "galwin.autre.faux", "pas-un-jeton", ""):
@@ -690,6 +691,73 @@ def test_removing_the_station_revokes_its_token_and_its_folder(world):
     sync.run_once()
     assert ATELIER not in st.folders and LIBRARY not in st.folders and PC not in st.devices
     assert shared_with(st, "abc-123") == {SERVER, PHONE} and PHONE in st.devices
+
+
+def test_the_station_unlinks_itself(world):
+    """« Délier ce PC » (homelab#518) : avec son seul jeton ; il ne vaut plus rien ensuite."""
+    app, st, sync, owner, operator, reader = world
+    enable(sync, owner)
+    pc = paired(world)
+    sync.run_once()
+    for client in (operator, reader):
+        assert client.delete("/api/sync/station").status_code == 403
+        assert client.get("/api/sync/station/files").status_code == 403
+        assert client.post("/api/sync/station/aside", json={}).status_code == 403
+    known = pc.get("/api/sync/station").json()["server_id"]
+    assert known and known == owner.get("/api/sync/station").json()["server_id"]
+    assert pc.delete("/api/sync/station").json()["station"] is None
+    for method, url in (("GET", "/api/sync/station"), ("GET", "/api/shares"), ("DELETE", "/api/sync/station")):
+        assert pc.request(method, url).status_code == 401, url
+    assert owner.get("/api/sync/station/files").json()["detail"] == "station_not_found"
+    assert owner.post("/api/sync/station/aside", json={}).json()["detail"] == "station_not_found"
+    sync.run_once()
+    assert ATELIER not in st.folders and LIBRARY not in st.folders and PC not in st.devices
+    # relié de nouveau : le même serveur se reconnaît
+    assert declare(owner).json()["server_id"] == known
+
+
+def test_what_the_pc_no_longer_has_goes_to_the_trash_and_nothing_else(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    pc = paired(world)
+    atelier, library = inst(app).paths.atelier, inst(app).paths.library
+    made = {
+        atelier / "lot" / "été.jpg": b"a",
+        atelier / "lot2" / "b.jpg": b"b",
+        atelier / "plan.json": b"{}",
+        atelier / ".personnes" / "people.db": b"p",
+        atelier / ".stversions" / "lot" / "été.jpg": b"ancienne version",
+        atelier / ".plan.json.x.tmp": b"t",
+        library / "2001" / "c.jpg": b"c",
+    }
+    for path, data in made.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    os.utime(atelier / "lot" / "été.jpg", (1, 1))
+    listed = pc.get("/api/sync/station/files").json()
+    assert set(listed["atelier"]) == {"lot/été.jpg", "lot2/b.jpg", "plan.json", ".personnes/people.db"}
+    assert set(listed["library"]["files"]) == {"2001/c.jpg"} and listed["library"]["folders"] == {}
+
+    (atelier / "lot2" / "b.jpg").write_bytes(b"changee depuis la liste")
+    wanted = {
+        "atelier": {
+            "lot/été.jpg": listed["atelier"]["lot/été.jpg"],
+            "lot2/b.jpg": listed["atelier"]["lot2/b.jpg"],
+            "../../../secret": [1, 1],
+            ".stversions/lot/été.jpg": [16, 1],
+            "partie.jpg": [1, 1],
+        },
+        "library": {"2001/c.jpg": listed["library"]["files"]["2001/c.jpg"]},
+    }
+    assert pc.post("/api/sync/station/aside", json=wanted).json() == {"aside": 2, "changed": ["lot2/b.jpg"]}
+    assert (
+        not (atelier / "lot").exists() and (atelier / "lot2" / "b.jpg").is_file() and (atelier / "plan.json").is_file()
+    )
+    kept = sorted((atelier / ".stversions" / "lot").iterdir())
+    assert sorted(p.read_bytes() for p in kept) == [b"a", b"ancienne version"], "jamais d'écrasement"
+    fresh = next(p for p in kept if p.read_bytes() == b"a")
+    assert time.time() - fresh.stat().st_mtime < 60, "les 30 jours partent d'aujourd'hui"
+    assert (library / ".stversions" / "2001" / "c.jpg").read_bytes() == b"c" and library.is_dir()
 
 
 def test_a_phone_cannot_take_the_id_of_the_atelier_folder(world):

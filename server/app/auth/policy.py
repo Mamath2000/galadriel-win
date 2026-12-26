@@ -9,8 +9,8 @@ Niveaux :
   session   tout compte connecté : son compte, son mot de passe, ses sessions
   shared    un partage : la garde du partage décide (compte nommé, propriétaire ou cookie d'un lien secret)
   station   le PC GalWin (homelab#507) : son jeton de poste (`Authorization: Bearer`), ou la session du propriétaire ;
-            l'archive, le transfert de la boîte d'arrivée, l'appairage, le scan après publication et la gestion des
-            partages (homelab#519), rien d'autre
+            l'archive, le transfert de la boîte d'arrivée, l'appairage (et se délier, homelab#518), le scan après
+            publication et la gestion des partages (homelab#519), rien d'autre
   reader    consultation de la bibliothèque : tous les rôles
   operator  écritures de la bibliothèque, albums, corbeille, originaux, atelier d'import : opérateur et propriétaire
   owner     utilisateurs, paramètres, état et journal de l'instance, partages : propriétaire seulement
@@ -101,11 +101,14 @@ _add("operator", "POST,DELETE", "/api/sync/pairing")
 _add("operator", "DELETE", "/api/sync/devices/{device_id}", "/api/sync/folders/{sync_folder}")
 _add("operator", "POST", "/api/sync/folders/{sync_folder}/accept")
 
-# PC GalWin du propriétaire (homelab#507) : appairage (jeton de poste), état, « traiter maintenant ». Le délai et le
-# retrait du poste demandent la session du propriétaire.
+# PC GalWin du propriétaire (homelab#507) : appairage (jeton de poste), état, « traiter maintenant ». Le délai
+# demande la session du propriétaire.
 _add("station", "GET", "/api/sync/station")
 _add("station", "POST", "/api/sync/station/pair", "/api/sync/station/process")
-_add("owner", "PATCH,DELETE", "/api/sync/station")
+_add("station", "DELETE", "/api/sync/station")  # le PC se délie lui-même (homelab#518)
+_add("station", "GET", "/api/sync/station/files")
+_add("station", "POST", "/api/sync/station/aside")  # vers la corbeille de 30 jours, jamais supprimé
+_add("owner", "PATCH", "/api/sync/station")
 
 # Paramètres de l'instance : synchro de tous les téléphones, état et journal.
 _add("owner", "GET,PUT", "/api/settings/sync")

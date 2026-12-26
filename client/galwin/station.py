@@ -29,8 +29,10 @@ import os
 import re
 import socket
 import sys
+import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,7 +72,17 @@ PAIR_HINTS = {
     "invalid_credentials": "identifiant ou mot de passe refusé",
     "sync_disabled": "activer d'abord la synchro dans les Paramètres du serveur",
     "sync_unavailable": "la console du serveur n'a pas encore joint Syncthing",
+    "backup_in_progress": "le serveur fait sa sauvegarde, réessayer dans quelques minutes",
+    # homelab#518
+    "other_server": "ce PC est déjà relié à un autre serveur, ou le serveur a été réinstallé : le délier d'abord",
+    "unlink_first": "le serveur ne connaît plus ce PC : le délier d'abord, puis le relier",
+    "server_too_old": "mettre d'abord le serveur à jour : il ne sait pas encore reprendre un PC délié",
+    "atelier_missing": "l'atelier ou la bibliothèque de ce PC est introuvable (disque absent ?). Le serveur croirait "
+    "que tout a été supprimé : retrouver ces dossiers, puis relier",
+    "files_changed": "l'atelier du serveur change en ce moment, réessayer dans une minute",
 }
+# Écriture de `station.json` : l'appairage relu en tâche de fond ne doit pas ressusciter un PC qu'on délie
+STATE_LOCK = threading.RLock()
 
 
 class Unreachable(Exception):
@@ -157,6 +169,19 @@ class Pairing:
     server_addresses: list[str]
     library_id: str = ""  # dossier de la bibliothèque (homelab#508) ; vide : serveur d'avant G4
     library_label: str = ""
+    server_id: str = ""  # identité de l'instance sur ce serveur (homelab#518) ; vide : serveur plus ancien
+
+    @property
+    def key(self) -> str:
+        """Le serveur auquel se rapportent les états gardés sur ce PC (archive déjà envoyée…)."""
+        return self.server_id or self.server_device_id
+
+    def elsewhere(self, server_device_id: str, server_id: str) -> bool:
+        """Un autre serveur, une autre instance, ou un Syncthing réinstallé : l'historique des suppressions ne vaut
+        plus, il faut délier puis relier."""
+        if server_device_id and server_device_id != self.server_device_id:
+            return True
+        return bool(self.server_id and server_id and server_id != self.server_id)
 
     @staticmethod
     def file(home: Path) -> Path:
@@ -196,6 +221,7 @@ def from_answer(body: dict) -> Pairing:
         list(body.get("server_addresses") or ["dynamic"]),
         str(library.get("id") or ""),
         str(library.get("label") or ""),
+        str(body.get("server_id") or ""),
     )
 
 
@@ -252,9 +278,21 @@ def configure(st, home: Path, cfg: Config, p: Pairing, *, pause_library: bool = 
         st.add_folder(p.library_id, p.library_label, library, "sendonly", [p.server_device_id], paused=paused)
 
 
-def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, password: str) -> Pairing:
+def pair(
+    home: Path,
+    cfg: Config,
+    device_id: str,
+    *,
+    name: str,
+    replace: bool,
+    password: str,
+    resume: Callable[[Path, Config, StationApi, Pairing], None] | None = None,
+) -> Pairing:
     """Appairage : connexion du propriétaire le temps de l'appel, puis jeton gardé chiffré. `password` n'est ni gardé
-    ni écrit ; il n'est envoyé une seconde fois que pour un remplacement (`replace`). Lève `Refused`, `Unreachable`."""
+    ni écrit ; il n'est envoyé une seconde fois que pour un remplacement (`replace`). Lève `Refused`, `Unreachable`.
+
+    `resume` (`relink.resume`) : la reprise d'un PC qui n'était pas relié, faite **avant** d'écrire l'appairage ; si
+    elle échoue, le PC reste non relié et Syncthing ne reçoit aucun dossier."""
     if not cfg.remote_url or not cfg.remote_user:
         raise SystemExit("Renseigner `remote_url` et `remote_user` dans config.json d'abord.")
     base = cfg.remote_url.rstrip("/")
@@ -263,7 +301,17 @@ def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, p
     status, body = call(opener, json_request(base + "/api/auth/login", login))
     if status != 200:
         raise Refused(status, str(body.get("detail", "")))
+    current = Pairing.load(home)
     try:
+        if current is not None:  # déjà relié : au même serveur seulement
+            status, seen = call(opener, json_request(base + "/api/sync/station"))
+            if status == 200 and current.elsewhere(
+                str(seen.get("server_device_id") or ""), str(seen.get("server_id") or "")
+            ):
+                raise Refused(409, "other_server")
+            # retiré du serveur, ou remplacé : son Syncthing a oublié les suppressions, il faut la reprise (`relink.py`)
+            if status == 200 and (seen.get("station") or {}).get("device_id") != device_id:
+                raise Refused(409, "unlink_first")
         payload = {"device_id": device_id, "name": name, "replace": replace}
         if replace:
             payload["password"] = password
@@ -272,16 +320,27 @@ def pair(home: Path, cfg: Config, device_id: str, *, name: str, replace: bool, p
             raise Refused(status, str(body.get("detail", "")))
     finally:
         call(opener, json_request(base + "/api/auth/logout", {}))  # la session ne sert qu'à cet appel
-    save_secret(home / TOKEN_FILE, body["token"])
     p = from_answer(body)
-    p.save(home)
+    if current is None and resume is not None:
+        resume(home, cfg, StationApi(base, body["token"]), p)
+    with STATE_LOCK:
+        save_secret(home / TOKEN_FILE, body["token"])
+        p.save(home)
     return p
+
+
+def unpair(home: Path) -> None:
+    """Efface l'appairage et le jeton : à partir d'ici, le PC n'est plus relié (homelab#518)."""
+    with STATE_LOCK:
+        Pairing.file(home).unlink(missing_ok=True)
+        (home / TOKEN_FILE).unlink(missing_ok=True)
 
 
 def refresh(home: Path, cfg: Config, device_id: str) -> Pairing | None:
     """Au lancement, avec le jeton : relit l'ID du serveur et le dossier (idempotent, aucun nouveau jeton). None si le
-    serveur est injoignable (on garde `station.json`). Lève `Revoked` si le jeton ne vaut plus, `Refused` si ce n'est
-    plus le poste déclaré (PC réinstallé : refaire l'appairage)."""
+    serveur est injoignable (on garde `station.json`) ou si le PC a été délié entre-temps. Lève `Revoked` si le jeton ne
+    vaut plus, `Refused` si ce n'est plus le poste déclaré (PC réinstallé : refaire l'appairage) ou plus le même serveur
+    (`other_server` : l'historique des suppressions ne vaut plus, délier puis relier)."""
     api = station_api(home, cfg)
     if api is None:
         return None
@@ -294,7 +353,13 @@ def refresh(home: Path, cfg: Config, device_id: str) -> Pairing | None:
     if status != 200:
         raise Refused(status, str(body.get("detail", "")))
     p = from_answer(body)
-    p.save(home)
+    with STATE_LOCK:
+        current = Pairing.load(home)
+        if current is None or load_token(home) != api.token:
+            return None
+        if current.elsewhere(p.server_device_id, p.server_id):
+            raise Refused(409, "other_server")
+        p.save(home)
     return p
 
 
@@ -360,16 +425,37 @@ def shares_call(home: Path, cfg: Config, method: str, path: str, body: object | 
     return {"status": status, "body": answer, "address": api.base, "error": ""}
 
 
+UNREACHABLE = "Serveur injoignable pour l'instant."
+UNKNOWN_PC = "Le serveur ne reconnaît plus ce PC : le délier, puis le relier (Paramètres › Serveur)."
+OTHER_SERVER = "Ce n'est plus le même serveur (réinstallé ?) : délier ce PC, puis le relier (Paramètres › Serveur)."
+
+
+def server_problem(home: Path, cfg: Config) -> str:
+    """Pourquoi les fonctions du serveur ne marchent pas en ce moment, à montrer tel quel ; vide si tout va."""
+    return _read_station(home, cfg)[1]
+
+
+def _read_station(home: Path, cfg: Config) -> tuple[dict, str]:
+    pairing, api = Pairing.load(home), station_api(home, cfg)
+    if pairing is None:
+        return {}, ""
+    if api is None:
+        return {}, UNKNOWN_PC
+    try:
+        body = api.get("/api/sync/station", timeout=10)
+    except Revoked:
+        return {}, UNKNOWN_PC
+    except (Unreachable, Refused):
+        return {}, UNREACHABLE
+    if pairing.elsewhere(str(body.get("server_device_id") or ""), str(body.get("server_id") or "")):
+        return body, OTHER_SERVER
+    return body, ""
+
+
 def server_inbox(home: Path, cfg: Config) -> dict:
     """Ce qui attend sur le serveur (homelab#514), en nombres. Serveur injoignable ou trop ancien, jeton refusé :
-    rien en attente, jamais d'exception (la fenêtre le relit sans cesse)."""
-    body: dict = {}
-    api = station_api(home, cfg)
-    if api is not None:
-        try:
-            body = api.get("/api/sync/station", timeout=10)
-        except (Unreachable, Refused):
-            pass
+    rien en attente et `problem` dit pourquoi, jamais d'exception (la fenêtre le relit sans cesse)."""
+    body, problem = _read_station(home, cfg)
     inbox = body.get("inbox") or {}
     return {
         "receiving": int(inbox.get("receiving") or 0),
@@ -378,6 +464,7 @@ def server_inbox(home: Path, cfg: Config) -> dict:
         "transfer_at": inbox.get("transfer_at"),
         "transferring": bool((body.get("transfer") or {}).get("running")),
         "backup": bool(body.get("backup_in_progress")),
+        "problem": problem,
     }
 
 
@@ -396,6 +483,7 @@ def main() -> int:
     home = a.home.resolve()
     cfg = Config.load(home)
     if a.command == "pair":
+        import relink  # ces deux modules importent celui-ci
         from syncthing import Syncthing
 
         if not (home / "data" / "instances" / INSTANCE).is_dir():
@@ -406,7 +494,17 @@ def main() -> int:
             device = st.my_id()
             password = getpass.getpass(f"Mot de passe de « {cfg.remote_user} » sur {cfg.remote_url} (non gardé) : ")
             try:
-                p = pair(home, cfg, device, name=a.name or station_name(cfg), replace=a.replace, password=password)
+                if Pairing.load(home) is None:
+                    relink.clean(st)
+                p = pair(
+                    home,
+                    cfg,
+                    device,
+                    name=a.name or station_name(cfg),
+                    replace=a.replace,
+                    password=password,
+                    resume=relink.resume,
+                )
             except Refused as e:
                 hint = PAIR_HINTS.get(e.code, "")
                 if e.code == "station_exists":

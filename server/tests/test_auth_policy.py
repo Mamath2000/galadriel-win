@@ -108,6 +108,8 @@ def test_what_separates_the_three_roles():
         (owner, "POST", "/api/sync/station/pair"),
         (owner, "PUT", "/api/archive/files"),
         (owner, "DELETE", "/api/sync/station"),
+        (owner, "GET", "/api/sync/station/files"),  # reprise après une coupure (homelab#518)
+        (owner, "POST", "/api/sync/station/aside"),
         (owner, "POST", "/api/library/scan"),  # après une publication de GalWin (homelab#508)
     ):
         assert {r for r in LEVELS if authorize(r, method, pattern)} == who, (method, pattern)

@@ -153,6 +153,7 @@ function ServerPanel({ state: s, asking, onProcess }: { state: ServerInbox; aski
   }
   if (s.receiving > 0) lines.push(`${files(s.receiving)} en cours de réception sur le serveur`);
   if (s.sending > 0) lines.push(`${files(s.sending)} en cours d'envoi vers ce PC`);
+  if (s.problem) lines.push(`${s.problem} Les photos des téléphones arriveront à son retour.`);
   if (s.unreadable > 0) lines.push(`${files(s.unreadable)} ${s.unreadable > 1 ? "illisibles ou incomplets, restés" : "illisible ou incomplet, resté"} sur le serveur`);
   if (lines.length === 0) return null;
   return (
@@ -162,8 +163,8 @@ function ServerPanel({ state: s, asking, onProcess }: { state: ServerInbox; aski
           <h2>{lines[0]}</h2>
           {lines.slice(1).map((l) => <span key={l} className="at-meta">{l}</span>)}
         </div>
-        {s.waiting > 0 && !s.transferring && !s.backup && (
-          <button className="btn primary" onClick={onProcess} disabled={asking} title="Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure prévue">
+        {(s.problem || (s.waiting > 0 && !s.transferring && !s.backup)) && (
+          <button className="btn primary" onClick={onProcess} disabled={asking || !!s.problem} title={s.problem || "Le serveur envoie tout de suite les photos reçues des téléphones, sans attendre l'heure prévue"}>
             Traiter maintenant
           </button>
         )}

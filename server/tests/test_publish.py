@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 
 import pytest
@@ -9,7 +11,7 @@ from conftest import authed, inst, make_instance
 from test_folder_meta import folder_id, jpeg, scan, uid_of
 
 from app.config import Settings
-from app.library import folder_meta
+from app.library import folder_meta, publish
 from app.main import create_app
 
 pytestmark = pytest.mark.skipif(shutil.which("exiftool") is None, reason="exiftool absent")
@@ -108,3 +110,74 @@ def test_done_without_prepare_changes_nothing(pc):
     scan(pc)
     owner = authed(pc)
     assert owner.post("/api/library/publish/done").json()["first"] is True
+
+
+# --- PC délié puis relié (homelab#518) ---
+
+
+def relink(pc, server: dict, known: dict | None = None, published_at: str | None = None) -> None:
+    """Ce que GalWin dépose en reliant le PC : l'état du serveur, et ce que ce PC y avait publié."""
+    state = inst(pc).paths.state
+    (state / publish.RELINKED).write_text(
+        json.dumps({**server, "known": known, "published_at": published_at}), encoding="utf-8"
+    )
+
+
+def test_relinked_to_an_empty_server_everything_is_to_publish_again(pc):
+    lib = inst(pc).paths.library
+    jpeg(lib / "2001" / "a.jpg", 1)
+    scan(pc)
+    owner = authed(pc)
+    assert published(owner)["pending"] is False
+    relink(pc, {"files": {}, "folders": {}}, known=publish.snapshot(lib)["files"])
+    preview = owner.get("/api/library/publish").json()
+    assert preview["pending"] is True and preview["first"] is True and preview["added"] == 1, preview
+    assert not (inst(pc).paths.state / publish.RELINKED).exists()
+    assert owner.post("/api/library/publish/prepare").json()["aside"] == {}
+    assert owner.post("/api/library/publish/done").json()["pending"] is False
+
+
+def test_relinked_to_the_same_server_only_what_changed_is_to_publish(pc):
+    lib = inst(pc).paths.library
+    for name, shade in (("garde", 1), ("supprime", 2), ("modifie", 3)):
+        jpeg(lib / "2001" / f"{name}.jpg", shade)
+    jpeg(lib / "2002" / "Noël" / "x.jpg", 4)
+    scan(pc)
+    owner = authed(pc)
+    published(owner)
+    server = publish.snapshot(lib)
+    known = dict(server["files"])
+    server["files"]["2001/inconnue.jpg"] = [12, 1]  # jamais venue de ce PC
+    server["files"]["2001/garde.jpg"][1] += 1_000_000_000  # date arrondie par l'autre système de fichiers
+    # pendant la coupure
+    (lib / "2001" / "supprime.jpg").unlink()
+    jpeg(lib / "2001" / "modifie.jpg", 200)
+    os.utime(lib / "2001" / "modifie.jpg", (1, 1))
+    jpeg(lib / "2001" / "ajoute.jpg", 5)
+    r = owner.post(
+        "/api/library/ops", json={"kind": "rename_folder", "folder": folder_id(owner, "2002/Noël"), "name": "Été"}
+    )
+    assert r.status_code == 200, r.text
+
+    relink(pc, server, known, "2026-12-01T10:00:00+00:00")
+    preview = owner.get("/api/library/publish").json()
+    assert (preview["added"], preview["modified"], preview["deleted"], preview["moved"]) == (1, 1, 1, 0), preview
+    assert preview["renamed"] == [{"from": "2002/Noël", "to": "2002/Été"}]
+    assert preview["kept"] == 1 and preview["first"] is False and preview["published_at"].startswith("2026-12-01")
+    aside = owner.post("/api/library/publish/prepare").json()["aside"]
+    assert {"2001/supprime.jpg", "2001/modifie.jpg", "2002/Noël/x.jpg"} <= set(aside), aside
+    assert not {"2001/garde.jpg", "2001/inconnue.jpg", "2001/ajoute.jpg"} & set(aside), aside
+    # une publication interrompue garde la liste ; une publication finie l'oublie
+    assert owner.post("/api/library/publish/prepare").json()["aside"] == aside
+    assert owner.post("/api/library/publish/done").json()["pending"] is False
+    assert owner.post("/api/library/publish/prepare").json()["aside"] == {}
+
+
+def test_photos_of_another_library_are_never_announced_as_deleted(pc):
+    lib = inst(pc).paths.library
+    jpeg(lib / "2001" / "a.jpg", 1)
+    scan(pc)
+    owner = authed(pc)
+    relink(pc, {"files": {"1950/b.jpg": [10, 1], "2001/a.jpg": [10, 1]}, "folders": {"f" * 32: "1950"}})
+    prepared = owner.post("/api/library/publish/prepare").json()
+    assert prepared["deleted"] == 0 and prepared["kept"] == 2 and prepared["aside"] == {}, prepared

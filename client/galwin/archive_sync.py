@@ -17,6 +17,9 @@ Avec le moteur local, qui écrit dans la même archive : pas de passe pendant un
 fichier ni dossier modifié depuis moins de `MIN_AGE` secondes n'est lu ni retiré (le moteur, lui, recrée un dossier qui
 aurait disparu entre-temps).
 
+L'état ne vaut que pour un serveur (homelab#518) : relié à un autre, ou relié de nouveau, le PC fait tout revérifier,
+et rien n'est retiré du PC avant que **ce** serveur ait confirmé.
+
 Authentification : le **jeton du poste** (`station.py`), relu à chaque passe ; absent, illisible ou révoqué, la passe
 attend sans rien retirer du PC, jusqu'au prochain appairage.
 
@@ -36,6 +39,7 @@ import hashlib
 import json
 import os
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -44,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from config import INSTANCE, Config, default_home
-from station import Revoked, StationApi, Unreachable, station_api
+from station import Pairing, Revoked, StationApi, Unreachable, station_api
 
 BATCH = 200
 STATE_FILE = "archive-sync.json"
@@ -116,7 +120,9 @@ class ArchiveSync:
         *,
         busy: Callable[[], bool] = lambda: False,
         clock: Callable[[], float] = time.time,
+        server: Callable[[], str] = lambda: "",
     ) -> None:
+        """`server()` : l'identité du serveur auquel se rapporte l'état (`Pairing.key`)."""
         if mode not in ("local", "remote", "both"):
             raise ValueError(f"archive_mode inconnu : {mode!r}")
         if mode != "local" and remote is None:
@@ -124,20 +130,28 @@ class ArchiveSync:
         self.archive, self.state_file, self.mode = archive, state_file, mode
         self._remote = remote
         self.remote: Remote | None = None
-        self.busy, self.clock = busy, clock
+        self.busy, self.clock, self.server = busy, clock, server
+        self.passing = threading.Lock()  # une passe est en cours ; délier le PC attend qu'elle finisse
+        self.known_server: str | None = None
         self.state = self._load()
 
     def _load(self) -> dict:
         try:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return raw if isinstance(raw, dict) else {}
         except (OSError, ValueError):
             return {}  # état perdu : tout est revérifié auprès du serveur, rien n'est perdu
+        if not isinstance(raw, dict):
+            return {}
+        if isinstance(raw.get("files"), dict) and "server" in raw:
+            self.known_server = raw["server"]
+            return raw["files"]
+        return raw  # état d'avant homelab#518, sans serveur : les empreintes servent, le reste est revérifié
 
     def _save(self) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, ensure_ascii=False), encoding="utf-8")
+        data = {"server": self.known_server, "files": self.state}
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.state_file)
 
     def _settled(self, path: Path) -> bool:
@@ -145,13 +159,42 @@ class ArchiveSync:
         st = path.stat()
         return self.clock() - max(st.st_mtime, st.st_ctime) >= MIN_AGE
 
-    def _files(self) -> list[tuple[str, Path]]:
+    def _same_server(self) -> None:
+        """État d'un autre serveur : rien n'y est confirmé, tout est revérifié (les empreintes restent)."""
+        server = self.server()
+        if self.known_server != server:
+            for entry in self.state.values():
+                entry["remote"] = False
+                entry.pop("conflict", None)
+            self.known_server = server
+
+    def pending(self) -> int:
+        """Fichiers de l'archive que le serveur n'a pas encore confirmés, les plus récents compris ; ceux qu'il refuse
+        parce qu'il a un autre contenu sous ce nom ne comptent pas : ils restent sur ce PC."""
+        if self.mode == "local":
+            return 0
+        n = 0
+        for rel, path in self._files(settled=False):
+            entry = self.state.get(rel)
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            same = entry and entry["size"] == st.st_size and entry["mtime_ns"] == st.st_mtime_ns
+            if self.known_server != self.server() or not same or not (entry["remote"] or entry.get("conflict")):
+                n += 1
+        return n
+
+    def conflicts(self) -> int:
+        return sum(1 for e in list(self.state.values()) if e.get("conflict") and not e["remote"])
+
+    def _files(self, settled: bool = True) -> list[tuple[str, Path]]:
         if not self.archive.is_dir():
             return []
         found = []
         for p in self.archive.rglob("*"):
             try:
-                if p.is_file() and not p.name.startswith(".") and self._settled(p):
+                if p.is_file() and not p.name.startswith(".") and (not settled or self._settled(p)):
                     found.append((p.relative_to(self.archive).as_posix(), p))
             except OSError:  # déplacé pendant le parcours
                 continue
@@ -173,6 +216,10 @@ class ArchiveSync:
         return entry
 
     def sync_once(self) -> Report:
+        with self.passing:
+            return self._sync_once()
+
+    def _sync_once(self) -> Report:
         rep = Report()
         if self.mode == "local":
             return rep
@@ -189,6 +236,7 @@ class ArchiveSync:
             rep.pending = True
             rep.warnings.append(f"moteur local injoignable ({e}) : passe remise")
             return rep
+        self._same_server()
         try:
             self._upload(rep)
             if self.mode == "remote":
@@ -224,6 +272,7 @@ class ArchiveSync:
             )
             for rel, path, entry in chunk:
                 if rel in conflict:
+                    entry["conflict"] = True
                     rep.warnings.append(f"{rel} : le serveur a un autre contenu sous ce nom, laissé tel quel")
                 elif rel not in missing:
                     entry["remote"] = True
@@ -243,6 +292,7 @@ class ArchiveSync:
             entry["remote"] = True
             rep.uploaded.append(rel)
         elif status == 409:
+            entry["conflict"] = True
             rep.warnings.append(f"{rel} : le serveur a un autre contenu sous ce nom, laissé tel quel")
         else:
             rep.warnings.append(f"{rel} : refusé par le serveur (HTTP {status})")
@@ -295,7 +345,22 @@ def build(home: Path, cfg: Config, archive: Path, busy: Callable[[], bool] = lam
         api = station_api(home, cfg)
         return Remote(api) if api is not None else None
 
-    return ArchiveSync(archive, home / STATE_FILE, cfg.archive_mode, remote, busy=busy)
+    def server() -> str:
+        p = Pairing.load(home)
+        return p.key if p is not None else ""
+
+    return ArchiveSync(archive, home / STATE_FILE, cfg.archive_mode, remote, busy=busy, server=server)
+
+
+def forget_server(home: Path) -> None:
+    """Le PC est délié : au retour, même sur ce serveur, chaque fichier sera revérifié."""
+    path = home / STATE_FILE
+    if path.is_file():
+        sync = ArchiveSync(path.parent, path, "local", None)
+        sync.known_server = None
+        for entry in sync.state.values():
+            entry["remote"] = False
+        sync._save()
 
 
 def local_archive(home: Path, cfg: Config) -> Path:

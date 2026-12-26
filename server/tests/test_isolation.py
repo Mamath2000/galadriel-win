@@ -315,6 +315,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/sync/pairing"): {"code": "ABCD"},
         ("POST", "/api/sync/station/pair"): {"device_id": station_id(w["name"]), "name": "intrus"},
         ("PATCH", "/api/sync/station"): {"transfer_delay": 60},
+        ("POST", "/api/sync/station/aside"): {"atelier": {"plan.json": [1, 1]}, "library": {"a.jpg": [1, 1]}},
         ("POST", "/api/archive/check"): {"files": [{"path": "lot/a.jpg", "size": 1, "sha256": "0" * 64}]},
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { library, type PublishPreview } from "./api";
-import { hostPublisher, type PublishStatus } from "./hostWindow";
+import { hostPublisher, useHostLinked, useServerProblem, type PublishStatus } from "./hostWindow";
 
 const STEPS: Record<PublishStatus["step"], string> = {
   "": "",
@@ -15,6 +15,8 @@ const STEPS: Record<PublishStatus["step"], string> = {
  * l'envoie. Les personnes qui regardent les photos sur le serveur ne voient les changements qu'après. */
 export function Publish() {
   const publisher = hostPublisher();
+  const linked = useHostLinked();
+  const problem = useServerProblem();
   const [preview, setPreview] = useState<PublishPreview | null>(null);
   const [status, setStatus] = useState<PublishStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +73,15 @@ export function Publish() {
             votre famille regarde les photos.
           </div>
         </div>
-        {publisher && (
-          <button className="btn primary" onClick={start} disabled={running || !preview?.pending}>
+        {publisher && linked !== false && (
+          <button className="btn primary" onClick={start} disabled={running || !preview?.pending || !!problem} title={problem || undefined}>
             {running ? "Publication en cours…" : "Publier"}
           </button>
         )}
       </div>
       {!publisher && <p className="error">La publication se fait depuis GalWin, sur le PC du propriétaire.</p>}
+      {publisher && linked === false && <p className="at-meta">Ce PC n'est pas relié à un serveur : il n'y a rien à publier.</p>}
+      {problem && !running && <p className="error" role="status">{problem} La publication attend.</p>}
       {error && <p className="error">{error}</p>}
       {running && (
         <p className="at-meta" role="status">
@@ -90,12 +94,13 @@ export function Publish() {
           {status.message}
         </p>
       )}
-      {preview && <PreviewList preview={preview} />}
+      {preview && linked !== false && <PreviewList preview={preview} />}
     </main>
   );
 }
 
 function PreviewList({ preview }: { preview: PublishPreview }) {
+  const kept = preview.kept ?? 0;
   if (!preview.pending) {
     return (
       <p className="at-meta">
@@ -125,6 +130,11 @@ function PreviewList({ preview }: { preview: PublishPreview }) {
             <strong>Dossier renommé</strong> : {r.from} → {r.to}
           </li>
         ))}
+        {kept > 0 && (
+          <li className="at-meta">
+            {kept > 1 ? `${kept} fichiers du serveur ne viennent pas de ce PC : ils y restent.` : "Un fichier du serveur ne vient pas de ce PC : il y reste."}
+          </li>
+        )}
         {rows.length === 0 && preview.renamed.length === 0 && <li>Favoris ou informations des dossiers modifiés</li>}
       </ul>
     </section>

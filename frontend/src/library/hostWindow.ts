@@ -11,6 +11,8 @@ interface HostApi {
   publish_status?: () => Promise<PublishStatus>;
   server_status?: () => Promise<ServerLink>;
   server_pair?: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  server_unlink_check?: () => Promise<UnlinkCheck>;
+  server_unlink?: (force: boolean) => Promise<PairAnswer>;
   server_shares?: (method: string, path: string, body: unknown) => Promise<ServerAnswer>;
   sign_in?: () => Promise<{ username: string; password: string } | null>;
   setup_status?: () => Promise<SetupStatus>;
@@ -68,6 +70,16 @@ export interface ServerLink {
   remote_user: string;
   station_name: string;
   connected: boolean | null; // Syncthing voit le serveur ; null : inconnu
+  problem?: string; // pourquoi le serveur ne répond pas, à montrer tel quel ; vide : tout va, ou pas encore su
+}
+
+/** Peut-on délier ce PC (homelab#518) ? `busy` et `pending` : non, `missing` dit pourquoi ; `unverified` : le serveur ne
+ * répond pas, possible après un avertissement. `notes` : à savoir avant de confirmer. */
+export interface UnlinkCheck {
+  state: "ready" | "busy" | "pending" | "unverified";
+  reason: string;
+  missing: string[];
+  notes: string[];
 }
 
 /** Où en sont les photos des téléphones (homelab#514), en nombres de fichiers. */
@@ -79,6 +91,7 @@ export interface ServerInbox {
   transferring: boolean; // « Traiter maintenant » en cours
   backup: boolean; // sauvegarde du serveur en cours : les transferts attendent
   sending: number; // en route vers ce PC
+  problem?: string; // le serveur ne répond pas : pourquoi
 }
 
 /** Réponse à un appairage ; `code` = `station_exists` : un autre PC est relié, on peut le remplacer. */
@@ -221,18 +234,29 @@ export function hostPublisher(): { start: () => Promise<PublishStatus>; status: 
   return { start: () => api.publish!(), status: () => api.publish_status!() };
 }
 
+const failed = (e: unknown): PairAnswer => ({ ok: false, message: String(e), code: "" });
+
+/** Le PC vient d'être relié ou délié : les menus et les écrans le relisent tout de suite. */
+const LINK_CHANGED = "galwin-link";
+const linkChanged = () => void window.dispatchEvent(new Event(LINK_CHANGED));
+
 /** Relier ce PC au serveur (Paramètres › Serveur) : le mot de passe ne sert que le temps de l'appairage, GalWin ne le
  * garde pas. Null hors de GalWin. */
 export function hostServer(): {
   status: () => Promise<ServerLink>;
   pair: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  /** « Délier ce PC » (homelab#518) ; absent d'un GalWin plus ancien que la page. */
+  unlinkCheck: (() => Promise<UnlinkCheck>) | null;
+  unlink: (force: boolean) => Promise<PairAnswer>;
 } | null {
   const api = hostApi();
   if (!api || typeof api.server_status !== "function" || typeof api.server_pair !== "function") return null;
   return {
     status: () => api.server_status!(),
     pair: (url, user, password, replace) =>
-      api.server_pair!(url, user, password, replace).catch((e: unknown) => ({ ok: false, message: String(e), code: "" })),
+      api.server_pair!(url, user, password, replace).catch(failed).finally(linkChanged),
+    unlinkCheck: api.server_unlink_check && api.server_unlink ? () => api.server_unlink_check!() : null,
+    unlink: (force) => api.server_unlink!(force).catch(failed).finally(linkChanged),
   };
 }
 
@@ -273,9 +297,18 @@ export function useSharing(): boolean {
 
 /** GalWin : ce PC est-il relié au serveur ? null tant que la réponse n'est pas venue (ou hors de GalWin). */
 export function useHostLinked(): boolean | null {
+  return useHostLink()?.paired ?? null;
+}
+
+/** Relié, mais le serveur ne répond pas : pourquoi, à montrer à côté des actions alors désactivées. Vide si tout va. */
+export function useServerProblem(): string {
+  return useHostLink()?.problem ?? "";
+}
+
+function useHostLink(): Pick<ServerLink, "paired" | "problem"> | null {
   useHostReady();
   const on = hostServer() !== null;
-  const [linked, setLinked] = useState<boolean | null>(null);
+  const [linked, setLinked] = useState<ServerLink | null>(null);
   useEffect(() => {
     const server = hostServer();
     if (!on || !server) {
@@ -286,14 +319,16 @@ export function useHostLinked(): boolean | null {
     const check = () => {
       server
         .status()
-        .then((l) => !stop && setLinked(l.paired))
+        .then((l) => !stop && setLinked(l))
         .catch(() => {});
     };
     check();
     const t = window.setInterval(check, 15_000);
+    window.addEventListener(LINK_CHANGED, check);
     return () => {
       stop = true;
       window.clearInterval(t);
+      window.removeEventListener(LINK_CHANGED, check);
     };
   }, [on]);
   return linked;

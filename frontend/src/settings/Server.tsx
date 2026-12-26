@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { hostServer, type ServerLink } from "../library/hostWindow";
+import { hostServer, type PairAnswer, type ServerLink, type UnlinkCheck } from "../library/hostWindow";
 
 const BENEFITS: { title: string; text: string }[] = [
   {
@@ -108,7 +108,7 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
             <dt>Ce PC</dt>
             <dd>{link.station_name}</dd>
             <dt>Synchro</dt>
-            <dd>{link.connected === null ? "—" : link.connected ? "Le serveur est joignable" : "Le serveur n'est pas joignable pour l'instant"}</dd>
+            <dd>{link.problem || (link.connected === null ? "—" : link.connected ? "Le serveur est joignable" : "Le serveur n'est pas joignable pour l'instant")}</dd>
           </dl>
         )}
         {!link.paired && (
@@ -150,6 +150,16 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
             </button>
           </div>
         )}
+        {link.paired && !editing && server.unlinkCheck && (
+          <Unlink
+            check={server.unlinkCheck}
+            unlink={server.unlink}
+            onDone={(text) => {
+              setMessage({ ok: true, text });
+              load();
+            }}
+          />
+        )}
         {message && (
           <p className={message.ok ? "ph-text" : "error"} role="status">
             {message.text}
@@ -165,5 +175,111 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
         )}
       </section>
     </div>
+  );
+}
+
+/** « Délier ce PC » (homelab#518) : vérifie d'abord que tout est synchronisé, dit ce qui manque ou ce qu'il faut savoir,
+ *  puis demande confirmation. Le serveur ne répond pas : possible quand même, après l'avertissement. */
+function Unlink({ check, unlink, onDone }: { check: () => Promise<UnlinkCheck>; unlink: (force: boolean) => Promise<PairAnswer>; onDone: (text: string) => void }) {
+  const [state, setState] = useState<UnlinkCheck | null>(null);
+  const [busy, setBusy] = useState<"" | "check" | "unlink">("");
+  const [error, setError] = useState<string | null>(null);
+
+  const ask = async () => {
+    setBusy("check");
+    setError(null);
+    try {
+      setState(await check());
+    } catch (e) {
+      setError(String(e));
+    }
+    setBusy("");
+  };
+  const confirm = async (force: boolean) => {
+    setBusy("unlink");
+    setError(null);
+    const a = await unlink(force);
+    setBusy("");
+    if (a.ok) {
+      onDone(a.message);
+      return;
+    }
+    if (a.code === "unverified") {
+      setState({ state: "unverified", reason: a.message, missing: [], notes: state?.notes ?? [] });
+      return;
+    }
+    setError(a.message);
+    setState(null); // l'état a changé depuis la vérification : la refaire
+  };
+
+  const blocked = state?.state === "busy" || state?.state === "pending";
+  const lost = state?.state === "unverified";
+  return (
+    <div className="sv-unlink">
+      {!state && (
+        <div className="ac-actions">
+          <button className="btn danger" type="button" disabled={busy !== ""} onClick={() => void ask()}>
+            {busy === "check" ? "Vérification de la synchronisation…" : "Délier ce PC"}
+          </button>
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      {state && (
+        <div className="sv-unlink-ask" role="group" aria-label="Délier ce PC">
+          {blocked && (
+            <>
+              <p className="ph-text">
+                <strong>Ce PC ne peut pas être délié maintenant.</strong>
+              </p>
+              <List items={state.missing} />
+            </>
+          )}
+          {!blocked && (
+            <p className="ph-text">
+              <strong>Délier ce PC du serveur ?</strong> Aucune photo n'est supprimée, ni ici ni sur le serveur, et les
+              partages du serveur restent ouverts. GalWin continue seul sur ce PC ; vous pourrez le relier plus tard.
+            </p>
+          )}
+          {lost && (
+            <>
+              <p className="error">
+                {state.reason} La synchronisation ne peut pas être vérifiée, et ce PC peut rester déclaré sur le serveur.
+              </p>
+              {state.missing.length > 0 && (
+                <>
+                  <p className="ph-text">Pas encore sur le serveur, d'après ce PC :</p>
+                  <List items={state.missing} />
+                </>
+              )}
+            </>
+          )}
+          {state.notes.length > 0 && <List items={state.notes} />}
+          <div className="ac-actions">
+            {blocked ? (
+              <button className="btn" type="button" disabled={busy !== ""} onClick={() => void ask()}>
+                {busy === "check" ? "Vérification…" : "Vérifier de nouveau"}
+              </button>
+            ) : (
+              <button className="btn danger" type="button" disabled={busy !== ""} onClick={() => void confirm(lost)}>
+                {busy === "unlink" ? "En cours…" : lost ? "Délier quand même" : "Délier"}
+              </button>
+            )}
+            <button className="btn" type="button" disabled={busy !== ""} onClick={() => setState(null)}>
+              {blocked ? "Fermer" : "Annuler"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function List({ items }: { items: string[] }) {
+  return (
+    <ul className="sv-list">
+      {items.map((i) => (
+        <li key={i}>{i.charAt(0).toUpperCase() + i.slice(1)}</li>
+      ))}
+    </ul>
   );
 }

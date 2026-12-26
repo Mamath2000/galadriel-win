@@ -97,7 +97,8 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
 - **Photos en attente** (homelab#514) : l'étape Lots de GalWin dit où en sont les fichiers : en cours de réception sur le
   serveur (moins de 30 s compris), reçus et en attente du délai avec l'heure prévue du transfert, en cours d'envoi vers
   ce PC, ou illisibles et restés sur le serveur. « Traiter maintenant » est dans ce message, qui se met à jour seul et
-  disparaît quand il n'y a plus rien ; rien ne s'affiche si le PC n'est pas relié ou si le serveur est injoignable.
+  disparaît quand il n'y a plus rien ; rien ne s'affiche si le PC n'est pas relié. Serveur injoignable : c'est dit, et
+  « Traiter maintenant » est désactivé.
   Lancer GalWin ne déclenche pas le transfert.
 - **Dossier atelier** : un par instance, `galadriel.<id>.atelier`, « Galadriel · atelier » sur le PC, partagé avec ce
   seul appareil, avec un **versionnage « corbeille » de 30 jours** côté serveur : l'export du PC déplace les originaux
@@ -111,6 +112,8 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   (corbeille et journal du moteur, restés sur le PC), `(?d).galadriel-*`, `(?d).*.tmp`, `(?d)*_exiftool_tmp`,
   `Thumbs.db`, `desktop.ini`, `.DS_Store` ; `.galadriel.json` part. Sans le volume `instances` dans le service
   syncthing, l'atelier marche et l'erreur de la synchro le signale.
+- **Dossier retiré puis redéclaré** : Syncthing oublie les suppressions, qui reviendraient. Ne pas retirer ces dossiers à
+  la main : « Délier ce PC » puis « Relier ce PC » font la [reprise](galwin.md#délier-et-relier) (homelab#518).
 - **Nettoyage** : aucun autre. La boîte d'arrivée se vide par le transfert ; l'atelier, par l'export.
 
 **Appairage** (une fois, et à la réinstallation du PC) : le propriétaire lance `station.py pair` sur le PC et donne son
@@ -124,11 +127,13 @@ est signalé par e-mail à tous les propriétaires.
 
 | Route | Niveau | Effet |
 |---|---|---|
-| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress`, et `inbox` : ce qui attend dans la boîte d'arrivée, en nombres seulement (`receiving`, `waiting`, `unreadable`, `transfer_at` ; `null` sans poste) |
+| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, `server_id` (identité de l'instance sur ce serveur), dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress`, et `inbox` : ce qui attend dans la boîte d'arrivée, en nombres seulement (`receiving`, `waiting`, `unreadable`, `transfer_at` ; `null` sans poste) |
 | `POST /api/sync/station/pair` | poste | `{"device_id", "name", "replace", "password"}` : appairage ; rend aussi `token` (nouveau jeton, une fois) |
 | `POST /api/sync/station/process` | poste | « traiter maintenant » : `202`, suivi dans `transfer` de `GET` |
 | `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |
-| `DELETE /api/sync/station` | propriétaire | retire le PC et révoque son jeton |
+| `DELETE /api/sync/station` | poste | retire le PC et révoque son jeton (« Délier ce PC », homelab#518) |
+| `GET /api/sync/station/files` | poste | fichiers de l'atelier et de la bibliothèque du serveur (`{chemin: [taille, mtime_ns]}`), et identité des dossiers : ce que le PC compare avant de [reprendre](galwin.md#délier-et-relier) |
+| `POST /api/sync/station/aside` | poste | `{"atelier": {…}, "library": {…}}` : range ces fichiers dans la corbeille de Syncthing (30 jours) s'ils sont toujours tels que listés ; rend `aside` (nombre) et `changed` (laissés en place) |
 | `POST /api/library/scan` | poste | après une publication : le serveur range ce qu'il a reçu (`409` si un scan tourne déjà, `503 backup_in_progress`) |
 | `/api/shares…` | poste | lire, créer, modifier et révoquer les partages depuis GalWin (homelab#519), voir [Partages](galwin.md#partages) ; `/api/shares/mine` reste à une session |
 
