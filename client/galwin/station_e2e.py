@@ -440,9 +440,14 @@ def same_server(tmp: Path) -> None:
         shared = next(f for f in owner.ok("GET", "/api/library/folders") if f["rel_path"].endswith("Publiées"))
         share = owner.ok("POST", "/api/shares", {"name": "Famille", "folders": [shared["id"]], "secret": {}})
 
+        def loved() -> list[str]:
+            """Les favoris que voit le serveur."""
+            items = owner.ok("GET", "/api/library/photos")["items"]
+            return [p["name"] for p in items if owner.ok("GET", f"/api/library/photos/{p['uid']}")["favorite"]]
+
         # refusé tant que tout n'est pas parti
-        uids = [p["uid"] for p in win.api.ok("GET", "/api/library/photos")["items"]]
-        win.api.ok("PUT", f"/api/library/photos/{uids[0]}/favorite")
+        first = min(win.api.ok("GET", "/api/library/photos")["items"], key=lambda p: p["name"])  # pas touchée ensuite
+        win.api.ok("PUT", f"/api/library/photos/{first['uid']}/favorite")
         refused = win.link.unlink(force=True)
         assert not refused["ok"] and refused["code"] == "pending" and "publier" in refused["message"], refused
         assert win.link.status()["paired"]
@@ -500,6 +505,7 @@ def same_server(tmp: Path) -> None:
         assert preview["first"] is False and preview["deleted"] >= 1 and preview["added"] >= 1, preview
         assert [r["to"].rsplit("/", 1)[-1] for r in preview["renamed"]] == ["Publiées à Noël"], preview
         assert len(photos(server.library)) == 3, "rien ne change sur le serveur avant de publier"
+        assert loved() == [first["name"]], (loved(), first["name"])
         win.publish()
         scanned(owner, 3)
         names = {str(p.relative_to(r)) for r in (win.library,) for p in r.rglob("*.jpg") if ".galadriel" not in p.parts}
@@ -511,8 +517,10 @@ def same_server(tmp: Path) -> None:
         assert win.api.ok("GET", "/api/library/publish")["pending"] is False
         seen = owner.ok("GET", f"/api/shares/{share['id']}")
         assert seen["folders"][0]["rel_path"].endswith("Publiées à Noël") and seen["photos"] == 2, seen
+        # la photo a été renommée avec son dossier
+        assert loved() == [f"Publiées à Noël - {first['name'][-7:]}"], (loved(), first["name"])
         assert len(list(server.library.rglob(".galadriel.json"))) >= 1
-        print("OK publié ensuite : le serveur a exactement la bibliothèque du PC ; dossier et partage conservés")
+        print("OK publié ensuite : le serveur a exactement la bibliothèque du PC ; dossier, partage et favori gardés")
 
         # le serveur ne répond plus au moment de délier ; il reste déclaré et continue à recevoir les téléphones
         ready(win)
