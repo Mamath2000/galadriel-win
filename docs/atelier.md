@@ -360,6 +360,9 @@ avertissements. Une photo en échec reste dans l'atelier avec son original. Les 
 fichier existant ; la numérotation continue après le plus grand rang du dossier. Une date héritée est inscrite dans le
 groupe au début de son export : les photos qui restent dans l'atelier garderont le même dossier.
 
+Chaque JPEG exporté porte dans son XMP une référence à son original : son chemin dans l'archive et son empreinte
+(homelab#521, voir [Photo et original](galwin.md#photo-et-original)).
+
 ## Groupes
 
 On **groupe avant de retoucher** (homelab#485) : toute photo de l'atelier est dans un groupe, mise de côté, ou en
