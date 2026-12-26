@@ -91,7 +91,7 @@ def served(context: ssl.SSLContext) -> bytes:
     with ssl._create_unverified_context().wrap_socket(here) as c:
         der = c.getpeercert(binary_form=True)
         c.send(b"x")
-    t.join()
+        t.join()  # fermer avant la fin du serveur coupe la connexion sous Windows
     return der
 
 
