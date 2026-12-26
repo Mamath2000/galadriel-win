@@ -33,7 +33,8 @@ jobs:
           area() { if grep -qE "^(Makefile$|\.github/workflows/ci\.yml$|$2)" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi | tee -a "$GITHUB_OUTPUT"; }
           area server 'server/|tools/|docker-release\.sh$|compose\.sample\.yml$'
           area front 'frontend/'
-          area client 'client/'
+          # GalWin, and the server code its end-to-end tests go through (same list in client/check.ps1)
+          area client 'client/|server/app/(sync|auth)/|server/app/(archive|backup|hub|instance|instance_app|registry|shares)\.py$|server/app/atelier/(execute|inbox|transfer)\.py$|server/app/library/(ops|ops_api|publish)\.py$|server/app/console/(__main__|hosting|syncthing)\.py$'
 
   server:
     needs: changes
@@ -65,6 +66,10 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     env:
       PYTHONUTF8: '1'
     steps:
@@ -77,12 +82,18 @@ jobs:
       - run: python -m pip install --quiet -e "server[dev]" pywebview
       - name: exiftool and Syncthing (versions and hashes of client/package/versions.json)
         run: python -c "import sys, pathlib; sys.path.insert(0, 'client/package'); import build; build.APP = pathlib.Path.cwd(); build.add_tools()"
+      # test files dealt out by size, back and forth, so that the three parts are alike
       - name: pytest
         working-directory: server
         run: |
           $env:PATH = "$env:GITHUB_WORKSPACE\tools\exiftool;$env:PATH;$env:ProgramFiles\Git\usr\bin"
-          python -m pytest -q -rs -n auto --maxprocesses 8 --dist worksteal
-      - run: python client/poc/selftest.py
+          $deal = 0, 1, 2, 2, 1, 0
+          $all = @(Get-ChildItem tests -Recurse -Filter test_*.py | Sort-Object @{ e = 'Length'; Descending = $true }, FullName)
+          $files = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($deal[$i % 6] -eq ${{ matrix.part }}) { $all[$i].FullName } })
+          Write-Host "$($files.Count) / $($all.Count) fichiers"
+          python -m pytest -q -rs -n auto --maxprocesses 8 --dist worksteal @files
+      - if: matrix.part == 0
+        run: python client/poc/selftest.py
 
   # The installer has its own workflow (galwin.yml).
   client:

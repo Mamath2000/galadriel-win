@@ -36,8 +36,8 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
 - **C'est la CI qui vérifie** (`.github/workflows/ci.yml`) : sur chaque PR, elle ne teste que ce qui a changé (`server/` sous Linux et
   Windows, `frontend/`, `client/` sous Windows ; rien pour la doc). CI verte = vérifié : ne pas demander à l'utilisateur de relancer
   `make check`, `check.ps1` ou `selftest.ps1`. Pendant le travail, lancer seulement les tests concernés.
-- Vérification à la main dans deux cas : l'interface, d'un coup d'œil dans le navigateur ; la synchro, l'archive ou la publication de
-  GalWin, avec `client\check.ps1 -All` une fois avant de merger.
+- Une seule vérification à la main : l'interface, d'un coup d'œil dans le navigateur. Les essais GalWin tournent aussi en CI quand change
+  le code serveur dont ils dépendent (synchro, archive, publication, partages, comptes) : tenir à jour cette liste dans `ci.yml` et `check.ps1`.
 - Ne modifier `server/`, `frontend/` ou `client/` que si le changement demandé l'exige.
 - Les sessions cloud (sans exiftool ni Windows) ne remplacent pas la CI : 3 échecs et 39 erreurs d'exiftool y sont
   attendus, à signaler comme non vérifié, pas à corriger.

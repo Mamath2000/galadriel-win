@@ -27,7 +27,8 @@ if (-not $All) {
 }
 $server = $All -or [bool]($files -match '^(server|tools)/')
 $front = $All -or [bool]($files -match '^frontend/')
-$client = $All -or [bool]($files -match '^client/')
+# GalWin et le code serveur que traversent ses essais de bout en bout (même liste dans .github/workflows/ci.yml)
+$client = $All -or [bool]($files -match '^(client/|server/app/(sync|auth)/|server/app/(archive|backup|hub|instance|instance_app|registry|shares)\.py$|server/app/atelier/(execute|inbox|transfer)\.py$|server/app/library/(ops|ops_api|publish)\.py$|server/app/console/(__main__|hosting|syncthing)\.py$)')
 Write-Host "À vérifier : serveur $server, front $front, client $client"
 if (-not ($server -or $front -or $client)) { Write-Host "Rien à vérifier (-All pour tout lancer)."; exit 0 }
 
