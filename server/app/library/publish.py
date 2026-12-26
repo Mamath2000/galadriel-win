@@ -5,7 +5,8 @@ le moteur ne fait que préparer et constater :
 
 - `GET /api/library/publish` : l'aperçu, ce qui partira à la prochaine publication, par comparaison avec l'état de la
   dernière (`state/published.json`) : photos ajoutées, modifiées, supprimées, dossiers renommés (suivis par leur
-  `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté » ;
+  `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté ». `folders` : les dossiers jamais publiés
+  et ceux qui ont changé depuis, pour le dire avant de les partager (homelab#519) ;
 - `POST /api/library/publish/prepare` : chaque dossier reçoit son `.galadriel.json` (le serveur doit connaître
   l'identité d'un dossier avant qu'il soit renommé), puis l'état de la bibliothèque est noté
   (`state/publishing.json`) ;
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -85,6 +87,18 @@ def _rebase(rel: str, renames: list[tuple[str, str]]) -> str:
     return rel
 
 
+def _parents(rels: Iterable[str]) -> set[str]:
+    """Les dossiers de ces fichiers et tous ceux qui les contiennent, racine (`""`) comprise."""
+    out: set[str] = set()
+    for rel in rels:
+        while rel:
+            rel = rel.rpartition("/")[0]
+            if rel in out:
+                break
+            out.add(rel)
+    return out
+
+
 def compare(published: dict | None, now: dict) -> dict:
     """L'aperçu : ce qui change entre la dernière publication et maintenant."""
     before = published or {"files": {}, "folders": {}}
@@ -125,6 +139,13 @@ def compare(published: dict | None, now: dict) -> dict:
         out[key] = len(photos(rels))
         out[f"{key}_examples"] = photos(rels)[:EXAMPLES]
     out["pending"] = bool(out["files"] or shown)
+    known = {now["folders"][fid] for fid in before["folders"] if fid in now["folders"]}
+    new = _parents(photos(list(cur))) - known
+    # le fichier d'identité d'un dossier (favoris) n'est pas une photo : il ne change rien à un partage
+    moves = [rel for pair in moved for rel in pair]
+    touched = [r for r in (*added, *deleted, *modified, *moves) if os.path.splitext(r)[1].lower() in IMAGE_EXTS]
+    changed = _parents(touched) | _parents(n for _, n in renames) | {n for _, n in renames}
+    out["folders"] = {"new": sorted(new), "changed": sorted(changed - new)}
     return out
 
 

@@ -69,6 +69,10 @@ class Link:
                 sending = 0
         return {**station_mod.server_inbox(self.home, self.cfg), "sending": sending}
 
+    def shares(self, method: str, path: str, body: object | None = None) -> dict:
+        """L'écran Partages (homelab#519) : les partages sont ceux du serveur (`station.shares_call`)."""
+        return station_mod.shares_call(self.home, self.cfg, str(method).upper(), str(path), body)
+
     def pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
         """`{"ok", "message", "code"}`, sans exception ; `code` `station_exists` : un autre PC est déjà relié."""
         base = clean_url(url)

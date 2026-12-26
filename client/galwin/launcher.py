@@ -466,6 +466,10 @@ def open_window(
                 services.start_archive()
             return answer
 
+        def server_shares(self, method: str, path: str, body: dict | None = None) -> dict:
+            """Écran Partages (homelab#519) : les partages du serveur, avec le jeton du poste."""
+            return link.shares(method, path, body)
+
         def update_status(self) -> dict:
             """Version installée, et nouvelle version à proposer (homelab#511)."""
             return updater.status()

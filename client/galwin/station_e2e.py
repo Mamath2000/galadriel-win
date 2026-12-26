@@ -10,9 +10,9 @@ serveur arrivent dans l'atelier du PC (noms accentués) ; le plan écrit par le 
 déplace les originaux dans son archive : la suppression se propage à l'atelier du serveur (gardée dans `.stversions`)
 et l'archive part au serveur avec le jeton du poste. G4 (homelab#508) : la bibliothèque du PC est publiée vers le
 serveur vide (tout est ajouté), un dossier partagé sur le serveur est renommé dans GalWin puis republié : le partage
-tient ; pendant une sauvegarde du serveur, la publication est reportée. Enfin, PC réinstallé (nouvel identifiant) :
-refusé sans remplacement explicite, accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est
-révoqué.
+tient. Partages (homelab#519) : l'écran de GalWin gère ceux du serveur, avec le jeton du poste. Pendant une sauvegarde
+du serveur, la publication est reportée. Enfin, PC réinstallé (nouvel identifiant) : refusé sans remplacement explicite,
+accepté avec le mot de passe ; il retrouve l'atelier, et l'ancien jeton est révoqué.
 
 Les noms interdits sous Windows ne peuvent pas être créés ici (serveur lancé sous Windows) : ils sont vérifiés par
 `server/tests/test_transfer.py` sous Linux (`make check`).
@@ -133,6 +133,50 @@ def scanned(owner: Client, total: int) -> None:
         ),
         180,
     )
+
+
+def shares_from_the_window(
+    tmp: Path, home: Path, cfg: Config, link: Link, owner: Client, base: str, known: str
+) -> None:
+    """Ce que fait l'écran Partages par le pont (`Bridge.server_shares`) : le partage est créé sur le serveur, son lien
+    s'y ouvre, et rien n'est possible sans lui."""
+
+    def ask(method: str, path: str, body: object | None = None, status: int = 200) -> dict:
+        out = link.shares(method, path, body)
+        assert (out["status"], out["error"]) == (status, ""), (method, path, out)
+        assert out["address"] == base, out  # sans adresse publique réglée, les liens portent celle de la liaison
+        return out["body"]
+
+    assert [s["id"] for s in ask("GET", "/api/shares")] == [known], "les partages faits sur le site"
+    choices = ask("GET", "/api/shares/choices")
+    folder = next(f for f in choices["folders"] if f["rel_path"].endswith("Essai à Noël"))
+    on_pc = [
+        json.loads(p.read_text(encoding="utf-8"))["id"]
+        for p in station.library_path(home, cfg).rglob("Essai à Noël/.galadriel.json")
+    ]
+    assert on_pc == [folder["uid"]], "le dossier se reconnaît par son identité, pas par son numéro"
+    assert choices["people"] == []
+    made = ask("POST", "/api/shares", {"name": "De GalWin", "folders": [folder["id"]], "secret": {}}, 201)
+    assert made["public_url"] is None and made["photos"] == 2, made
+    path = f"/api/shares/{made['id']}"
+    assert ask("GET", f"{path}/secret")["link_token"] == made["link_token"]
+    visitor = Client(base)  # quelqu'un qui a reçu le lien, sans compte
+    assert visitor.ok("POST", "/api/shared/open", {"token": made["link_token"]})["id"] == made["id"]
+    assert len(visitor.ok("GET", f"/api/shared/{made['id']}/photos")["items"]) == 2
+    assert ask("PATCH", path, {"active": False})["status"] == "disabled"
+    assert visitor.call("GET", f"/api/shared/{made['id']}/photos")[0] == 404
+    ask("DELETE", path)
+    assert [s["id"] for s in owner.ok("GET", "/api/shares")] == [known]
+    # le pont ne transmet rien d'autre, et dit clairement ce qui empêche
+    for method, other in (("GET", "/api/users"), ("GET", "/api/shares/../users"), ("PUT", "/api/shares")):
+        assert link.shares(method, other)["status"] == 0, other
+    away = station.shares_call(
+        home, dataclasses.replace(cfg, remote_url="http://127.0.0.1:9"), "POST", "/api/shares", {}
+    )
+    assert away["status"] == 0 and "injoignable" in away["error"], away
+    alone = station.shares_call(tmp / "ailleurs", cfg, "GET", "/api/shares")
+    assert alone["status"] == 0 and "relié" in alone["error"], alone
+    print("OK partages depuis GalWin : créés sur le serveur, lien ouvert sans compte, modifiés, révoqués")
 
 
 def console_command(env: dict, *args: str) -> None:
@@ -376,6 +420,9 @@ def run(tmp: Path) -> int:
         seen = owner.ok("GET", f"/api/shared/{share['id']}/photos")["items"]
         assert len(seen) == 2, seen
         print("OK dossier partagé renommé dans GalWin et republié : le partage du serveur le suit (accents compris)")
+
+        # l'écran Partages de GalWin (homelab#519) : les partages du serveur, avec le jeton du poste
+        shares_from_the_window(tmp, home, cfg, link, owner, base, share["id"])
 
         # sauvegarde du serveur en cours : la publication est reportée, rien ne part
         console_command(env, "backup-prepare", "--instance", INSTANCE, "--wait", "60")

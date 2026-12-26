@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
+import { useSharing } from "./hostWindow";
 import { href } from "../router";
 import {
   CATEGORIES,
@@ -30,7 +31,9 @@ const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label]));
 
 /** Écran 4 : arborescence, dossier courant (sous-dossiers, tags, photos) et sélection pour taguer. */
 export function Folders({ id, version, onChanged }: { id?: number; version: number; onChanged?: () => void }) {
-  const { canEdit, staff } = useAuth(); // un lecteur ne tague ni ne sélectionne ; le serveur ne modifie rien (homelab#509)
+  const sharing = useSharing();
+  const { canEdit, staff, isOwner } = useAuth(); // un lecteur ne tague ni ne sélectionne ; le serveur ne modifie rien (homelab#509)
+  const canShare = isOwner && sharing;
   const [folders, setFolders] = useState<FolderInfo[] | null>(null);
   const [detail, setDetail] = useState<FolderDetail | null>(null);
   const [refresh, setRefresh] = useState(0); // après une écriture de tags
@@ -261,6 +264,12 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                     Présentation
                   </button>
                 )}
+                {/* le serveur, visualiseur, n'a pas de menu du dossier : il n'y reste que le partage */}
+                {!canEdit && canShare && detail.total > 0 && (
+                  <a className="btn" href={href({ name: "share-form", folder: detail.id })}>
+                    Partager ce dossier
+                  </a>
+                )}
                 {canEdit && (
                   <details className="fd-menu" ref={menu}>
                     <summary className="btn burger" aria-label="Menu du dossier" title="Menu du dossier">
@@ -282,6 +291,11 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                       <button role="menuitem" disabled={detail.total === 0} onClick={() => identify({ folder: detail.id })}>
                         Identifier les personnes
                       </button>
+                      {canShare && detail.total > 0 && (
+                        <a role="menuitem" href={href({ name: "share-form", folder: detail.id })}>
+                          Partager ce dossier…
+                        </a>
+                      )}
                       <button role="menuitem" onClick={() => open("create_folder")}>
                         Nouveau sous-dossier…
                       </button>

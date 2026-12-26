@@ -32,6 +32,9 @@
 .share-link { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent-bg); }
 .share-link code { word-break: break-all; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
 .share-link .row { display: flex; gap: 8px; }
+.share-stranded { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.share-publish { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent-bg); font-size: 13px; line-height: 1.5; }
+.share-publish .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .hint { font-size: 12px; color: var(--muted); line-height: 1.4; }
 
 .share-layout { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }

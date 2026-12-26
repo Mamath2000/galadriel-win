@@ -11,6 +11,7 @@ interface HostApi {
   publish_status?: () => Promise<PublishStatus>;
   server_status?: () => Promise<ServerLink>;
   server_pair?: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  server_shares?: (method: string, path: string, body: unknown) => Promise<ServerAnswer>;
   sign_in?: () => Promise<{ username: string; password: string } | null>;
   setup_status?: () => Promise<SetupStatus>;
   setup_pick?: (current: string) => Promise<string>;
@@ -37,6 +38,15 @@ export interface SetupValues {
   atelier: string;
   archive: string;
   archive_mode: "local" | "remote" | "both";
+}
+
+/** Réponse du serveur à une demande de l'écran Partages (homelab#519) ; `error`, à montrer tel quel, s'il n'a pas pu
+ * répondre ou ne laisse pas faire. `address` : celle de la liaison. */
+export interface ServerAnswer {
+  status: number;
+  body: unknown;
+  address: string;
+  error: string;
 }
 
 /** Installation : `folders` (dossiers à choisir), `server` (relier le PC, ou plus tard), `done`. */
@@ -159,6 +169,16 @@ export async function hostSetup(): Promise<{
   };
 }
 
+/** Les partages sont ceux du serveur (homelab#519) : GalWin lui transmet les demandes. Null hors de GalWin, où le serveur
+ * des partages est celui de la page. */
+export async function serverShares(): Promise<((method: string, path: string, body?: unknown) => Promise<ServerAnswer>) | null> {
+  if (!inHost()) return null;
+  const api = await hostReady();
+  if (!api || typeof api.server_shares !== "function") throw new Error("GalWin ne répond pas : fermez-le et rouvrez-le.");
+  return (method, path, body) =>
+    api.server_shares!(method, path, body ?? null).catch((e: unknown) => ({ status: 0, body: {}, address: "", error: String(e) }));
+}
+
 /** « Traiter maintenant » (homelab#507) : GalWin demande au serveur de déplacer sa boîte d'arrivée dans l'atelier
  * partagé, sans attendre le délai. Null hors de GalWin. */
 export function hostProcessInbox(): (() => Promise<HostAnswer>) | null {
@@ -243,6 +263,12 @@ export function useHostUpdate(): { state: UpdateStatus; install: () => void } | 
   }, [on, running]);
   if (!state) return null;
   return { state, install: () => void hostApi()?.update_install?.().then(setState).catch(() => {}) };
+}
+
+/** Peut-on partager ? Toujours sur le site ; dans GalWin, une fois ce PC relié au serveur, qui tient les partages. */
+export function useSharing(): boolean {
+  const linked = useHostLinked();
+  return !inHost() || linked === true;
 }
 
 /** GalWin : ce PC est-il relié au serveur ? null tant que la réponse n'est pas venue (ou hors de GalWin). */

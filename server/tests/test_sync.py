@@ -24,6 +24,7 @@ from app.db.core import (
     User,
     UserProfile,
 )
+from app.db.models import Folder
 from app.mail.queue import set_enabled
 from app.mail.templates import SYNC_DEVICE, SYNC_STATION
 from app.main import create_app
@@ -604,12 +605,43 @@ def test_the_station_token_opens_its_routes_and_nothing_else(world):
         ("GET", "/api/sync"),
         ("GET", "/api/atelier/lots"),
         ("GET", "/api/auth/me"),
+        ("GET", "/api/shares/mine"),
         ("PATCH", "/api/sync/station"),
         ("DELETE", "/api/sync/station"),
     ):
         assert pc.request(method, url, json={"transfer_delay": 0}).status_code == 401, (method, url)
     for bad in ("galwin.test.faux", "galwin.autre.faux", "pas-un-jeton", ""):
         assert station_client(app, bad).get("/api/sync/station").status_code == 401, bad
+
+
+def test_the_station_manages_the_shares_until_it_is_removed(world):
+    """Partages créés depuis GalWin (homelab#519) : le jeton du poste suffit, et ne vaut plus rien une fois retiré."""
+    app, st, sync, owner, operator, reader = world
+    enable(sync, owner)
+    pc = paired(world)
+    with inst(app).db.session() as s:
+        folder = Folder(rel_path="2001", name="2001", uid="b" * 32)
+        s.add(folder)
+        s.flush()
+        fid = folder.id
+    who = {u["username"]: u["id"] for u in owner.get("/api/users").json()}
+    names = {p["username"]: p["id"] for p in pc.get("/api/shares/choices").json()["people"]}
+    assert names and names.items() <= who.items()
+    body = {"name": "Vacances", "folders": [fid], "users": list(names.values()), "secret": {}}
+    share = pc.post("/api/shares", json=body).json()
+    url = f"/api/shares/{share['id']}"
+    assert share["created_by"] == owner.get("/api/auth/me").json()["username"] and share["link_token"]
+    assert owner.get("/api/shares").json()[0]["id"] == share["id"]  # le même partage, vu du site
+    assert pc.get(f"{url}/secret").json()["link_token"] == share["link_token"]
+    assert pc.patch(url, json={"name": "Autre"}).json()["name"] == "Autre"
+    assert pc.post("/api/shares/preview", json={"folders": [fid]}).json()["photos"] == 0
+    for method, path, status in (("POST", f"{url}/secret", 200), ("DELETE", f"{url}/secret", 200)):
+        assert pc.request(method, path, json={}).status_code == status, path
+    # le jeton ouvre la gestion des partages, pas les photos
+    assert pc.get(f"/api/shared/{share['id']}/photos").status_code == 401
+    assert owner.delete("/api/sync/station").status_code == 200
+    assert pc.get("/api/shares").status_code == 401 and pc.delete(url).status_code == 401
+    assert owner.get(url).status_code == 200  # le partage, lui, reste ouvert
 
 
 def test_pairing_again_is_idempotent_and_a_new_token_revokes_the_old(world):

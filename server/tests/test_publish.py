@@ -53,6 +53,8 @@ def test_the_first_publication_sends_everything_then_only_what_changed(pc):
     assert prepared["files"] > 4  # les `.galadriel.json` partent avec
     done = owner.post("/api/library/publish/done").json()
     assert done["pending"] is False and done["first"] is False and done["published_at"]
+    assert first["folders"] == {"new": ["", "2001", "2001/Noël", "2002", "2002/Été"], "changed": []}
+    assert done["folders"] == {"new": [], "changed": []}
 
     # dans GalWin : un dossier renommé, une photo supprimée, une modifiée, une ajoutée
     r = owner.post(
@@ -67,6 +69,8 @@ def test_the_first_publication_sends_everything_then_only_what_changed(pc):
     after = owner.get("/api/library/publish").json()
     assert after["renamed"] == [{"from": "2001/Noël", "to": "2001/Noël en Bretagne"}]
     assert (after["added"], after["modified"], after["deleted"], after["moved"]) == (1, 1, 1, 0), after
+    # à dire avant de partager (homelab#519) : jamais publié, ou modifié depuis (renommé, une photo changée ou en moins)
+    assert after["folders"] == {"new": ["2003"], "changed": ["", "2001", "2001/Noël en Bretagne", "2002", "2002/Été"]}
     assert after["added_examples"] == ["2003/d.jpg"] and after["deleted_examples"] == ["2002/Été/c.jpg"]
     assert published(owner)["pending"] is False
 

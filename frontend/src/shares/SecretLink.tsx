@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { linkOf, shares, type Share } from "./api";
+import { shares, type Share } from "./api";
 import { copyText } from "./copy";
 
 /** Le lien secret d'un partage, masqué par défaut (homelab#520) : « Afficher le lien » et « Copier » le relisent par sa
@@ -22,7 +22,7 @@ export function SecretLink({ id, secret }: { id: string; secret: Share["secret"]
     setBusy(true);
     setNote(null);
     try {
-      await then(linkOf((await shares.readSecret(id)).link_token));
+      await then(await shares.readSecret(id));
     } catch (e) {
       const code = (e as Error).message;
       setLink(null);

@@ -16,7 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from test_scope import SUB, A, B, world  # noqa: F401
 
-from app.db.models import AuditEvent, Photo, Share, ShareGrant, ShareUser, Tag, TagCategory
+from app import server_settings
+from app.db.models import AuditEvent, Folder, Photo, Share, ShareGrant, ShareUser, Tag, TagCategory
 from app.library.scanner import photo_search_text
 from app.shares import _end_of_day, _on, _sha256, share_of
 
@@ -131,6 +132,11 @@ def test_only_owners_manage_shares(env):
         assert c.patch(f"/api/shares/{share['id']}", json={"active": False}).status_code in (401, 403)
         assert c.delete(f"/api/shares/{share['id']}").status_code in (401, 403)
         assert c.post("/api/shares/preview", json={"folders": [1]}).status_code in (401, 403)
+        assert c.get("/api/shares/choices").status_code in (401, 403)
+        assert c.post("/api/shares/recipient", json={"email": "a@b.fr"}).status_code in (401, 403)
+        for method in ("get", "post", "delete"):
+            assert getattr(c, method)(f"/api/shares/{share['id']}/secret").status_code in (401, 403)
+    assert env["admin"].get(f"/api/shares/{share['id']}").json()["active"] is True  # rien n'a bougé
 
 
 def test_status_active_expired_disabled(env):
@@ -157,6 +163,36 @@ def test_a_share_is_known_by_a_random_public_id(env):
     assert re.fullmatch(r"[0-9a-f]{16}", share["id"]) and make(env)["id"] != share["id"]
     assert env["admin"].get("/api/shares/1").status_code == 404
     assert env["admin"].get("/api/shared/1/info").status_code == 404
+
+
+def test_the_link_carries_the_public_address_of_the_server(env):
+    """Écran Réglages de la console (homelab#519) : sans elle, `public_url` est vide et l'interface prend la sienne."""
+    admin, core = env["admin"], env["app"].state.core
+    assert secret_share(env)["public_url"] is None
+    server_settings.write(core, server_settings.Values(public_url="https://photos.example.org"))
+    share = secret_share(env)
+    url = f"/api/shares/{share['id']}/secret"
+    for body in (share, admin.get(url).json(), admin.post(url, json={}).json()):
+        assert body["public_url"] == "https://photos.example.org" and body["link_token"]
+    assert "photos.example.org" not in admin.get("/api/shares").text
+
+
+def test_choices_say_what_can_be_shared_and_with_whom(env):
+    ids = env["ids"]
+    with inst(env["app"]).db.session() as s:
+        s.get(Folder, ids[f"folder:{A}"]).uid = "a" * 32
+        s.add(Tag(category=TagCategory.PLACE, name="jamais posé"))
+    body = env["admin"].get("/api/shares/choices").json()
+    folders = {f["rel_path"]: f for f in body["folders"]}
+    assert folders[A] == {"id": ids[f"folder:{A}"], "uid": "a" * 32, "rel_path": A, "name": "Alpha", "total": 3}
+    assert folders[B]["uid"] is None and [t["name"] for t in body["tags"]] == ["famille", "secret"]
+    # les comptes que l'on peut nommer : pas le propriétaire, et sans leur adresse e-mail
+    assert [p["username"] for p in body["people"]] == ["claire", "paul"]
+    assert set(body["people"][0]) == {"id", "username", "name"} and body["mail"] is False
+    local = {f["rel_path"]: f for f in env["admin"].get("/api/library/folders").json()}
+    assert local[A]["uid"] == "a" * 32
+    share = make(env)
+    assert "uid" not in env["claire"].get(f"/api/shared/{share['id']}/folders").json()[0]
 
 
 # --- accès par comptes nommés (#427) --------------------------------------------------------------------------------
@@ -309,7 +345,10 @@ def test_only_the_dedicated_route_shows_the_link_again(env):
     token, sid = share["link_token"], share["id"]
     for _ in range(2):
         r = admin.get(f"/api/shares/{sid}/secret")
-        assert r.status_code == 200 and r.json() == {"link_token": token}  # ni mot de passe, ni empreinte
+        assert r.status_code == 200 and r.json() == {
+            "link_token": token,
+            "public_url": None,
+        }  # ni mot de passe, ni empreinte
         assert r.headers["cache-control"] == "no-store"
     assert open_link(env["anon"], token, "un secret").status_code == 200  # le relire ne l'a pas changé
     ways = [

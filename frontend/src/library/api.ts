@@ -64,6 +64,7 @@ export interface FolderInfo {
   count: number;
   total: number;
   children: number;
+  uid?: string | null; // identité (`.galadriel.json`), la même sur le PC et sur le serveur ; absente dans un partage
 }
 
 export interface PhotoDetail {
@@ -162,6 +163,8 @@ export interface PublishPreview {
   modified_examples: string[];
   deleted_examples: string[];
   renamed: { from: string; to: string }[];
+  /** Dossiers (`rel_path`) jamais publiés, et ceux qui ont changé depuis la dernière publication (homelab#519). */
+  folders: { new: string[]; changed: string[] };
   files: number; // fichiers à envoyer, `.galadriel.json` et RAW compris
   pending: boolean;
 }

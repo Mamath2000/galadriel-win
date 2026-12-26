@@ -1,27 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import { useAuth } from "../auth/AuthProvider";
-import { fmt, library, photos, type FolderInfo, type TagInfo } from "../library/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fmt, library, photos } from "../library/api";
 import { Tile } from "../library/Tile";
 import { href } from "../router";
-import { shares, type Person, type ScopePreview, type Share } from "./api";
+import { published, shares, type Choices, type Person, type Published, type ScopePreview, type Share } from "./api";
 import { SecretLink } from "./SecretLink";
 import { LinkReveal } from "./Shares";
 import "./shares.css";
 
 /** Créer ou modifier un partage : périmètre (dossiers, tags), nom, personnes, lien secret, options, aperçu. */
 export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
-  const { mail } = useAuth();
-  const [folders, setFolders] = useState<FolderInfo[]>([]);
-  const [tags, setTags] = useState<TagInfo[]>([]);
+  const [choices, setChoices] = useState<Choices | null>(null); // ce que le serveur des partages peut partager
+  const [state, setState] = useState<Published | null>(null); // ce qui n'y est pas encore, ou plus à jour
+  const [absent, setAbsent] = useState<string | null>(null); // dossier demandé que ce serveur n'a pas
   const [people, setPeople] = useState<Person[]>([]); // ceux d'ici, plus ceux d'ailleurs déjà ajoutés
   const [email, setEmail] = useState("");
   const [finding, setFinding] = useState<string | null>(null); // message de la recherche par adresse
-  const [loaded, setLoaded] = useState(id === undefined);
+  const [loaded, setLoaded] = useState(false); // sans réponse du serveur des partages, pas de formulaire
   const [existing, setExisting] = useState<Share | null>(null);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [pickedFolders, setPickedFolders] = useState<number[]>(folder !== undefined ? [folder] : []);
+  const [pickedFolders, setPickedFolders] = useState<number[]>([]);
   const [pickedTags, setPickedTags] = useState<number[]>([]);
   const [users, setUsers] = useState<number[]>([]);
   const [expiresOn, setExpiresOn] = useState("");
@@ -36,14 +35,36 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
   const [preview, setPreview] = useState<ScopePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [token, setToken] = useState<string | null>(null); // lien secret qui vient d'être créé
+  const [link, setLink] = useState<string | null>(null); // lien secret qui vient d'être créé
   const [done, setDone] = useState(false);
 
+  /** Lit ce que l'on peut partager, et retrouve le dossier demandé (« Partager ce dossier ») s'il ne l'est pas encore. */
+  const asked = useRef(folder);
+  const readScope = useCallback(async () => {
+    const [c, local] = await Promise.all([shares.choices(), library.folders()]);
+    const now = await published(c, local);
+    setChoices(c);
+    setState(now);
+    const wanted = local.find((f) => f.id === asked.current);
+    if (wanted) {
+      const there = now.here(wanted);
+      setName((n) => n || wanted.name || "Archives");
+      setAbsent(there ? null : wanted.rel_path);
+      if (there) {
+        setPickedFolders((all) => (all.includes(there.id) ? all : [...all, there.id]));
+        asked.current = undefined;
+      }
+    }
+    return c.people;
+  }, []);
+  const again = () => {
+    setError(null);
+    readScope().catch((e) => setError((e as Error).message));
+  };
+
   useEffect(() => {
-    Promise.all([library.folders(), library.tags(), shares.people(), id !== undefined ? shares.get(id) : Promise.resolve(null)])
-      .then(([f, t, v, s]) => {
-        setFolders(f);
-        setTags(t);
+    Promise.all([readScope(), id !== undefined ? shares.get(id) : Promise.resolve(null)])
+      .then(([v, s]) => {
         setPeople([...v, ...(s?.people.filter((p) => !v.some((x) => x.id === p.id)) ?? [])]);
         if (s) {
           setExisting(s);
@@ -57,14 +78,11 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
           setAllowDownload(s.allow_download);
           setHideGps(s.hide_gps);
           setShowPeople(s.show_people);
-        } else if (folder !== undefined) {
-          const f0 = f.find((x) => x.id === folder);
-          if (f0) setName(f0.name || "Archives");
         }
         setLoaded(true);
       })
       .catch((e) => setError((e as Error).message));
-  }, [id, folder]);
+  }, [id, readScope]);
 
   // Aperçu du périmètre, recalculé quand il change.
   useEffect(() => {
@@ -105,9 +123,23 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
     }
   };
 
+  const folders = useMemo(() => choices?.folders ?? [], [choices]);
+  const tags = useMemo(() => choices?.tags ?? [], [choices]);
+  const missing = state?.missing ?? [];
+  const stale = pickedFolders.filter((f) => state?.changed(f));
   const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
   const tagById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const valid = name.trim() !== "" && (pickedFolders.length > 0 || pickedTags.length > 0);
+
+  const pickFolder = (value: string) => {
+    if (!value) return;
+    const local = value.startsWith("local:") ? Number(value.slice(6)) : null;
+    if (local === null) setPickedFolders([...pickedFolders, Number(value)]);
+    else {
+      asked.current = local; // choisi dès qu'il sera publié (« Actualiser »)
+      setAbsent(missing.find((f) => f.id === local)?.rel_path ?? null);
+    }
+  };
 
   const save = async () => {
     if (!valid) return;
@@ -128,7 +160,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
       };
       if (id === undefined) {
         const r = await shares.create({ ...body, secret: secretOn ? { password: password || null, expires_on: secretExpires || null } : null });
-        if (r.link_token) setToken(r.link_token);
+        if (r.link) setLink(r.link);
         else location.hash = href({ name: "shares" });
         setDone(true);
       } else {
@@ -146,8 +178,8 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
     setBusy(true);
     setError(null);
     try {
-      const t = await fn();
-      if (t) setToken(t);
+      const l = await fn();
+      if (l) setLink(l);
       if (id !== undefined) setExisting(await shares.get(id));
     } catch (e) {
       setError((e as Error).message);
@@ -156,8 +188,13 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
     }
   };
 
-  const flabel = (f: FolderInfo) => f.rel_path || "Archives (toute la bibliothèque)";
-  if (!loaded) return <main className="page shares-page">{error && <p className="error">{error}</p>}</main>;
+  const flabel = (f: { rel_path: string }) => f.rel_path || "Archives (toute la bibliothèque)";
+  if (!loaded)
+    return (
+      <main className="page shares-page">
+        {error ? <p className="error" role="alert">{error} <a href={href({ name: "shares" })}>Retour aux partages</a></p> : <p className="hint">Chargement…</p>}
+      </main>
+    );
   return (
     <main className="page shares-page">
       <nav className="breadcrumb" aria-label="Fil d'Ariane">
@@ -165,7 +202,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
       </nav>
       <div className="page-head"><div><h1>{id === undefined ? "Nouveau partage" : "Modifier le partage"}</h1></div></div>
       {error && <p className="error" role="alert">{error}</p>}
-      {token && <LinkReveal token={token} onClose={() => { setToken(null); if (done) location.hash = href({ name: "shares" }); }} />}
+      {link && <LinkReveal link={link} onClose={() => { setLink(null); if (done) location.hash = href({ name: "shares" }); }} />}
 
       <div className="share-layout">
         <form className="share-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -185,22 +222,50 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
             </div>
             <div className="share-fields">
               <label>Ajouter un dossier
-                <select value="" onChange={(e) => e.target.value && setPickedFolders([...pickedFolders, Number(e.target.value)])}>
+                <select value="" onChange={(e) => pickFolder(e.target.value)}>
                   <option value="">Choisir un dossier…</option>
-                  {folders.filter((f) => !pickedFolders.includes(f.id) && f.total > 0).sort((a, b) => a.rel_path.localeCompare(b.rel_path, "fr")).map((f) => (
+                  {folders.filter((f) => !pickedFolders.includes(f.id)).sort((a, b) => a.rel_path.localeCompare(b.rel_path, "fr")).map((f) => (
                     <option key={f.id} value={f.id}>{flabel(f)} ({fmt(f.total)})</option>
                   ))}
+                  {missing.length > 0 && (
+                    <optgroup label="Pas encore publiés">
+                      {missing.map((f) => <option key={`l${f.id}`} value={`local:${f.id}`}>{flabel(f)} ({fmt(f.total)})</option>)}
+                    </optgroup>
+                  )}
                 </select>
               </label>
               <label>Ajouter un tag
                 <select value="" onChange={(e) => e.target.value && setPickedTags([...pickedTags, Number(e.target.value)])}>
                   <option value="">Choisir un tag…</option>
-                  {tags.filter((t) => !pickedTags.includes(t.id) && t.count > 0).map((t) => (
+                  {tags.filter((t) => !pickedTags.includes(t.id)).map((t) => (
                     <option key={t.id} value={t.id}>{t.name} ({fmt(t.count)})</option>
                   ))}
                 </select>
               </label>
             </div>
+            {absent !== null && (
+              <div className="share-publish" role="status">
+                <span>
+                  {missing.some((f) => f.rel_path === absent)
+                    ? `« ${absent || "Archives"} » n'est pas encore publié : le serveur n'a pas ses photos, personne ne pourrait les voir. Publiez-le, puis revenez ici.`
+                    : `Le serveur ne montre pas encore « ${absent || "Archives"} ». S'il vient d'être publié, il est en train de le ranger : actualisez dans un instant.`}
+                </span>
+                <div className="row">
+                  <a className="btn small" href={href({ name: "publish" })}>Publier…</a>
+                  <button type="button" className="btn small" onClick={again}>Actualiser</button>
+                </div>
+              </div>
+            )}
+            {(stale.length > 0 || (state?.pending && pickedTags.length > 0)) && (
+              <div className="share-publish" role="status">
+                <span>
+                  {stale.length > 0 && `${stale.map((f) => `« ${folderById.get(f) ? flabel(folderById.get(f)!) : f} »`).join(", ")} : modifié ici depuis la dernière publication. `}
+                  {state?.pending && pickedTags.length > 0 && "Des changements ne sont pas encore publiés : un tag posé depuis n'est pas sur le serveur. "}
+                  Le partage montre ce qui est déjà publié ; publiez pour le mettre à jour.
+                </span>
+                <div className="row"><a className="btn small" href={href({ name: "publish" })}>Publier…</a></div>
+              </div>
+            )}
           </fieldset>
 
           <fieldset>
@@ -238,7 +303,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
                 <button type="button" className="btn small" disabled={!email.trim() || finding === "Recherche…"} onClick={() => void addByEmail()}>Ajouter</button>
               </div>
               {finding && <span className="hint" role="status">{finding}</span>}
-              <span className="hint">Le partage apparaît dans « Partagés avec moi ».{mail && " Chacun est prévenu par e-mail s'il a une adresse."} Le propriétaire d'une autre photothèque peut aussi copier les photos chez lui si le téléchargement est autorisé. Pour quelqu'un qui n'a pas de compte, utilisez le lien secret.</span>
+              <span className="hint">Le partage apparaît dans « Partagés avec moi ».{choices?.mail && " Chacun est prévenu par e-mail s'il a une adresse."} Le propriétaire d'une autre photothèque peut aussi copier les photos chez lui si le téléchargement est autorisé. Pour quelqu'un qui n'a pas de compte, utilisez le lien secret.</span>
             </div>
 
             {id === undefined ? (
@@ -258,11 +323,11 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
                 {existing?.secret.enabled ? (
                   <>
                     <span className="hint">Actif{existing.secret.password ? ", protégé par un mot de passe" : ""}{existing.secret.expires_on ? `, valable jusqu'au ${existing.secret.expires_on}` : ""}.</span>
-                    {/* renouvelé : `token` change, et l'ancien lien affiché se referme */}
-                    <SecretLink key={token ?? ""} id={id} secret={existing.secret} />
+                    {/* renouvelé : `link` change, et l'ancien lien affiché se referme */}
+                    <SecretLink key={link ?? ""} id={id} secret={existing.secret} />
                     <div className="row">
-                      <button type="button" className="btn small" disabled={busy} title="Crée un nouveau lien, sans mot de passe ni expiration : l'ancien cesse de marcher" onClick={() => secretNow(async () => (await shares.rotateSecret(id, {})).link_token)}>Nouveau lien</button>
-                      <button type="button" className="btn small danger" disabled={busy} onClick={() => secretNow(async () => { await shares.dropSecret(id); setToken(null); return null; })}>Supprimer le lien</button>
+                      <button type="button" className="btn small" disabled={busy} title="Crée un nouveau lien, sans mot de passe ni expiration : l'ancien cesse de marcher" onClick={() => secretNow(() => shares.rotateSecret(id, {}))}>Nouveau lien</button>
+                      <button type="button" className="btn small danger" disabled={busy} onClick={() => secretNow(async () => { await shares.dropSecret(id); setLink(null); return null; })}>Supprimer le lien</button>
                     </div>
                   </>
                 ) : (
@@ -273,7 +338,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
                       <label>Expire le (facultatif)<input type="date" value={secretExpires} onChange={(e) => setSecretExpires(e.target.value)} /></label>
                     </div>
                     <div className="row">
-                      <button type="button" className="btn small" disabled={busy} onClick={() => secretNow(async () => (await shares.rotateSecret(id, { password: password || null, expires_on: secretExpires || null })).link_token)}>Créer un lien secret</button>
+                      <button type="button" className="btn small" disabled={busy} onClick={() => secretNow(() => shares.rotateSecret(id, { password: password || null, expires_on: secretExpires || null }))}>Créer un lien secret</button>
                     </div>
                   </>
                 )}

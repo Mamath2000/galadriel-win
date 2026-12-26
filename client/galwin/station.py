@@ -7,8 +7,9 @@
 **Appairage** (une fois, et après une réinstallation du PC) : le mot de passe du propriétaire est demandé, sert à se
 connecter au serveur le temps d'un appel, puis est oublié ; il n'est **jamais** écrit. Le PC envoie l'identifiant de son
 Syncthing et un nom ; le serveur répond avec le sien, le dossier atelier à partager et un **jeton de poste**, gardé
-chiffré (DPAPI, `station.token`). Ce jeton n'ouvre que l'archive, le transfert et l'appairage ; il est révoqué quand le
-poste est retiré ou remplacé. Un PC réinstallé a un nouvel identifiant Syncthing : `--replace` (mot de passe redonné).
+chiffré (DPAPI, `station.token`). Ce jeton n'ouvre que l'archive, le transfert, l'appairage, le scan après publication
+et la gestion des partages (homelab#519) ; il est révoqué quand le poste est retiré ou remplacé. Un PC réinstallé a un
+nouvel identifiant Syncthing : `--replace` (mot de passe redonné).
 
 **Dossier atelier** : le Syncthing du PC le partage avec le serveur, en envoi-réception ; c'est l'atelier du moteur
 local (`GALADRIEL_ATELIER_GALWIN`). Ce qu'il faut pour le refaire à chaque lancement est dans `station.json` (rien de
@@ -25,6 +26,7 @@ import getpass
 import http.cookiejar
 import json
 import os
+import re
 import socket
 import sys
 import urllib.error
@@ -53,6 +55,14 @@ LIBRARY_IGNORES = [
     "(?d).DS_Store",
 ]
 SERVER_NAME = "Galadriel (serveur)"
+# Partages du serveur, gérés depuis la fenêtre (homelab#519) : ces routes de `/api/shares`, et aucune autre
+SHARE_ROUTES = [
+    (r"/api/shares", {"GET", "POST"}),
+    (r"/api/shares/choices", {"GET"}),
+    (r"/api/shares/(preview|recipient)", {"POST"}),
+    (r"/api/shares/[0-9a-f]{16}", {"GET", "PATCH", "DELETE"}),
+    (r"/api/shares/[0-9a-f]{16}/secret", {"GET", "POST", "DELETE"}),
+]
 # Raisons d'un appairage refusé, dites à l'utilisateur (ligne de commande et écran Paramètres › Serveur)
 PAIR_HINTS = {
     "station_exists": "un autre PC est déjà relié à ce serveur",
@@ -108,9 +118,12 @@ class StationApi:
         self.base, self.token = base.rstrip("/"), token
         self.opener = urllib.request.build_opener()
 
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
     def send(self, make, timeout: float = 60) -> tuple[int, dict]:
         """`make(en-têtes)` construit la requête ; 401 lève `Revoked`, 5xx `Unreachable`."""
-        status, body = call(self.opener, make({"Authorization": f"Bearer {self.token}"}), timeout)
+        status, body = call(self.opener, make(self.headers()), timeout)
         if status == 401:
             raise Revoked("jeton du poste refusé : refaire l'appairage (station.py pair)")
         if status >= 500:
@@ -312,6 +325,39 @@ def process_now(home: Path, cfg: Config) -> dict:
     if not body.get("started"):
         return {"ok": True, "message": "Le serveur envoie déjà les photos : elles arrivent dans l'atelier."}
     return {"ok": True, "message": "Le serveur envoie les photos reçues : elles arrivent dans l'atelier d'ici peu."}
+
+
+def shares_call(home: Path, cfg: Config, method: str, path: str, body: object | None = None) -> dict:
+    """Une demande de l'écran Partages, transmise au serveur avec le jeton du poste (homelab#519). Rend `{"status",
+    "body", "address", "error"}`, jamais d'exception : `status` 0 et `error` (à montrer) si le serveur n'a pas pu
+    répondre ou ne laisse pas faire ; rien n'est alors créé ni modifié. `address` : celle de la liaison, pour les
+    liens."""
+
+    def refused(message: str) -> dict:
+        return {"status": 0, "body": {}, "address": "", "error": message}
+
+    if not any(method in methods and re.fullmatch(route, path) for route, methods in SHARE_ROUTES):
+        return refused("Demande inconnue.")
+    api = station_api(home, cfg)
+    if api is None:
+        return refused("Ce PC n'est pas relié au serveur : le relier dans Paramètres › Serveur.")
+    try:
+        status, answer = call(api.opener, json_request(api.base + path, body, method, api.headers()), timeout=30)
+    except Unreachable:
+        return refused(
+            "Serveur injoignable pour l'instant : les partages ne peuvent être ni lus, ni créés, ni modifiés. "
+            "Réessayez plus tard."
+        )
+    detail = answer.get("detail") if isinstance(answer, dict) else None
+    if status == 401 and detail == "invalid_station_token":
+        return refused("Le serveur ne reconnaît plus ce PC : le relier de nouveau dans Paramètres › Serveur.")
+    if status in (401, 403):  # serveur d'avant homelab#519 : ces routes y demandent la session du propriétaire
+        return refused("Ce serveur ne permet pas encore de gérer les partages depuis GalWin : mettez-le à jour.")
+    if status == 503 and detail == "backup_in_progress":
+        return refused("Le serveur fait sa sauvegarde : réessayez dans quelques minutes.")
+    if status >= 500:
+        return refused(f"Le serveur est en erreur (HTTP {status}) : réessayez plus tard.")
+    return {"status": status, "body": answer, "address": api.base, "error": ""}
 
 
 def server_inbox(home: Path, cfg: Config) -> dict:

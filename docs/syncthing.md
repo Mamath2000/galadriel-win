@@ -116,7 +116,8 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
 **Appairage** (une fois, et à la réinstallation du PC) : le propriétaire lance `station.py pair` sur le PC et donne son
 mot de passe, qui sert à une connexion et n'est jamais gardé. GalWin envoie l'identifiant de son Syncthing et un nom ;
 le serveur répond avec le sien, le dossier atelier et un **jeton de poste**, gardé chiffré sur le PC. Ce jeton n'ouvre
-que l'archive, le transfert et l'appairage (niveau `station` de `auth/policy.py`) ; retirer ou remplacer le poste le
+que l'archive, le transfert, l'appairage, le scan après publication et la gestion des partages (niveau `station` de
+`auth/policy.py`) ; retirer ou remplacer le poste le
 révoque. Un seul PC par instance. Un PC réinstallé a un nouvel identifiant : il ne remplace l'ancien que sur demande
 explicite (`--replace`), mot de passe redonné ; le remplacement est inscrit au journal de l'instance. Chaque nouveau PC
 est signalé par e-mail à tous les propriétaires.
@@ -129,6 +130,7 @@ est signalé par e-mail à tous les propriétaires.
 | `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |
 | `DELETE /api/sync/station` | propriétaire | retire le PC et révoque son jeton |
 | `POST /api/library/scan` | poste | après une publication : le serveur range ce qu'il a reçu (`409` si un scan tourne déjà, `503 backup_in_progress`) |
+| `/api/shares…` | poste | lire, créer, modifier et révoquer les partages depuis GalWin (homelab#519), voir [Partages](galwin.md#partages) ; `/api/shares/mine` reste à une session |
 
 « Poste » : le jeton (`Authorization: Bearer galwin.<id>.<secret>`) ou la session du propriétaire. Avec le jeton,
 l'appairage ne vaut que pour le même PC et ne rend pas de nouveau jeton ; avec la session, le même PC reçoit un nouveau

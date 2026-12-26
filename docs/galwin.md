@@ -87,7 +87,7 @@ le PC.
 | Archive | Au choix du propriétaire (`archive_mode`) : sur le PC seul, sur le serveur seul, ou les deux. L'envoi est additif, sans aperçu : voir [Archive](#archive). `remote` est accepté sans condition de sauvegarde du PC (le serveur est en RAID). |
 | Nom de lot | Jamais de `:` (interdit sous Windows) ; une date et heure s'écrit `AAAA-MM-JJ HHhMM`. Le serveur nomme ses lots par mois de prise de vue (`AAAA-MM - <dossier>`, homelab#480) et lit toujours les anciens lots `AAAA-MM-JJ HH:MM`, sans les renommer. |
 | Postes | Un seul PC par propriétaire : pas d'écriture concurrente à gérer. |
-| Appairage | Mot de passe du propriétaire saisi une fois, jamais gardé ; le serveur rend son ID Syncthing, le dossier atelier et un **jeton de poste** révocable (archive, transfert, appairage seulement), chiffré par DPAPI sur le PC. PC réinstallé : remplacement explicite, mot de passe redonné, e-mail aux propriétaires. Voir [Syncthing](syncthing.md#le-pc-galwin). |
+| Appairage | Mot de passe du propriétaire saisi une fois, jamais gardé ; le serveur rend son ID Syncthing, le dossier atelier et un **jeton de poste** révocable (archive, transfert, appairage, scan après publication et gestion des partages seulement), chiffré par DPAPI sur le PC. PC réinstallé : remplacement explicite, mot de passe redonné, e-mail aux propriétaires. Voir [Syncthing](syncthing.md#le-pc-galwin). |
 | Boîte d'arrivée | Téléphone ► arrivée du serveur ► **transfert** (délai d'une heure, ou « traiter maintenant ») ► atelier partagé avec le PC. Le PC ne reçoit plus l'arrivée ; pas de purge : l'atelier se vide par l'export. |
 | Atelier | Un dossier Syncthing par instance, en envoi-réception entre serveur et PC, corbeille de 30 jours côté serveur. Le PC est le seul à écrire `plan.json` et les JSON ; le serveur n'y ajoute que des fichiers nouveaux. |
 | Précalcul | Aucun sur le serveur en V1 (miniatures, aperçus) : le PC les calcule. |
@@ -150,6 +150,26 @@ date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La p
 Un déplacement fait dans l'Explorateur Windows n'est pas garanti : le `.galadriel.json` suit le dossier, mais une
 photo déplacée hors de GalWin arrive sur le serveur comme une suppression et un ajout (son favori et ses tags de la
 base du serveur sont perdus ; ceux du XMP restent).
+
+## Partages
+
+L'écran **Partages** de GalWin lit, crée, modifie et révoque les partages **du serveur**, avec les comptes du serveur
+comme destinataires (homelab#519). Le même écran que sur le site : la page passe ses demandes au pont
+(`server_shares`), que GalWin transmet au serveur avec le jeton du poste (`station.shares_call`, routes `/api/shares…`
+seulement), sans mot de passe. Contrepartie acceptée : un jeton volé permettrait de créer des liens ; retirer le poste le
+révoque.
+
+- **Lien secret** : il porte l'adresse publique du serveur (console, écran Réglages), sinon l'adresse de la liaison.
+  « Voir la galerie » ouvre la galerie du serveur dans le navigateur, où l'on se connecte avec le compte du propriétaire.
+- **Dossiers** : retrouvés par leur identité (`.galadriel.json`), car les numéros diffèrent entre le PC et le serveur ; les
+  tags et les comptes proposés sont ceux du serveur (`GET /api/shares/choices`). « Partager ce dossier » est dans le menu d'un
+  dossier.
+- **Pas encore publié, ou modifié depuis** : l'écran le dit et propose « Publier ». L'aperçu de la publication donne ces
+  dossiers (`folders.new` et `folders.changed` de `GET /api/library/publish`). Un dossier jamais publié ne peut pas être
+  partagé ; un dossier modifié peut l'être, le partage montrant ce qui est déjà publié.
+- **Serveur injoignable** : ni lecture, ni création, ni modification, avec la raison.
+- **Anciens partages locaux** : avant homelab#519, un partage fait dans GalWin restait dans la base du PC et son lien
+  n'ouvrait rien. L'écran les signale et les retire quand on le demande.
 
 ## Archive
 
@@ -281,7 +301,7 @@ l'installeur à une préversion GitHub.
 | G7 | Paquet Windows | **Fait** (homelab#511) : moteur Python, exiftool et Syncthing embarqués, installeur, mise à jour en un clic, construits et essayés en CI. Voir [Paquet Windows](#paquet-windows). |
 | — | Référence à l'original dans le XMP | Écrite à chaque export ; prépare le recadrage après coup. |
 
-Plus tard : recadrage après coup, hors-ligne avec file d'attente, commande de partage depuis GalWin, miniatures générées
+Plus tard : recadrage après coup, hors-ligne avec file d'attente, miniatures générées
 sur le PC.
 
 ## Dépôt unique : règles
