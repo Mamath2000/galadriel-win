@@ -1,3 +1,8 @@
+import os
+
+# Avant l'import de cv2 : son moteur DNN avertit à chaque chargement des modèles de visages, sans conséquence.
+os.environ["OPENCV_LOG_LEVEL"] = "ERROR"
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
