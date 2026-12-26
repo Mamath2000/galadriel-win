@@ -28,14 +28,18 @@ jamais par copie de fichiers. Reconnaître l'environnement au système (`uname` 
 | | dev-hub (Debian) | Poste Windows (`W:\galadriel-win`, NVMe local) |
 |---|---|---|
 | Zone | `server/`, `frontend/`, `docs/`, Docker, releases | `client/` (GalWin), tests de portabilité Windows |
-| Vérifier | `make check` (lint + tests + build), exiftool installé | `client\poc\selftest.ps1` ; ruff, pytest, `npx tsc --noEmit` et `npm run build` lancés directement (pas de `make`) |
+| Vérifier | `make check-server` ou `make check-front`, selon ce qui change | `client\check.ps1` (ne lance que ce qui est concerné ; `-All` : tout) ; pas de `make` |
 | Interdit | Rien de Windows à valider ici | `make docker-*`, `make publish` (Docker et l'accès ssh au serveur sont sur dev-hub) |
 
 - `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander (pas de merge ni de rebase décidé seul).
 - Un changement hors de sa zone passe par une **branche** (`feat/...`), à récupérer sur l'autre machine avant d'y toucher.
-- Avant de livrer un changement dans `server/` ou `frontend/` : `make check` sur dev-hub, **puis** `selftest.ps1` sur Windows
-  (il détecte les régressions de portabilité). Ne pas déclarer terminé sans les deux.
-- Les sessions cloud (sans exiftool ni Windows) ne remplacent ni l'un ni l'autre : 3 échecs et 39 erreurs d'exiftool y sont
+- **C'est la CI qui vérifie** (`.github/workflows/ci.yml`) : sur chaque PR, elle ne teste que ce qui a changé (`server/` sous Linux et
+  Windows, `frontend/`, `client/` sous Windows ; rien pour la doc). CI verte = vérifié : ne pas demander à l'utilisateur de relancer
+  `make check`, `check.ps1` ou `selftest.ps1`. Pendant le travail, lancer seulement les tests concernés.
+- Vérification à la main dans deux cas : l'interface, d'un coup d'œil dans le navigateur ; la synchro, l'archive ou la publication de
+  GalWin, avec `client\check.ps1 -All` une fois avant de merger.
+- Ne modifier `server/`, `frontend/` ou `client/` que si le changement demandé l'exige.
+- Les sessions cloud (sans exiftool ni Windows) ne remplacent pas la CI : 3 échecs et 39 erreurs d'exiftool y sont
   attendus, à signaler comme non vérifié, pas à corriger.
 - Ne jamais commiter de données ni de rapports (`selftest-report.json`, `selftest-server.log`, `%LOCALAPPDATA%\GalWin`,
   `tools/`, `.venv/`). Le front construit (`frontend/dist`) n'est pas versionné : le construire avant `client\poc\run.ps1`.

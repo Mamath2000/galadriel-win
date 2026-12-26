@@ -34,7 +34,7 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 | `make dev-syncthing-stop` | Arrête le Syncthing d'essai ; sa configuration et sa clé sont gardées |
 | `make logs [N=100]` | Suit le journal de `make start` |
 | `make fmt` / `make lint` / `make test` | ruff format ; ruff + `tsc` ; pytest, un processus par cœur, 8 au plus (`make test PYTEST_PARALLEL=` : un seul) |
-| `make check` | lint + tests + build : ce que lance la CI |
+| `make check` | Tout : `make check-server` (ruff + pytest) et `make check-front` (`tsc` + build) ; sur une PR, la CI ne lance que ce qui a changé, et teste aussi `server/` et `client/` sous Windows |
 | `make audit` | Vulnérabilités connues : `npm audit` (dépendances livrées du front, bloquant en sévérité élevée) et `pip-audit` (back) ; la CI le lance avec un scan de secrets (gitleaks) |
 | `make build` / `make docker-build` | Build des deux interfaces (`dist/`, `dist-console/`) / image locale `galadriel:latest` |
 | `make docker-release` / `-minor` / `-major` | Release dev : version +1, build multi-architecture et push Docker Hub, tag git, voir [Release](#release) |

@@ -10,9 +10,44 @@ permissions:
   contents: read
 
 # Actions pinned by commit SHA (a tag can be moved), kept up to date by Dependabot (.github/dependabot.yml).
-# Python comes from the runner (3.12, the project needs >= 3.11): no setup action to pin.
+# On Linux, Python comes from the runner (3.12, the project needs >= 3.11); on Windows, 3.13 as shipped with GalWin.
 jobs:
-  check:
+  # Only what a change can break is tested; a change to this file or to the Makefile runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.diff.outputs.server }}
+      front: ${{ steps.diff.outputs.front }}
+      client: ${{ steps.diff.outputs.client }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          # pull request: HEAD is the merge commit, its first parent is the target branch
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          files=$(git diff --no-renames --name-only "$BASE" HEAD) || files=Makefile
+          echo "$files"
+          area() { if grep -qE "^(Makefile$|\.github/workflows/ci\.yml$|$2)" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi | tee -a "$GITHUB_OUTPUT"; }
+          area server 'server/|tools/|docker-release\.sh$|compose\.sample\.yml$'
+          area front 'frontend/'
+          area client 'client/'
+
+  server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+      - run: make install-server
+      - run: make check-server
+
+  front:
+    needs: changes
+    if: needs.changes.outputs.front == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,9 +56,68 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
-      - run: make install
-      - run: make check
+      - run: cd frontend && npm ci
+      - run: make check-front
+
+  # Portability of the server, which GalWin runs on the PC.
+  server-windows:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: server/pyproject.toml
+      - run: python -m pip install --quiet -e "server[dev]" pywebview
+      - name: exiftool and Syncthing (versions and hashes of client/package/versions.json)
+        run: python -c "import sys, pathlib; sys.path.insert(0, 'client/package'); import build; build.APP = pathlib.Path.cwd(); build.add_tools()"
+      - name: pytest
+        working-directory: server
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\tools\exiftool;$env:PATH;$env:ProgramFiles\Git\usr\bin"
+          python -m pytest -q -rs -n auto --maxprocesses 8 --dist worksteal
+      - run: python client/poc/selftest.py
+
+  # The installer has its own workflow (galwin.yml).
+  client:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: server/pyproject.toml
+      - run: python -m pip install --quiet -e "server[dev]" pywebview
+      - name: exiftool and Syncthing (versions and hashes of client/package/versions.json)
+        run: python -c "import sys, pathlib; sys.path.insert(0, 'client/package'); import build; build.APP = pathlib.Path.cwd(); build.add_tools()"
+      - run: npm ci && npm run build
+        shell: bash
+        working-directory: frontend
+      - run: python client/poc/selftest.py
+      - run: python client/galwin/smoke.py
+      - run: python client/galwin/firstrun_selftest.py
+      - run: python client/galwin/update_selftest.py
+      - run: python client/galwin/archive_selftest.py
+      - run: python client/galwin/syncthing_selftest.py
+      - run: python client/galwin/relink_selftest.py
+      - run: python client/galwin/station_e2e.py
 
   # Known vulnerabilities and leaked secrets: blocking on high severity only for npm, so that an unrelated CVE published
   # in the week does not block every pull request on moderate findings (those are left to Dependabot).

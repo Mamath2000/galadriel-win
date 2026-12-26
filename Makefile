@@ -1,5 +1,5 @@
 # Makefile pour Galadriel — `make` ou `make help` liste les commandes
-.PHONY: help install dev dev-syncthing dev-syncthing-stop start stop logs demo lint fmt test build check audit clean version \
+.PHONY: help install install-server check-server check-front lint-server dev dev-syncthing dev-syncthing-stop start stop logs demo lint fmt test build check audit clean version \
         docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish geonames-import-remote \
         db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench geonames-import \
         account-reset manager-reset
@@ -45,14 +45,16 @@ version: ## Affiche la version courante
 
 # --- Installation et développement -------------------------------------------
 
-install: ## Installe les dépendances (venv Python server/.venv, npm ci du front) et vérifie exiftool
+install: install-server ## Installe les dépendances (venv Python server/.venv, npm ci du front) et vérifie exiftool
+	cd frontend && npm ci
+
+install-server: ## Installe le back seul (venv Python server/.venv) et vérifie exiftool
 	@command -v exiftool >/dev/null || { echo "exiftool manquant : sudo apt install libimage-exiftool-perl"; exit 1; }
 	@command -v python3 >/dev/null || { echo "python3 manquant (>= 3.11)"; exit 1; }
 	@python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python >= 3.11 requis"; exit 1; }
 	python3 -m venv $(VENV)
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e 'server[dev]'
-	cd frontend && npm ci
 
 # Chaque site : son API (rechargement automatique) et son Vite. Le dossier des secrets ne va qu'à la console, comme en production.
 DEV_GALADRIEL = ($(RUN_ENV) \
@@ -173,10 +175,12 @@ db-rebuild: ## Reconstruit la base d'une instance : sauvegarde albums et favoris
 fmt: ## Formate le code Python (ruff)
 	cd server && $(PY) -m ruff format app tests
 
-lint: ## Vérifications statiques : ruff (format + règles) et typage du front (tsc)
+lint: lint-server ## Vérifications statiques : ruff (format + règles) et typage du front (tsc)
+	cd frontend && npx tsc --noEmit
+
+lint-server: ## ruff (format + règles)
 	cd server && $(PY) -m ruff format --check app tests
 	cd server && $(PY) -m ruff check app tests
-	cd frontend && npx tsc --noEmit
 
 # Un processus par cœur, 8 au plus ; un seul processus : make test PYTEST_PARALLEL=
 PYTEST_PARALLEL ?= -n auto --maxprocesses 8 --dist worksteal
@@ -186,7 +190,11 @@ test: ## Tests unitaires du back (pytest, en parallèle)
 build: ## Build du front : Galadriel (frontend/dist) et la console (frontend/dist-console)
 	cd frontend && npm run build
 
-check: lint test build ## Tout ce que lance la CI : lint + tests + build
+check: check-server check-front ## Tout : check-server + check-front (la CI ne lance que ce qui a changé)
+
+check-server: lint-server test ## Back seul : ruff + pytest
+
+check-front: build ## Front seul : tsc + build des deux interfaces
 
 # CVE-2026-137940 (Pillow, module ImageMath, que Galadriel n'utilise pas) : aucune version corrigée au 2026-12-23.
 # Retirer l'exception dès que Pillow en publie une.
