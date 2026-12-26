@@ -81,10 +81,17 @@ de l'instance et, en option, à qui connaît un **lien secret** (Partages, menu 
 - **Le périmètre est appliqué par le serveur**, à chaque requête : ce qui est hors du partage n'est ni listé, ni compté, ni
   suggéré, et répond `404` même en devinant un identifiant. Si un dossier ou un tag du partage disparaît de l'index, le
   périmètre se **réduit** ; il ne s'élargit jamais tout seul.
-- **Le jeton du lien n'est jamais gardé** (seulement son empreinte), n'est montré qu'à la création ou au
-  renouvellement, et n'apparaît ni dans les journaux ni dans l'audit : le lien est `/#/partage/<jeton>`, et la partie
-  après `#` n'est jamais envoyée au serveur ; l'ouverture (`POST /api/shared/open`) le reçoit dans le corps.
-  Un nouveau lien ou une suppression du lien ferme les ouvertures en cours. Les essais ratés sont limités par adresse.
+- **Le lien se retrouve** : « Afficher le lien » et « Copier », dans la liste des partages et dans le partage, le rendent
+  sans le changer (`GET /api/shares/{id}/secret`, propriétaire seulement ; masqué par défaut, homelab#520). Un lien créé
+  avant cette fonction marche toujours mais ne peut pas être réaffiché : seule son empreinte est gardée (`410
+  link_not_kept`), il faut un « Nouveau lien ». Le mot de passe d'un lien, lui, n'est jamais relisible ; « Nouveau lien »
+  donne un lien sans mot de passe ni expiration.
+- **Le jeton du lien** est gardé en clair dans la base de l'instance, **donc aussi dans ses sauvegardes** : qui lit une
+  sauvegarde peut ouvrir les liens sans mot de passe encore valables. Il est effacé quand le lien est supprimé ou renouvelé et quand
+  le partage est révoqué (pas des sauvegardes déjà faites, mais le lien n'y ouvre plus rien). Il n'apparaît ni dans la liste
+  des partages, ni dans les journaux, ni dans l'audit : le lien est `/#/partage/<jeton>`, et la partie
+  après `#` n'est jamais envoyée au serveur ; l'ouverture (`POST /api/shared/open`) le reçoit dans le corps et le compare
+  par son empreinte. Un nouveau lien ou une suppression du lien ferme les ouvertures en cours. Les essais ratés sont limités par adresse.
 - La consultation d'un partage (`/api/shared/{id}/…`) est la même que celle de la bibliothèque, **sans ses routes d'écriture**,
   sans albums ni favoris, limitée au périmètre du partage (`404` hors périmètre). Accès : propriétaire, compte nommé,
   ou cookie d'un lien secret encore valable, contrôlés à chaque requête.

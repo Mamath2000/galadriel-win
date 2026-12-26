@@ -4,6 +4,7 @@ import { fmt, library, photos, type FolderInfo, type TagInfo } from "../library/
 import { Tile } from "../library/Tile";
 import { href } from "../router";
 import { shares, type Person, type ScopePreview, type Share } from "./api";
+import { SecretLink } from "./SecretLink";
 import { LinkReveal } from "./Shares";
 import "./shares.css";
 
@@ -35,7 +36,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
   const [preview, setPreview] = useState<ScopePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [token, setToken] = useState<string | null>(null); // lien secret, montré une fois
+  const [token, setToken] = useState<string | null>(null); // lien secret qui vient d'être créé
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -243,7 +244,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
             {id === undefined ? (
               <div className="share-secret-pick">
                 <label className="check"><input type="checkbox" checked={secretOn} onChange={(e) => setSecretOn(e.target.checked)} /> Ajouter un lien secret</label>
-                <span className="hint">Pour quelqu'un qui n'a pas de compte. Le lien est long et impossible à deviner ; il n'est affiché qu'une fois, après la création.</span>
+                <span className="hint">Pour quelqu'un qui n'a pas de compte. Le lien est long et impossible à deviner ; vous pourrez le réafficher.</span>
                 {secretOn && (
                   <div className="share-fields">
                     <label>Mot de passe (facultatif)<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></label>
@@ -256,10 +257,12 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
                 <span className="scope-label">Lien secret</span>
                 {existing?.secret.enabled ? (
                   <>
-                    <span className="hint">Actif{existing.secret.password ? ", protégé par un mot de passe" : ""}{existing.secret.expires_on ? `, valable jusqu'au ${existing.secret.expires_on}` : ""}. Il ne peut pas être relu : créez-en un nouveau pour le retrouver.</span>
+                    <span className="hint">Actif{existing.secret.password ? ", protégé par un mot de passe" : ""}{existing.secret.expires_on ? `, valable jusqu'au ${existing.secret.expires_on}` : ""}.</span>
+                    {/* renouvelé : `token` change, et l'ancien lien affiché se referme */}
+                    <SecretLink key={token ?? ""} id={id} secret={existing.secret} />
                     <div className="row">
-                      <button type="button" className="btn small" disabled={busy} onClick={() => secretNow(async () => (await shares.rotateSecret(id, {})).link_token)}>Nouveau lien</button>
-                      <button type="button" className="btn small danger" disabled={busy} onClick={() => secretNow(async () => { await shares.dropSecret(id); return null; })}>Supprimer le lien</button>
+                      <button type="button" className="btn small" disabled={busy} title="Crée un nouveau lien, sans mot de passe ni expiration : l'ancien cesse de marcher" onClick={() => secretNow(async () => (await shares.rotateSecret(id, {})).link_token)}>Nouveau lien</button>
+                      <button type="button" className="btn small danger" disabled={busy} onClick={() => secretNow(async () => { await shares.dropSecret(id); setToken(null); return null; })}>Supprimer le lien</button>
                     </div>
                   </>
                 ) : (

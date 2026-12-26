@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Partages, lien secret réaffichable** : « Afficher le lien » et « Copier », dans la liste des partages et dans le partage, rendent le lien en cours sans le changer. Un lien créé avant cette version marche toujours mais ne se retrouve pas : « Nouveau lien » en crée un autre. Le jeton est désormais gardé en clair dans la base de l'instance, donc dans ses sauvegardes ; il est effacé avec le lien. Voir [Partages](docs/comptes.md#partages). (homelab#520)
+
 ### Corrigé
 
 - **Dossiers, ordre de l'atelier respecté** : un dossier, dans la bibliothèque comme dans une galerie de partage, s'ouvre dans l'ordre de ses fichiers, donc celui réglé dans l'atelier ou par « Changer l'ordre des photos », et par nom pour les autres photos. Il s'ouvrait par date, ce qui cachait cet ordre ; « Tri : date » reste au choix. Après un changement d'ordre ou son annulation, la grille est relue et les miniatures ne viennent plus d'un cache périmé.

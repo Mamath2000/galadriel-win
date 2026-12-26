@@ -103,6 +103,7 @@ def test_what_separates_the_three_roles():
         (owner, "PATCH", "/api/users/{user_id}"),
         (owner, "GET", "/api/shares"),
         (owner, "POST", "/api/shares"),
+        (owner, "GET", "/api/shares/{share_id}/secret"),  # le lien réaffiché (homelab#520)
         # le PC GalWin (homelab#507) : son jeton, ou la session du propriétaire
         (owner, "POST", "/api/sync/station/pair"),
         (owner, "PUT", "/api/archive/files"),

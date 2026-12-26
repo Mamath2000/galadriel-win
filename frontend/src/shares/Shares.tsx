@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { fmt, photos } from "../library/api";
 import { href } from "../router";
 import { linkOf, shares, STATUS_LABEL, type Share, type ShareStatus } from "./api";
+import { copyText } from "./copy";
+import { SecretLink } from "./SecretLink";
 import "./shares.css";
 
 const FILTERS: { value: ShareStatus | "all"; label: string }[] = [
@@ -14,28 +16,7 @@ const FILTERS: { value: ShareStatus | "all"; label: string }[] = [
 const when = (iso: string | null) =>
   iso ? new Date(iso + "Z").toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "jamais";
 
-/** Copie dans le presse-papiers ; repli sur execCommand en contexte non sécurisé (http). */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-/** Le lien secret n'est montré qu'une fois : on ne le garde nulle part. */
+/** Le lien secret qui vient d'être créé, à copier tout de suite ou à retrouver plus tard (`SecretLink`). */
 export function LinkReveal({ token, onClose }: { token: string; onClose: () => void }) {
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const link = linkOf(token);
@@ -44,7 +25,7 @@ export function LinkReveal({ token, onClose }: { token: string; onClose: () => v
       <strong>Lien secret</strong>
       <code>{link}</code>
       <span className="hint">
-        Il n'est affiché qu'une seule fois : copiez-le maintenant. Pour en obtenir un autre, créez un nouveau lien (l'ancien cesse de marcher).
+        Vous pourrez le retrouver dans la liste des partages : « Afficher le lien ». Un nouveau lien, lui, fait cesser de marcher celui-ci.
       </span>
       <div className="row">
         <button className="btn small" onClick={async () => setCopied((await copyText(link)) ? "ok" : "failed")}>
@@ -64,6 +45,7 @@ export function Shares() {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ id: string; token: string } | null>(null);
+  const [rev, setRev] = useState(0); // après chaque action : un lien affiché peut avoir changé, il se referme
 
   const load = useCallback(() => {
     shares.list().then(setList).catch((e) => setError((e as Error).message));
@@ -75,6 +57,7 @@ export function Shares() {
     setError(null);
     try {
       await fn();
+      setRev((n) => n + 1);
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -146,6 +129,7 @@ export function Shares() {
               {s.secret.enabled && (
                 <span className="share-secret">Lien secret{s.secret.password ? " · mot de passe" : ""}{s.secret.expires_on ? ` · jusqu'au ${s.secret.expires_on}` : ""}</span>
               )}
+              <SecretLink key={rev} id={s.id} secret={s.secret} />
             </div>
             <div className="share-last">
               <span>{s.last_access_at ? when(s.last_access_at) : "jamais"}</span>
@@ -155,7 +139,7 @@ export function Shares() {
               {confirm === s.id ? (
                 <>
                   <span className="hint">Révoquer ? L'accès est coupé tout de suite.</span>
-                  <button className="btn small danger" disabled={busy} onClick={() => run(async () => { await shares.remove(s.id); setConfirm(null); })}>Oui</button>
+                  <button className="btn small danger" disabled={busy} onClick={() => run(async () => { await shares.remove(s.id); setConfirm(null); if (link?.id === s.id) setLink(null); })}>Oui</button>
                   <button className="btn small" onClick={() => setConfirm(null)}>Non</button>
                 </>
               ) : (
@@ -165,7 +149,7 @@ export function Shares() {
                   <button className="btn small" disabled={busy} onClick={() => run(async () => { await shares.update(s.id, { active: !s.active }); })}>
                     {s.active ? "Désactiver" : "Activer"}
                   </button>
-                  <button className="btn small" disabled={busy} title="Crée un nouveau lien : l'ancien cesse de marcher" onClick={() => run(async () => { setLink({ id: s.id, token: (await shares.rotateSecret(s.id, {})).link_token }); })}>
+                  <button className="btn small" disabled={busy} title="Crée un nouveau lien, sans mot de passe ni expiration : l'ancien cesse de marcher" onClick={() => run(async () => { setLink({ id: s.id, token: (await shares.rotateSecret(s.id, {})).link_token }); })}>
                     Nouveau lien
                   </button>
                   <button className="btn small danger" onClick={() => setConfirm(s.id)}>Révoquer</button>

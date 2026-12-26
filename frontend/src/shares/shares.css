@@ -23,6 +23,9 @@
 .share-person { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .share-person .avatar { width: 22px; height: 22px; border-radius: 50%; background: var(--line-3); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
 .share-secret { font-size: 12px; color: var(--accent); }
+.share-secret-link { display: flex; flex-direction: column; gap: 6px; }
+.share-secret-link .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.share-secret-link code { word-break: break-all; user-select: all; font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--bg); }
 .share-last { font-size: 13px; }
 .share-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .share-foot { margin-top: 14px; }

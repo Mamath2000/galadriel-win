@@ -20,7 +20,8 @@ export interface Share {
   folders: { id: number; rel_path: string; name: string; count: number }[];
   tags: { id: number; name: string; category: string; count: number }[];
   people: Person[];
-  secret: { enabled: boolean; password: boolean; expires_on: string | null };
+  /** `readable` : faux pour un lien créé avant homelab#520, dont seule l'empreinte est gardée. */
+  secret: { enabled: boolean; readable: boolean; password: boolean; expires_on: string | null };
   last_access_at: string | null;
   access_count: number;
 }
@@ -125,6 +126,8 @@ export const shares = {
   update: (id: string, body: Partial<ShareInput>) => coded<Share>(`/api/shares/${id}`, json("PATCH", body)),
   remove: (id: string) => coded<{ ok: true }>(`/api/shares/${id}`, { method: "DELETE" }),
   preview: (folders: number[], tags: number[]) => coded<ScopePreview>("/api/shares/preview", json("POST", { folders, tags })),
+  /** Le lien en cours, sans le changer (`no_link`, `link_not_kept`) : jamais dans la réponse de la liste. */
+  readSecret: (id: string) => coded<{ link_token: string }>(`/api/shares/${id}/secret`),
   rotateSecret: (id: string, body: SecretInput) =>
     coded<{ link_token: string; secret: Share["secret"] }>(`/api/shares/${id}/secret`, json("POST", body)),
   dropSecret: (id: string) => coded<{ ok: true }>(`/api/shares/${id}/secret`, { method: "DELETE" }),

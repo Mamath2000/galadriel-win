@@ -13,7 +13,9 @@ autre : le partage est le seul pont entre instances, homelab#461), ou cookie d'u
 propriétaire d'une autre instance peut en plus copier des photos dans sa boîte d'arrivée si le partage autorise le
 téléchargement (`library.api`, `/api/shared/{id}/import`).
 Un partage désactivé, expiré ou supprimé coupe tout de suite : les contrôles se font à chaque requête.
-Le jeton du lien n'est jamais gardé (seulement son empreinte) et n'apparaît ni dans les journaux ni dans l'audit.
+Le lien s'ouvre par l'empreinte de son jeton. Le jeton est aussi gardé en clair, pour être réaffiché au propriétaire
+(homelab#520) : il ne sort que par `GET /api/shares/{id}/secret`, jamais dans la liste, les journaux ni l'audit, et
+s'efface avec le lien.
 """
 
 from __future__ import annotations
@@ -353,6 +355,7 @@ class Shares:
             "people": people,
             "secret": {
                 "enabled": share.secret_hash is not None,
+                "readable": share.secret_token is not None,  # faux : lien créé avant homelab#520, pas réaffichable
                 "password": share.secret_password_hash is not None,
                 "expires_on": _on(share.secret_expires_at),
             },
@@ -429,7 +432,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if body.password is not None and body.password != "" and len(body.password) < 6:
             raise HTTPException(422, "mot de passe du lien : 6 caractères au moins")
         token = random_token(32)
-        share.secret_hash = _sha256(token)
+        share.secret_hash, share.secret_token = _sha256(token), token
         share.secret_password_hash = hash_password(body.password) if body.password else None
         share.secret_expires_at = _end_of_day(_parse_day(body.expires_on, "expiration du lien"))
         return token
@@ -517,7 +520,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         if out["status"] == "active":
             shares.tell(out["id"], out["name"], set(body.users), getattr(request.state, "user", None))
         record(db, actor(request), "share", f"Partage créé : « {out['name']} » ({out['photos']} photos)", row_id)
-        # Le jeton n'est rendu qu'ici (jamais relisible) ; le lien est `<adresse du site>/#/partage/<jeton>`.
+        # Le lien est `<adresse du site>/#/partage/<jeton>` ; ensuite, il se relit par `GET /api/shares/{id}/secret`.
         return {**out, "link_token": token}
 
     @manage.get("/api/shares/{share_id}")
@@ -576,6 +579,20 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
         record(db, actor(request), "share", f"Partage révoqué : « {name} »", row_id)
         return {"ok": True}
 
+    @manage.get("/api/shares/{share_id}/secret")
+    def read_secret(share_id: str, response: Response):
+        """Le jeton du lien en cours, sans le changer (homelab#520) : seule route qui le relit. 404 `no_link` sans lien,
+        410 `link_not_kept` pour un lien créé avant : seule son empreinte est gardée. Jamais le mot de passe."""
+        with db.session() as s:
+            share = load(s, share_id)
+            enabled, token = share.secret_hash is not None, share.secret_token
+        if not enabled:
+            raise HTTPException(404, "no_link")
+        if token is None:
+            raise HTTPException(410, "link_not_kept")
+        response.headers["Cache-Control"] = "no-store"
+        return {"link_token": token}
+
     @manage.post("/api/shares/{share_id}/secret")
     def rotate_secret(share_id: str, body: SecretBody, request: Request):
         """(Re)crée le lien secret : l'ancien cesse de marcher et les ouvertures en cours se ferment."""
@@ -593,7 +610,7 @@ def create_router(shares: Shares) -> tuple[APIRouter, APIRouter]:
     def drop_secret(share_id: str, request: Request):
         with db.session() as s:
             share = load(s, share_id)
-            share.secret_hash = share.secret_password_hash = share.secret_expires_at = None
+            share.secret_hash = share.secret_token = share.secret_password_hash = share.secret_expires_at = None
             for g in s.scalars(select(ShareGrant).where(ShareGrant.share_id == share.id)):
                 s.delete(g)
             name, row_id = share.name, share.id

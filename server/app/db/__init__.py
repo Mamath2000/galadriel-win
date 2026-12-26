@@ -31,7 +31,8 @@ def make_engine(url: str) -> Engine:
     u = make_url(url)
     if u.get_backend_name() == "sqlite" and u.database and u.database != ":memory:":
         Path(u.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url)
+    # `hide_parameters` : une erreur SQL journalisée ne montre pas les valeurs (jeton d'un lien de partage, homelab#520)
+    engine = create_engine(url, hide_parameters=True)
     if engine.dialect.name == "sqlite":
         # Réglages de connexion (pas des fonctions SQL) : clés étrangères appliquées, lectures pendant les écritures.
         @event.listens_for(engine, "connect")
