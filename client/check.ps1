@@ -8,6 +8,9 @@ $env:PYTHONUTF8 = "1"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $py = "$root\.venv\Scripts\python.exe"
 $env:PATH = "$root\tools\exiftool;$env:PATH"
+# openssl de Git for Windows, pour test_console_tls.py : en fin de PATH, ses outils Unix ne masquent pas ceux de Windows.
+$git = Get-Command git -ErrorAction SilentlyContinue
+if ($git) { $env:PATH += ";$(Split-Path (Split-Path $git.Source))\usr\bin" }
 
 function Step($name, [scriptblock]$body) {
     Write-Host "`n== $name" -ForegroundColor Cyan
