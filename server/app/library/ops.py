@@ -13,7 +13,8 @@ Garanties :
   les fichiers : ils voyagent avec eux ;
 - **corbeille** : une suppression déplace les fichiers dans `<bibliothèque>/.galadriel/corbeille/<jeton>/<chemin>`
   (même système de fichiers : déplacement instantané ; dossier caché : ignoré par le scan). Restaurer = annuler
-  l'opération. La corbeille d'une opération est vidée après `trash_days` jours ;
+  l'opération. Dans GalWin, seul le propriétaire la vide (`empty_trash`, `library/trash.py`) ; `trash_days` jours,
+  s'il est donné, la vide tout seul ;
 - **annulation** tant que les fichiers concernés n'ont pas changé depuis (taille et date de modification vérifiées),
   sinon refusée avec la liste des problèmes. Une annulation ne s'annule pas.
 
@@ -29,8 +30,6 @@ import json
 import logging
 import os
 import re
-import secrets
-import shutil
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -49,11 +48,11 @@ from . import folder_meta, thumbs
 from . import writer as writer_mod
 from .exiftool import ExifTool
 from .scanner import photo_search_text
+from .trash import DELETES, MISSING, TRASH, Trash, new_token
 from .writer import Change, Target, WriteResult, touched_tags, write_lock
 
 log = logging.getLogger("galadriel.ops")
 
-TRASH = ".galadriel/corbeille"
 META = folder_meta.META
 # Fichiers qui accompagnent une photo sous le même nom : `x.dng`, `x.xmp`, `x.jpg.xmp`, `x.mov` (photo animée), `x.aae`.
 _COMPANION = {e.lstrip(".") for e in IMAGE_EXTS | RAW_EXTS} | {"xmp", "mov", "mp4", "aae", "thm"}
@@ -744,8 +743,9 @@ class LibraryOps:
         library: Path,
         thumbs_root: Path,
         previews: Path,
+        trash: Trash,
         *,
-        trash_days: float = 30,
+        trash_days: float | None = None,
         reindex: Callable[[list[str]], None] | None = None,
         notify: Callable[[dict], None] | None = None,
     ):
@@ -754,7 +754,8 @@ class LibraryOps:
         self.lock = write_lock(library)  # une écriture à la fois dans cette bibliothèque
         self.thumbs = thumbs_root
         self.previews = previews
-        self.trash_days = trash_days
+        self.trash = trash
+        self.trash_days = trash_days  # None : la corbeille ne se vide qu'à la demande
         # Réindexation de photos remises en place (annulation d'une suppression) : un scan ciblé.
         self.reindex = reindex
         # Connecteurs (PhotoPrism, Nextcloud) : prévenus après chaque opération faite ou annulée.
@@ -804,7 +805,7 @@ class LibraryOps:
         if not self.lock.acquire(blocking=False):
             raise OpBusy("un scan, une écriture ou une autre opération est en cours")
         try:
-            token = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+            token = new_token()
             with self.db.session() as s:
                 plan = self.plan(s, req, token)
             if plan.errors:
@@ -862,7 +863,10 @@ class LibraryOps:
         self._rename_thumbs(renames)
         deleted = plan.index.get("deleted")
         if deleted and reverse:
+            self.trash.give_back_thumbs(deleted["trash"], deleted["uids"])
             self._restore(deleted)
+        elif deleted:
+            self.trash.keep_thumbs(deleted["trash"], ((u, u) for u in deleted["uids"]))
         self._write_meta(plan)
         with self.db.session() as s:
             return self._dto(s, s.get(LibraryOp, op_id))
@@ -947,6 +951,8 @@ class LibraryOps:
             problems: list[str] = []
             if op.kind == "undo":
                 problems.append("une annulation ne s'annule pas")
+            elif op.kind == MISSING:
+                problems.append("ces photos ont été supprimées hors de GalWin : il n'y a pas de fichier à restaurer")
             elif op.status is OpStatus.UNDONE:
                 problems.append("opération déjà annulée")
             elif op.status is not OpStatus.DONE:
@@ -1000,7 +1006,7 @@ class LibraryOps:
         ex = Executor(self.library)
         errors: list[str] = []
         items: list[tuple[str, str, str | None]] = []  # (pas, fichier, corbeille)
-        token = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+        token = new_token()
         with ExifTool() as et:
             for rel, snap in files.items():
                 path = ex.path(rel)
@@ -1105,32 +1111,46 @@ class LibraryOps:
         return n
 
     def purge(self) -> int:
-        """Vide la corbeille des suppressions plus anciennes que `trash_days`, et celle des opérations annulées."""
-        limit = now() - timedelta(days=self.trash_days)
+        """Vide la corbeille des suppressions plus anciennes que `trash_days`, s'il est donné, et retire les dossiers
+        vides laissés par les opérations annulées."""
+        limit = None if self.trash_days is None else now() - timedelta(days=self.trash_days)
         n = 0
         with self.db.session() as s:
-            ops = s.scalars(
-                select(LibraryOp).where(
-                    LibraryOp.kind.in_(["delete_folder", "delete_photos"]), LibraryOp.purged.is_(False)
-                )
-            )
+            ops = s.scalars(select(LibraryOp).where(LibraryOp.kind.in_(DELETES), LibraryOp.purged.is_(False)))
             for op in ops:
-                data = json.loads(op.data or "{}").get("deleted") or {}
-                token = data.get("trash")
-                undone = op.status is not OpStatus.DONE
-                if not token or not (undone or op.created_at < limit):
+                token = (json.loads(op.data or "{}").get("deleted") or {}).get("trash")
+                if not token:
                     continue
-                trash = self.library / TRASH / token
-                if trash.is_dir() and not undone:
-                    shutil.rmtree(trash)
-                    for uid in data.get("uids", []):
-                        thumbs.remove_thumbs(self.thumbs, uid)
-                elif trash.is_dir():
-                    _remove_empty_dirs(trash)
-                if not undone:
+                if op.status is not OpStatus.DONE:
+                    if (trash := self.trash.files(token)).is_dir():
+                        _remove_empty_dirs(trash)
+                elif limit is not None and op.created_at < limit:
+                    self.trash.erase(op)
                     op.purged = True
                     n += 1
         return n
+
+    def empty_trash(self, ids: list[int]) -> dict:
+        """Supprime **pour de bon** ces entrées de la corbeille, à la demande du propriétaire. Une entrée déjà vidée ou
+        restaurée entre-temps est ignorée."""
+        if not self.lock.acquire(blocking=False):
+            raise OpBusy("un scan, une écriture ou une autre opération est en cours")
+        emptied = photos = 0
+        try:
+            for op_id in ids:
+                with self.db.session() as s:
+                    op = s.get(LibraryOp, op_id)
+                    if op is None or op.kind not in (*DELETES, MISSING) or op.status is not OpStatus.DONE or op.purged:
+                        continue
+                    photos += self.trash.erase(op)
+                    op.purged = True
+                    emptied += 1
+        except (OSError, ValueError) as e:
+            log.exception("corbeille : vidage en échec")
+            raise OpError(f"corbeille vidée en partie seulement ({emptied} suppression(s)) : {e}") from None
+        finally:
+            self.lock.release()
+        return {"emptied": emptied, "photos": photos}
 
     def maybe_purge(self) -> None:
         """Vide la corbeille expirée si personne n'écrit dans la bibliothèque (sinon, plus tard)."""
@@ -1164,10 +1184,10 @@ class LibraryOps:
     def _dto(self, s: Session, op: LibraryOp) -> dict:
         data = json.loads(op.data or "{}")
         deleted = data.get("deleted") or {}
-        undoable = op.kind != "undo" and op.status is OpStatus.DONE and not op.purged
+        undoable = op.kind not in ("undo", MISSING) and op.status is OpStatus.DONE and not op.purged
         expires = (
             (op.created_at + timedelta(days=self.trash_days)).isoformat()
-            if deleted and op.status is OpStatus.DONE and not op.purged
+            if deleted and self.trash_days is not None and op.status is OpStatus.DONE and not op.purged
             else None
         )
         return {
@@ -1185,7 +1205,7 @@ class LibraryOps:
             "files": sum(
                 1 for it in op.items if it.kind in ("file", "meta") and ".galadriel-ordre-" not in (it.src or "")
             ),
-            "photos": len(data.get("photos", [])) + len(deleted.get("photos", [])),
+            "photos": sum(len(d.get("photos", [])) for d in (data, deleted, data.get("missing") or {})),
             "undoable": undoable,
             "purged": op.purged,
             "trash_until": expires,

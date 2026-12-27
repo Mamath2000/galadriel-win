@@ -76,12 +76,24 @@ Les fichiers sont la référence : à chaque relecture, les tags de la photo son
 - Un fichier n'est relu que si sa taille, sa date de modification, celle de son XMP annexe ou son RAW associé ont
   changé ; une miniature manquante est refaite.
 - Les écritures sont validées par lots de 500 : un **premier scan interrompu reprend** là où il s'était arrêté.
-- Les photos disparues sont retirées de l'index (avec leurs miniatures) seulement si le parcours est allé au bout. Les
-  dossiers devenus vides et les tags qui ne servent plus à aucune photo ni à aucun album sont retirés aussi.
+- Les photos disparues sont retirées de l'index seulement si le parcours est allé au bout. Les dossiers devenus vides et
+  les tags qui ne servent plus à aucune photo ni à aucun album sont retirés aussi.
+- **Rien ne disparaît sans trace** : dans GalWin, une photo que le scan ne trouve plus va dans la
+  [corbeille](#corbeille) : sa fiche et sa miniature, le fichier ayant été supprimé hors de GalWin. Sur le serveur, ce qui
+  disparaît a été supprimé par une publication ; il est dans la corbeille de Syncthing.
+- **Renommée ou déplacée hors de GalWin** : une photo disparue et une photo ajoutée de même taille, même date et même
+  extension sont la même. Elle est comptée « renommée », et ne va pas dans la corbeille.
 - **Illisible n'est pas disparu** : les photos d'un dossier ou d'un fichier présent mais illisible (droits, coupure
   réseau, verrou) restent dans l'index, et le scan le compte dans ses erreurs.
 - **Garde-fou** : si la bibliothèque paraît vide alors que l'index ne l'est pas (montage absent), rien n'est retiré et
   le scan se termine en erreur.
+
+### Rapport de scan
+
+**Rapport de scan** (à côté de « Mettre à jour l'index ») montre ce que le dernier scan a trouvé, avec les miniatures :
+photos disparues, ajoutées, modifiées, renommées, dossiers renommés, et ses erreurs. Il est gardé dans
+`state/scan-report.json`, 2 000 photos au plus par liste. Un scan qui n'a rien trouvé n'efface pas ce qu'avait trouvé
+celui d'avant : le rapport donne les deux dates.
 
 ## Identité des dossiers et favoris
 
@@ -131,6 +143,9 @@ hors de GalWin est vue comme une suppression suivie d'un ajout : elle perd ses f
 | `GET /api/library/photos/{uid}/image` | Image complète : le fichier lui-même (JPEG, PNG, WebP), sinon un JPEG de 2560 px développé une fois et gardé dans `state/library-previews/` (RAW, TIFF) |
 | `GET /api/library/photos/{uid}/original` | Téléchargement du fichier d'origine ; `?raw=true` pour le RAW associé |
 | `POST` / `GET /api/library/scan` | Lancer un scan, suivre sa progression |
+| `GET /api/library/scan/report` | Ce que le dernier scan a trouvé, photo par photo (propriétaire) |
+| `GET /api/library/trash`, `GET /api/library/trash/{op}/{uid}/thumb/{320\|1280}` | Contenu de la corbeille et ses miniatures (GalWin) |
+| `POST /api/library/trash/empty` | Supprime pour de bon les entrées données (`{ids}`) ; propriétaire seulement |
 
 Miniatures, images et originaux : gardés par le navigateur, revalidés par `ETag` à chaque affichage (`no-cache`, 304), car
 l'adresse d'une photo suit son nom de fichier : après un changement d'ordre, elle sert une autre photo. Les photos de couverture
@@ -244,7 +259,7 @@ jamais pendant un scan, une écriture de métadonnées ou l'exécution du plan d
 
 ## Historique, annulation et corbeille
 
-**Bibliothèque › Historique et corbeille** (et **Historique du dossier**, **Modifications de cette photo** dans la
+**Bibliothèque › Historique** (et **Historique du dossier**, **Modifications de cette photo** dans la
 visionneuse) liste les opérations sur les fichiers et les modifications de date, de lieu, de description et de tags, la
 plus récente d'abord, avec qui les a faites.
 
@@ -253,10 +268,24 @@ plus récente d'abord, avec qui les a faites.
   d'abord). Juste après une opération, la notification propose aussi **Annuler**.
 - Une modification de métadonnées s'annule tant que les champs qu'elle a écrits ont encore la valeur qu'elle leur a
   donnée : les valeurs d'avant sont rétablies dans le fichier, puis relues.
-- La **corbeille** est le dossier caché `.galadriel/corbeille/` à la racine de la bibliothèque (même disque :
-  déplacement instantané ; ignoré par le scan). **Restaurer** une suppression remet les fichiers en place, les réindexe
-  et rétablit leurs favoris. La corbeille d'une suppression est vidée après `GALADRIEL_TRASH_DAYS` jours (30 par
-  défaut) ; elle ne se restaure plus ensuite.
+- **Restaurer** une suppression, c'est l'annuler : les fichiers reviennent en place, sont réindexés et retrouvent leurs
+  favoris, tant que la corbeille n'a pas été vidée.
+
+### Corbeille
+
+**Bibliothèque › Corbeille**, dans GalWin, montre avec leurs miniatures :
+
+- les photos **supprimées dans GalWin** : leurs fichiers sont dans le dossier caché `.galadriel/corbeille/`, à la racine de
+  la bibliothèque (même disque : déplacement instantané ; ignoré par le scan et par la publication). « Restaurer » les
+  remet en place ;
+- les photos **disparues du PC**, qu'un scan n'a plus trouvées : leur fichier a été supprimé hors de GalWin, il n'y a rien à
+  restaurer. Il reste leur fiche (dossier, date, lieu, description, tags, favori) et leur miniature. Remise à sa place, une
+  photo quitte cette liste au scan suivant. Si elle avait été publiée, le serveur a encore son fichier jusqu'à la prochaine
+  publication, puis 30 jours dans sa propre corbeille (`.stversions/`, à récupérer à la main).
+
+**Rien ne s'efface tout seul** : seul le propriétaire vide la corbeille, en entier ou une suppression à la fois, après une
+confirmation. C'est définitif. `GALADRIEL_TRASH_DAYS` n'a pas d'effet dans GalWin. Les miniatures de la corbeille sont dans
+`state/corbeille/`.
 
 Les connecteurs (PhotoPrism, Nextcloud) devront réindexer après une opération : les chemins ont changé. Ils seront
 prévenus par le moteur quand ils existeront (homelab#402, homelab#403).

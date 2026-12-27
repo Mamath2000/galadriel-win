@@ -61,7 +61,8 @@ class Settings:
     cookie_secure: bool | None = None
     # Adresse EXACTE du proxy inverse devant l'API : seul lui peut dicter l'adresse (X-Forwarded-For) et le schéma.
     trust_proxy: str = ""
-    # Corbeille de la bibliothèque : une suppression reste restaurable ce nombre de jours (homelab#423).
+    # Corbeille de la bibliothèque : une suppression reste restaurable ce nombre de jours (homelab#423). Sans effet dans
+    # GalWin (`editor`), où seul le propriétaire la vide : voir `trash_expiry`.
     trash_days: float = 30
     # Rôle du processus (homelab#509) : `viewer`, le serveur, consulte et partage la bibliothèque reçue de GalWin, sans
     # aucune route qui modifie ses fichiers ni l'atelier ; `editor`, le moteur local de GalWin, a tout. Posé par le
@@ -115,6 +116,11 @@ class Settings:
     @property
     def editor(self) -> bool:
         return self.role == "editor"
+
+    @property
+    def trash_expiry(self) -> float | None:
+        """Jours avant que la corbeille se vide toute seule ; None dans GalWin : jamais."""
+        return None if self.editor else self.trash_days
 
     @property
     def core_db(self) -> Path:

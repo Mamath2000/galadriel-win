@@ -28,6 +28,7 @@ from .geo.recent import RecentPlaces
 from .library import Scanner
 from .library.job import ScanJob, ScanSlots
 from .library.ops import LibraryOps
+from .library.trash import Trash
 from .library.writer import write_lock
 from .people import People
 
@@ -57,6 +58,15 @@ class InstancePaths:
     @property
     def library_previews(self) -> Path:
         return self.state / "library-previews"
+
+    @property
+    def trash(self) -> Path:
+        """Miniatures de ce qui est dans la corbeille : celles des photos disparues ne se refont pas."""
+        return self.state / "corbeille"
+
+    @property
+    def scan_report(self) -> Path:
+        return self.state / "scan-report.json"
 
     @property
     def atelier_previews(self) -> Path:
@@ -198,7 +208,7 @@ class Instance:
         db: Database,
         *,
         id: str,
-        trash_days: float = 30,
+        trash_days: float | None = None,
         scan_slots: ScanSlots | None = None,
         models: Path | None = None,
     ):
@@ -209,13 +219,18 @@ class Instance:
         self.frozen = False
         # Une écriture à la fois dans CETTE bibliothèque : scan, métadonnées, opérations, exécution du plan.
         self.write_lock: threading.Lock = write_lock(paths.library)
-        self.scan_job = ScanJob(self.scanner, self.write_lock, scan_slots, name=id)
+        # Corbeille : sans délai (GalWin), le propriétaire la vide lui-même et le scan y inscrit ce qui a disparu ; sur
+        # le serveur, ce qui disparaît a été supprimé par une publication.
+        self.trash = Trash(db, paths.library, paths.thumbs, paths.trash)
+        self.keeps_missing = trash_days is None
+        self.scan_job = ScanJob(self.scanner, self.write_lock, scan_slots, name=id, report=paths.scan_report)
         # Opérations sur les fichiers (homelab#421-423).
         self.ops = LibraryOps(
             db,
             paths.library,
             paths.thumbs,
             paths.library_previews,
+            self.trash,
             trash_days=trash_days,
             reindex=lambda rels: self.scanner().index_files(rels),
         )
@@ -238,7 +253,8 @@ class Instance:
         self.transfer = Transfer(self.inbox)  # vers l'atelier du PC GalWin, s'il y en a un (homelab#507)
 
     def scanner(self, *, make_thumbs: bool = True) -> Scanner:
-        return Scanner(self.db, self.paths.library, self.paths.thumbs, make_thumbs=make_thumbs)
+        trash = self.trash if self.keeps_missing else None
+        return Scanner(self.db, self.paths.library, self.paths.thumbs, make_thumbs=make_thumbs, trash=trash)
 
     def close(self) -> None:
         """À l'arrêt : tâches de fond terminées, puis base fermée."""
@@ -257,7 +273,7 @@ class Instance:
         roots: Roots,
         instance_id: str,
         *,
-        trash_days: float = 30,
+        trash_days: float | None = None,
         scan_slots: ScanSlots | None = None,
         models: Path | None = None,
     ) -> Instance:

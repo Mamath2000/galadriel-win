@@ -37,7 +37,7 @@ export interface OpPreview {
 
 export interface OpInfo {
   id: number;
-  kind: OpKind | "edit" | "undo";
+  kind: OpKind | "edit" | "undo" | "missing"; // missing : photos qu'un scan n'a plus trouvées
   status: "running" | "done" | "failed" | "undone";
   summary: string;
   user: string | null;
@@ -62,6 +62,30 @@ export interface UndoCheck {
   problems: string[];
 }
 
+/** Photo de la corbeille ; à partir de `taken_at`, la fiche d'une photo disparue. */
+export interface TrashPhoto {
+  uid: string;
+  rel: string;
+  taken_at?: string | null;
+  precision?: "year" | "month" | "day" | "time" | null;
+  description?: string | null;
+  place?: string | null;
+  tags?: string[];
+  favorite?: boolean;
+}
+
+export interface TrashEntry {
+  id: number; // l'opération : restaurer, c'est l'annuler
+  kind: "delete_folder" | "delete_photos" | "missing";
+  summary: string;
+  user: string | null;
+  created_at: string;
+  restorable: boolean;
+  count: number;
+  size: number;
+  photos: TrashPhoto[]; // au plus 2 000
+}
+
 /** Exécute puis renouvelle l'adresse des images, même en cas d'échec : des fichiers ont pu être renommés. */
 const change = (url: string, init: RequestInit) => call<OpInfo>(url, init).finally(filesChanged);
 
@@ -76,6 +100,10 @@ export const ops = {
   },
   undoCheck: (id: number) => call<UndoCheck>(`/api/library/ops/${id}/undo/preview`, { method: "POST" }),
   undo: (id: number) => change(`/api/library/ops/${id}/undo`, { method: "POST" }),
+  trash: () => call<TrashEntry[]>("/api/library/trash"),
+  trashThumb: (op: number, uid: string) => `/api/library/trash/${op}/${uid}/thumb/320`,
+  /** Définitif. Seulement les entrées affichées : ce qui est arrivé depuis reste. */
+  emptyTrash: (ids: number[]) => call<{ emptied: number; photos: number }>("/api/library/trash/empty", json("POST", { ids })),
 };
 
 export const DELETES: OpInfo["kind"][] = ["delete_folder", "delete_photos"];

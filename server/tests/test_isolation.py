@@ -288,6 +288,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/people/analyze"): {"folder": folders[""]},
         ("POST", "/api/library/ops"): op,
         ("POST", "/api/library/ops/preview"): op,
+        ("POST", "/api/library/trash/empty"): {"ids": [w["params"]["op_id"]]},
         ("POST", "/api/shares"): {"name": "intrus", **scope},
         ("POST", "/api/shares/preview"): scope,
         ("PATCH", "/api/shares/{share_id}"): {"name": "intrus"},

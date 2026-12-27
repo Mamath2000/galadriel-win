@@ -23,7 +23,8 @@ export type Route =
   | { name: "people"; view?: PeopleView } // personnes et groupes de visages (GalWin)
   | { name: "albums"; edit?: number | "new" }
   | { name: "album"; id: number }
-  | { name: "history"; folder?: number; photo?: string } // historique des opérations, annulation, corbeille
+  | { name: "history"; folder?: number; photo?: string } // historique des opérations, annulation
+  | { name: "trash" } // corbeille de la bibliothèque (GalWin)
   | { name: "shares" } // partages en cours (propriétaire)
   | { name: "share-form"; id?: string; folder?: number } // créer (depuis un dossier) ou modifier un partage
   | { name: "my-shares" }
@@ -66,6 +67,8 @@ export function parse(hash: string): Route {
       const photo = q.get("photo");
       return { name: "history", folder: num(q.get("dossier") ?? undefined), photo: photo && /^[0-9a-f]{16}$/.test(photo) ? photo : undefined };
     }
+    case "corbeille":
+      return { name: "trash" };
     case "compte":
       return { name: "account" };
     case "publier":
@@ -158,6 +161,8 @@ export function href(r: Route): string {
       const s = q.toString();
       return `#/historique${s ? `?${s}` : ""}`;
     }
+    case "trash":
+      return "#/corbeille";
     case "shares":
       return "#/partages";
     case "share-form":

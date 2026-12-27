@@ -15,7 +15,7 @@ from app import hub as hub_module
 from app.db.__main__ import main as db_command
 from app.library.__main__ import main as library_command
 from app.library.job import ScanJob, ScanSlots
-from app.library.scanner import ScanStats
+from app.library.scanner import ScanReport, ScanStats
 from app.main import create_app
 
 
@@ -92,6 +92,8 @@ def test_failed_links_are_counted_once_for_the_whole_server(app, settings):
 
 
 class SlowScanner:
+    report = ScanReport()
+
     def __init__(self):
         self.started, self.release = threading.Event(), threading.Event()
 

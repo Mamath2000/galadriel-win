@@ -68,7 +68,7 @@ export function Log() {
           </tbody>
         </table>
       </section>
-      <p className="hint">Les 200 derniers événements. Les opérations réussies sur les fichiers sont dans Historique et corbeille, où elles s'annulent.</p>
+      <p className="hint">Les 200 derniers événements. Les opérations réussies sur les fichiers sont dans l'Historique, où elles s'annulent.</p>
     </div>
   );
 }

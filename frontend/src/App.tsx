@@ -13,6 +13,8 @@ import { YearsView, YearView } from "./library/Explorer";
 import { Undated } from "./library/Undated";
 import { Folders } from "./library/Folders";
 import { History } from "./library/History";
+import { ScanReport } from "./library/ScanReport";
+import { Trash } from "./library/Trash";
 import { hostPublisher, inHost, useHostReady, useHostUpdate, useSharing } from "./library/hostWindow";
 import { People } from "./people/People";
 import { Publish } from "./library/Publish";
@@ -49,11 +51,11 @@ const PUBLISH_VIEW: View = { label: "Publier", route: { name: "publish" }, match
 const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publish"];
 
 /** Pourquoi un écran n'est pas ouvert à ce compte, s'il ne l'est pas. Les albums sont désactivés (homelab#509) ; l'atelier
- * et l'historique n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
+ *, l'historique et la corbeille n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
 function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
   if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
   if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
-  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "publish" || route.name === "people") {
+  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "trash" || route.name === "publish" || route.name === "people") {
     if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
     if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
   }
@@ -235,6 +237,10 @@ export default function App() {
         <main className="page">
           <History key={`${route.folder}-${route.photo}`} folder={route.folder} photo={route.photo} version={version} onChanged={changed} />
         </main>
+      ) : route.name === "trash" ? (
+        <main className="page">
+          <Trash version={version} onChanged={changed} />
+        </main>
       ) : route.name === "shares" ? (
         <Shares />
       ) : route.name === "share-form" ? (
@@ -323,6 +329,9 @@ function Page({ route, version, onScan, onChanged }: { route: Route; version: nu
 function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Route; summary: Summary | null; scan: ScanStatus | null; onScan: () => void; canEdit: boolean; isOwner: boolean }) {
   const running = scan?.running ?? false;
   const st = scan?.stats;
+  const { editor } = useAuth();
+  const [report, setReport] = useState(false);
+  const closeReport = useCallback(() => setReport(false), []);
   return (
     <aside className="side" aria-label="Bibliothèque">
       <div className="side-list">
@@ -341,7 +350,12 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
         </a>
         {canEdit && (
           <a className="side-item" href={href({ name: "history" })}>
-            Historique et corbeille
+            Historique
+          </a>
+        )}
+        {canEdit && (
+          <a className="side-item" href={href({ name: "trash" })}>
+            Corbeille
           </a>
         )}
       </div>
@@ -357,12 +371,19 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
         ) : st ? (
           <span role="status">
             Dernier scan : {photos(st.seen).toLowerCase()}
-            {st.added + st.updated + st.removed > 0 && `, ${fmt(st.added)} ajoutées, ${fmt(st.updated)} mises à jour, ${fmt(st.removed)} retirées`}
+            {st.added + st.updated + st.renamed + st.removed > 0 &&
+              `, ${fmt(st.added)} ajoutées, ${fmt(st.updated)} mises à jour, ${fmt(st.renamed)} renommées, ${fmt(st.removed)} ${editor ? "disparues" : "retirées"}`}
             {st.errors.length > 0 && `, ${st.errors.length} erreur(s)`}
           </span>
         ) : scan?.error ? (
           <span className="error">{scan.error}</span>
         ) : null}
+        {isOwner && (
+          <button className="btn small" onClick={() => setReport(true)} disabled={running}>
+            Rapport de scan
+          </button>
+        )}
+        {report && <ScanReport onClose={closeReport} />}
         {isOwner && (
           <button className="btn small" onClick={onScan} disabled={running}>
             Mettre à jour l'index

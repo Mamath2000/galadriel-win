@@ -26,7 +26,7 @@ les quatre emplacements à `/data`, `/instances`, `/inbox` et `/archives`, où l
 | `GALADRIEL_SESSION_IDLE_HOURS` / `GALADRIEL_SESSION_DAYS` | `12` / `7` | idem | Fin d'une session sans utilisation / fin absolue, voir [Comptes](comptes.md#sessions) |
 | `GALADRIEL_COOKIE_SECURE` | vide | vide | `true` / `false` forcent l'attribut `Secure` du cookie de session ; vide = selon la requête |
 | `GALADRIEL_TRUST_PROXY` | vide | vide | Adresse exacte du proxy inverse de confiance (`X-Forwarded-For`, `X-Forwarded-Proto`) |
-| `GALADRIEL_TRASH_DAYS` | `30` | idem | Jours pendant lesquels une suppression reste restaurable, voir [Historique et corbeille](bibliotheque.md#historique-annulation-et-corbeille) |
+| `GALADRIEL_TRASH_DAYS` | `30` | idem | Jours avant que la corbeille de la bibliothèque se vide toute seule ; sans effet dans GalWin, où seul le propriétaire la vide, voir [Corbeille](bibliotheque.md#corbeille) |
 | `GALADRIEL_CONSOLE_SECRETS` | `./secrets` | `/secrets` | Console seulement, voir [Secrets de la console](#secrets-de-la-console) |
 | `GALADRIEL_PUBLIC_URL` | vide | vide | Console seulement : adresse publique de Galadriel, tant qu'elle n'est pas [réglée dans la console](#réglages-dans-la-console) |
 | `GALADRIEL_INBOX_NOTICE_HOUR` | `9` | idem | Heure locale (`TZ`) à partir de laquelle part l'e-mail quotidien des photos en attente (homelab#472) |

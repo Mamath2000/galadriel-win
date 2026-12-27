@@ -9,7 +9,7 @@ import sys
 
 from ..config import Settings
 from ..registry import RegistryError, open_instance
-from . import Scanner, ScanStats
+from . import ScanStats
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     except RegistryError as e:
         print(e, file=sys.stderr)
         return 2
-    db, paths = inst.db, inst.paths
+    db = inst.db
     try:
 
         def progress(st: ScanStats) -> None:
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
-        scanner = Scanner(db, paths.library, paths.thumbs, make_thumbs=not args.no_thumbs)
+        scanner = inst.scanner(make_thumbs=not args.no_thumbs)
         stats = scanner.scan(progress=progress if sys.stderr.isatty() else None)
         print(file=sys.stderr)
         print(json.dumps(stats.as_dict(), ensure_ascii=False, indent=1))

@@ -26,6 +26,7 @@ from .errors import install_validation_handler
 from .instance import Instance
 from .library.api import create_router as library_router
 from .library.ops_api import create_router as ops_router
+from .library.ops_api import create_trash_router as trash_router
 from .library.publish import create_router as publish_router
 from .metadata import exiftool_available
 from .overview import Overview
@@ -109,8 +110,9 @@ def create_instance_app(
         dependencies=[Depends(shares.guard)],
     )
     include(ops_router(instance.ops))
+    include(trash_router(instance.ops))
     # Publication vers le serveur (homelab#508), moteur local seulement : aperçu, préparation, fin.
-    include(publish_router(db, paths.library, paths.state))
+    include(publish_router(db, paths.library, paths.state, instance.trash))
     include(
         atelier_router(
             instance.inbox,
@@ -159,6 +161,11 @@ def create_instance_app(
         if not scan_job.start():
             raise HTTPException(409, "un scan est déjà en cours")
         return scan_job.status()
+
+    @app.get("/api/library/scan/report")
+    def library_scan_report():
+        """Ce que le dernier scan a trouvé, photo par photo : ajoutées, modifiées, renommées, disparues."""
+        return scan_job.report()
 
     @app.get("/api/library/scan")
     def scan_status():

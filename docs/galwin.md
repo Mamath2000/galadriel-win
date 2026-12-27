@@ -226,8 +226,11 @@ moteur (`.galadriel/`) et ses temporaires (`.galadriel-*`) restent sur le PC ; `
 
 L'écran **Publier** (menu, dans GalWin seulement) montre ce qui partira, par comparaison avec la dernière publication
 (`state/published.json` du moteur local) : photos ajoutées, modifiées, supprimées, renommées (même taille et même
-date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La première fois, tout est « ajouté ». Cet état
-ne vaut que pour un serveur : il est refait à chaque [liaison](#délier-et-relier). Le bouton « Publier » (ou `launcher.py --publish`, sans fenêtre) enchaîne :
+date : celles qu'un dossier renommé emporte avec lui), dossiers renommés. La première fois, tout est « ajouté ».
+Chaque photo est montrée avec sa miniature (`GET /api/library/publish/photos`, 2 000 au plus par liste) ; celle d'une
+photo supprimée vient de la [corbeille](bibliotheque.md#corbeille). Un dossier ou un fichier illisible n'est pas annoncé
+comme supprimé : l'écran le nomme. Le serveur garde 30 jours, dans sa propre corbeille, ce qu'une publication supprime.
+Cet état ne vaut que pour un serveur : il est refait à chaque [liaison](#délier-et-relier). Le bouton « Publier » (ou `launcher.py --publish`, sans fenêtre) enchaîne :
 
 1. le serveur est-il en sauvegarde ? (`backup_in_progress` de `GET /api/sync/station`) : publication reportée, message ;
 2. le moteur écrit le `.galadriel.json` de chaque dossier et note l'état de la bibliothèque (`POST /api/library/publish/prepare`) ;

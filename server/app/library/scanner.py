@@ -8,6 +8,9 @@
 - Les photos disparues ne sont retirées de l'index que si le parcours est allé au bout, et jamais quand la
   bibliothèque paraît vide alors que l'index ne l'est pas (montage absent). Un dossier ou un fichier présent mais
   illisible (droits, coupure réseau, verrou) n'est pas une disparition : ses photos restent, l'erreur est signalée.
+- Dans GalWin, une photo disparue va dans la **corbeille** (`library/trash.py`) : sa fiche et sa miniature, puisque le
+  fichier n'existe plus. Retrouvée ailleurs (même taille, même date), elle n'a été que renommée ou déplacée.
+- `Scanner.report` nomme tout ce que le scan a trouvé, pour l'écran qui le montre avec les miniatures (`ScanJob`).
 - `.galadriel.json` de chaque dossier (`folder_meta`, homelab#509) : un dossier dont l'identité est connue à un autre
   chemin a été renommé ou déplacé (par GalWin) ; il est **renommé sur place** dans l'index, avec ses sous-dossiers et
   ses photos, qui gardent leurs lignes (partages, favoris, tags). Puis les favoris de chaque dossier qui a ce fichier
@@ -27,7 +30,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy import delete, exists, func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from .. import fsutil
 from ..db import Database
@@ -36,6 +39,7 @@ from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
 from . import dates, folder_meta, search, thumbs
 from .exiftool import ExifTool
+from .trash import Trash
 
 log = logging.getLogger("galadriel.scanner")
 
@@ -68,6 +72,7 @@ class ScanStats:
     updated: int = 0
     unchanged: int = 0
     removed: int = 0
+    renamed: int = 0  # photos renommées ou déplacées hors de GalWin : ni ajoutées ni retirées
     moved: int = 0  # dossiers renommés ou déplacés, suivis par leur identité (`.galadriel.json`)
     thumbs: int = 0
     no_date: int = 0
@@ -82,6 +87,21 @@ class ScanStats:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class ScanReport:
+    """Ce qu'un scan a trouvé, photo par photo (`{uid, rel}`, et `from` pour une photo renommée)."""
+
+    added: list[dict] = field(default_factory=list)
+    updated: list[dict] = field(default_factory=list)
+    renamed: list[dict] = field(default_factory=list)
+    missing: list[dict] = field(default_factory=list)
+    folders: list[dict] = field(default_factory=list)  # dossiers renommés ou déplacés (`from`, `to`)
+    trash: int | None = None  # entrée de la corbeille où sont les disparues
+
+    def __bool__(self) -> bool:
+        return bool(self.added or self.updated or self.renamed or self.missing or self.folders)
 
 
 # --- parcours ---------------------------------------------------------------------------------------------------------
@@ -256,6 +276,7 @@ class Scanner:
         workers: int | None = None,
         exiftool: str = "exiftool",
         make_thumbs: bool = True,
+        trash: Trash | None = None,
     ):
         self.db = db
         self.library = library
@@ -264,11 +285,16 @@ class Scanner:
         self.workers = workers or min(8, os.cpu_count() or 2)
         self.exiftool = exiftool
         self.make_thumbs = make_thumbs
+        self.trash = trash  # où vont les photos disparues ; sans elle, elles sortent seulement de l'index
+        self.report = ScanReport()
+        self._parked: dict[str, str] = {}  # chemin provisoire -> chemin d'origine (`_follow_moves`)
+        self._new: dict[tuple, list[dict]] = {}  # photos ajoutées, par taille, date et extension
 
     def scan(self, progress: Callable[[ScanStats], None] | None = None) -> ScanStats:
         if not self.library.is_dir():
             raise FileNotFoundError(f"bibliothèque introuvable : {self.library}")
         stats = ScanStats()
+        self.report, self._new, self._parked = ScanReport(), {}, {}
         metas = self._metas(stats)
         self._follow_moves(metas, stats)
         with self.db.session() as s:
@@ -325,7 +351,7 @@ class Scanner:
         if not seen and known:
             stats.error("bibliothèque vide alors que l'index ne l'est pas (montage absent ?) : suppressions ignorées")
         else:
-            stats.removed = self._remove_missing({r for r in set(known) - seen if not _within(r, blocked)})
+            self._remove_missing({r for r in set(known) - seen if not _within(r, blocked)}, stats)
             stats.complete = True
         self._apply_metas(metas, stats)
         with self.db.session() as s:
@@ -392,8 +418,11 @@ class Scanner:
                 if is_new:
                     s.add(photo)
                     stats.added += 1
+                    self.report.added.append(item := {"uid": photo.uid, "rel": rel})
+                    self._new.setdefault((entry.size, entry.mtime_ns, _ext(rel)), []).append(item)
                 else:
                     stats.updated += 1
+                    self.report.updated.append({"uid": photo.uid, "rel": rel})
                 jobs.append((entry.path, photo.uid))
         return jobs if self.make_thumbs else []
 
@@ -499,7 +528,9 @@ class Scanner:
                     continue
                 occupant = s.scalar(select(Folder).where(Folder.rel_path == new))
                 if occupant is not None:
-                    renames += self._move_tree(s, occupant.rel_path, f"\x00{occupant.id}")
+                    parked = f"\x00{occupant.id}"
+                    self._parked.setdefault(parked, occupant.rel_path)
+                    renames += self._move_tree(s, occupant.rel_path, parked)
                     continue
                 if self._taken_below(s, old, new):
                     stats.error(f"dossier {old} : non suivi jusqu'à {new} (chemin déjà pris dans l'index)")
@@ -508,8 +539,9 @@ class Scanner:
                 renames += self._move_tree(s, old, new)
                 if not old.startswith("\x00"):
                     stats.moved += 1
+                    self.report.folders.append({"from": old, "to": new})
                     log.info("dossier suivi : %s -> %s", old or "/", new)
-        for old_uid, new_uid in renames:  # miniatures : elles suivent l'identifiant de la photo
+        for old_uid, new_uid in renames:  # miniatures : elles suivent l'identifiant de la photo, dans l'ordre
             for size in thumbs.SIZES:
                 src, dst = (
                     thumbs.thumb_path(self.thumbs_root, old_uid, size),
@@ -561,10 +593,10 @@ class Scanner:
             p.rel_path = rebase(rel)
             p.raw_path = rebase(p.raw_path) if p.raw_path and p.raw_path.startswith(old + "/") else p.raw_path
             path = PurePosixPath(p.rel_path)
-            p.uid = uid if parked else photo_id(path)
-            if not parked:
+            if not parked:  # sinon l'identifiant reste provisoire : le sien va à la photo qui prend sa place
+                p.uid = photo_id(path)
                 p.search_text = photo_search_text(p, path)
-                renames.append((uid, p.uid))
+            renames.append((uid, p.uid))
         s.flush()
         return renames
 
@@ -599,15 +631,54 @@ class Scanner:
 
     # --- suppressions ---
 
-    def _remove_missing(self, gone: set[str]) -> int:
-        removed = 0
+    def _origin(self, rel: str) -> str:
+        """Le chemin d'origine d'une photo mise de côté par `_follow_moves`."""
+        top, _, rest = rel.partition("/")
+        return f"{self._parked[top]}/{rest}" if top in self._parked else rel
+
+    def _remove_missing(self, gone: set[str], stats: ScanStats) -> None:
+        """Retire de l'index les photos qui ne sont plus là : retrouvées ailleurs, ou mises à la corbeille."""
         paths = sorted(gone)
+        cards: list[dict] = []
+        gone_uids: list[str] = []  # dans l'index : provisoires pour les photos mises de côté
+        renamed: list[str] = []
+        token = None
         with self.db.session() as s:
             for i in range(0, len(paths), self.batch):
                 chunk = paths[i : i + self.batch]
-                for uid in s.scalars(select(Photo.uid).where(Photo.rel_path.in_(chunk))):
-                    thumbs.remove_thumbs(self.thumbs_root, uid)
-                removed += s.execute(delete(Photo).where(Photo.rel_path.in_(chunk))).rowcount or 0
+                photos = s.scalars(
+                    select(Photo).where(Photo.rel_path.in_(chunk)).options(selectinload(Photo.tags))
+                ).all()
+                favorites = set(
+                    s.scalars(select(Favorite.photo_id).where(Favorite.photo_id.in_([p.id for p in photos])))
+                )
+                for p in photos:
+                    rel = self._origin(p.rel_path)
+                    if twins := self._new.get((p.size, p.mtime_ns, _ext(p.rel_path))):
+                        renamed.append(p.uid)
+                        self.report.renamed.append({**twins.pop(0), "from": rel})
+                        continue
+                    gone_uids.append(p.uid)
+                    cards.append(
+                        {
+                            "uid": photo_id(PurePosixPath(rel)),
+                            "rel": rel,
+                            "size": p.size,
+                            "mtime_ns": p.mtime_ns,
+                            "taken_at": p.taken_at.isoformat() if p.taken_at else None,
+                            "precision": p.date_precision.value if p.date_precision else None,
+                            "description": p.description,
+                            "place": p.place,
+                            "tags": sorted(t.name for t in p.tags),
+                            "favorite": p.id in favorites,
+                        }
+                    )
+                s.execute(
+                    delete(Photo).where(Photo.rel_path.in_(chunk)), execution_options={"synchronize_session": False}
+                )
+                s.expunge_all()
+            if cards and self.trash is not None:
+                self.report.trash, token = self.trash.record_missing(s, cards)
             # Dossiers devenus vides (sans photo ni sous-dossier), en remontant l'arborescence ; un dossier vide qui
             # existe encore sur disque (créé depuis l'interface, library.ops) reste dans l'index.
             while True:
@@ -628,4 +699,13 @@ class Scanner:
                     ~exists().where(AlbumTag.tag_id == Tag.id),
                 )
             )
-        return removed
+        # Miniatures : une fois l'index à jour. Celles des disparues suivent leur fiche.
+        if token is not None:
+            self.trash.keep_thumbs(token, zip(gone_uids, (c["uid"] for c in cards), strict=True))
+        for uid in [*renamed, *gone_uids]:
+            thumbs.remove_thumbs(self.thumbs_root, uid)
+        found = {p["uid"] for p in self.report.renamed}
+        self.report.added = [p for p in self.report.added if p["uid"] not in found]
+        self.report.missing = [{"uid": c["uid"], "rel": c["rel"]} for c in cards]
+        stats.renamed, stats.removed = len(renamed), len(cards)
+        stats.added -= len(renamed)

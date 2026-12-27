@@ -3,15 +3,20 @@ scans menés en même temps par le serveur est plafonné (`ScanSlots`, homelab#4
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
-from .scanner import Scanner, ScanStats
+from .. import fsutil
+from .scanner import Scanner, ScanReport, ScanStats
 
 log = logging.getLogger("galadriel.scanner")
+
+REPORTED = 2000  # photos nommées par catégorie dans le rapport ; les nombres, eux, sont complets
 
 
 class ScanSlots:
@@ -61,10 +66,12 @@ class ScanJob:
         slots: ScanSlots | None = None,
         *,
         name: str = "",
+        report: Path | None = None,
     ):
         self._factory = factory
         self._slots = slots or ScanSlots()
         self._name = name  # instance, pour les journaux
+        self._report = report  # où garder ce que le dernier scan a trouvé, pour le consulter après un redémarrage
         self._waiting = False
         self._write_lock = write_lock  # celui de la bibliothèque scannée : pas de scan pendant une écriture
         self._lock = threading.Lock()
@@ -90,7 +97,9 @@ class ScanJob:
         try:
             with self._slots.hold(self._write_lock):
                 self._waiting = False
-                self._stats = self._factory().scan(progress=self._progress)
+                scanner = self._factory()
+                self._stats = scanner.scan(progress=self._progress)
+                self._keep(scanner.report, self._stats)
         except Exception as e:  # noqa: BLE001 - l'erreur est rapportée par status()
             log.exception("scan en échec (instance %s)", self._name or "?")
             self._error = str(e)
@@ -99,6 +108,36 @@ class ScanJob:
 
     def _progress(self, stats: ScanStats) -> None:
         self._stats = stats
+
+    def _keep(self, found: ScanReport, stats: ScanStats) -> None:
+        """Garde le rapport. Un scan qui n'a rien trouvé n'efface pas celui d'avant : seule sa date change."""
+        if self._report is None:
+            return
+        kinds = {k: getattr(found, k) for k in ("added", "updated", "renamed", "missing", "folders")}
+        report = {**self.report(), "scanned_at": stats.finished_at, "seen": stats.seen, "errors": stats.errors}
+        if found:
+            report["found"] = {
+                "at": stats.finished_at,
+                "trash": found.trash,
+                "counts": {k: len(v) for k, v in kinds.items()},
+                **{k: v[:REPORTED] for k, v in kinds.items()},
+            }
+        try:
+            tmp = self._report.with_name(f".{self._report.name}.tmp")
+            tmp.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+            fsutil.replace(tmp, self._report)
+        except OSError:
+            log.exception("rapport de scan non écrit")
+
+    def report(self) -> dict:
+        """`scanned_at`, `seen` et `errors` du dernier scan, `found` : ce qu'a trouvé le dernier qui a trouvé
+        quelque chose."""
+        try:
+            raw = json.loads(self._report.read_text(encoding="utf-8")) if self._report else {}
+        except (OSError, ValueError):
+            raw = {}
+        empty = {"scanned_at": None, "seen": 0, "errors": [], "found": None}
+        return {**empty, **raw} if isinstance(raw, dict) else empty
 
     def wait(self, timeout: float | None = None) -> None:
         if self._thread:

@@ -166,8 +166,38 @@ export interface PublishPreview {
   /** Dossiers (`rel_path`) jamais publiés, et ceux qui ont changé depuis la dernière publication (homelab#519). */
   folders: { new: string[]; changed: string[] };
   files: number; // fichiers à envoyer, `.galadriel.json` et RAW compris
+  unreadable?: string[]; // présents mais illisibles : laissés tels quels sur le serveur
   kept?: number; // fichiers du serveur qui ne viennent pas de ce PC : laissés en place (homelab#518)
   pending: boolean;
+}
+
+/** Photo nommée par un rapport. `trash` : elle n'est plus dans la bibliothèque, sa miniature est dans cette entrée de la
+ * corbeille (`null` : nulle part). */
+export interface FoundPhoto {
+  uid: string;
+  rel: string;
+  from?: string;
+  trash?: number | null;
+}
+
+/** Les photos de l'aperçu de publication, au plus 2 000 par liste. */
+export type PublishPhotos = Record<"added" | "modified" | "deleted" | "moved", FoundPhoto[]>;
+
+/** Ce que le dernier scan a trouvé ; `found` peut dater d'un scan d'avant, si le dernier n'a rien trouvé. */
+export interface ScanReport {
+  scanned_at: string | null;
+  seen: number;
+  errors: string[];
+  found: {
+    at: string;
+    trash: number | null;
+    counts: Record<"added" | "updated" | "renamed" | "missing" | "folders", number>;
+    added: FoundPhoto[];
+    updated: FoundPhoto[];
+    renamed: FoundPhoto[];
+    missing: FoundPhoto[];
+    folders: { from: string; to: string }[];
+  } | null;
 }
 
 export interface ScanStatus {
@@ -179,6 +209,7 @@ export interface ScanStatus {
     added: number;
     updated: number;
     removed: number;
+    renamed: number;
     thumbs: number;
     complete: boolean;
     current: string | null;
@@ -321,7 +352,9 @@ export const library = {
       body: JSON.stringify({ ...target, add, remove }),
     }),
   scan: () => call<ScanStatus>("/api/library/scan", { method: "POST" }),
+  scanReport: () => call<ScanReport>("/api/library/scan/report"),
   publishPreview: () => call<PublishPreview>("/api/library/publish"),
+  publishPhotos: () => call<PublishPhotos>("/api/library/publish/photos"),
   // sondage de fond : il ne repousse pas le délai d'inactivité de la session
   scanStatus: () => call<ScanStatus>("/api/library/scan", { headers: { "X-Galadriel-Background": "1" } }),
 };

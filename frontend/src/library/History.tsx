@@ -14,6 +14,7 @@ const KIND: Record<OpInfo["kind"], string> = {
   reorder: "Ordre modifié",
   edit: "Métadonnées modifiées",
   undo: "Annulation",
+  missing: "Photos disparues",
 };
 const STATUS: Record<OpInfo["status"], string> = { running: "En cours", done: "Faite", failed: "Échouée", undone: "Annulée" };
 const when = (iso: string) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -70,7 +71,8 @@ export function History(p: { folder?: number; photo?: string; version: number; o
           <h1>Historique {scope}</h1>
           <div className="sub">
             Opérations sur les fichiers et modifications de métadonnées, la plus récente d'abord. Une opération s'annule tant que ses
-            fichiers n'ont pas changé depuis ; une suppression se restaure tant que la corbeille n'est pas vidée.
+            fichiers n'ont pas changé depuis ; une suppression se restaure tant que vous n'avez pas vidé la{" "}
+            <a href={href({ name: "trash" })}>corbeille</a>.
           </div>
         </div>
         {scope && (

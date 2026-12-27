@@ -102,4 +102,4 @@ def open_instance(settings: Settings, instance_id: str) -> Instance:
         Registry(core, settings.roots).require(instance_id)
     finally:
         core.dispose()
-    return Instance.open(settings.roots, instance_id, trash_days=settings.trash_days)
+    return Instance.open(settings.roots, instance_id, trash_days=settings.trash_expiry)

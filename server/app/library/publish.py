@@ -7,6 +7,8 @@ le moteur ne fait que préparer et constater :
   dernière (`state/published.json`) : photos ajoutées, modifiées, supprimées, dossiers renommés (suivis par leur
   `.galadriel.json`, homelab#509). Sans publication passée, tout est « ajouté ». `folders` : les dossiers jamais publiés
   et ceux qui ont changé depuis, pour le dire avant de les partager (homelab#519) ;
+- `GET /api/library/publish/photos` : les photos de cet aperçu, nommées, pour les montrer avant de publier ; la
+  miniature d'une photo supprimée vient de la corbeille (`library/trash.py`) ;
 - `POST /api/library/publish/prepare` : chaque dossier reçoit son `.galadriel.json` (le serveur doit connaître
   l'identité d'un dossier avant qu'il soit renommé), puis l'état de la bibliothèque est noté
   (`state/publishing.json`) ;
@@ -20,6 +22,9 @@ coupure. À la première publication qui suit, `aside` (réponse de `prepare`) n
 ranger dans sa corbeille avant l'envoi : Syncthing a perdu l'historique des suppressions. Ce que ce PC n'a jamais
 publié sur ce serveur n'est jamais retiré (`kept` : leur nombre).
 
+Un dossier ou un fichier présent mais illisible n'est pas une suppression : il garde l'état de la dernière publication
+(`settle`) et l'aperçu le nomme (`unreadable`).
+
 Le reste (reprendre Syncthing, attendre, remettre en pause, demander le scan au serveur) est l'affaire de GalWin
 (`client/galwin/publish.py`).
 """
@@ -30,29 +35,39 @@ import json
 import os
 import threading
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter
 
 from .. import fsutil
 from ..db import Database
 from ..images import IMAGE_EXTS, RAW_EXTS
+from ..service import photo_id
 from . import folder_meta, writer
+from .trash import Trash
 
 PUBLISHED = "published.json"
 PUBLISHING = "publishing.json"
 RELINKED = "relinked.json"  # déposé par GalWin quand le PC est relié (`client/galwin/relink.py`)
 EXAMPLES = 8  # noms montrés par catégorie
+LISTED = 2000  # photos nommées par catégorie (`/photos`) ; les nombres de l'aperçu, eux, sont complets
 # ce que Syncthing ne publie pas (`app/sync/worker.py`, LIBRARY_IGNORES), et ses propres fichiers
 _SKIP_NAMES = {"Thumbs.db", "desktop.ini", ".DS_Store", ".stignore", ".stfolder"}
 
 
 def snapshot(library: Path) -> dict:
-    """Fichiers publiés (`{chemin relatif: [taille, mtime_ns]}`) et dossiers identifiés (`{identité: chemin}`)."""
+    """Fichiers publiés (`{chemin relatif: [taille, mtime_ns]}`), dossiers identifiés (`{identité: chemin}`), et chemins
+    présents mais illisibles."""
     files: dict[str, list[int]] = {}
     folders: dict[str, str] = {}
-    for root, dirs, names in os.walk(library):
+    unreadable: list[str] = []
+
+    def failed(e: OSError) -> None:
+        unreadable.append(Path(e.filename or library).relative_to(library).as_posix())
+
+    for root, dirs, names in os.walk(library, onerror=failed):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))  # `.galadriel/`, `.stversions/`, dossiers cachés
         rel_dir = Path(root).relative_to(library).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir
@@ -64,11 +79,32 @@ def snapshot(library: Path) -> dict:
             try:
                 st = os.stat(os.path.join(root, name))
             except OSError:
+                unreadable.append(f"{rel_dir}/{name}" if rel_dir else name)
                 continue
             files[f"{rel_dir}/{name}" if rel_dir else name] = [st.st_size, st.st_mtime_ns]
         if folder_meta.META in names and (meta := folder_meta.read(Path(root))) is not None:
             folders.setdefault(meta.id, rel_dir)
-    return {"files": files, "folders": folders}
+    return {"files": files, "folders": folders, "unreadable": unreadable}
+
+
+def settle(published: dict | None, now: dict) -> dict:
+    """`now`, où ce qui est illisible garde l'état de la dernière publication : ni supprimé, ni modifié."""
+    tops = now.get("unreadable")
+    if not tops or not published:
+        return now
+
+    def hidden(rel: str) -> bool:
+        return any(top in (".", rel) or rel.startswith(top + "/") for top in tops)
+
+    renames = _renames(published["folders"], now["folders"])
+    files, folders = dict(now["files"]), dict(now["folders"])
+    for old, sig in published["files"].items():
+        if (rel := _rebase(old, renames)) not in files and hidden(rel):
+            files[rel] = list(sig)
+    for fid, old in published["folders"].items():
+        if fid not in folders and hidden(rel := _rebase(old, renames)):
+            folders[fid] = rel
+    return {**now, "files": files, "folders": folders}
 
 
 def _load(path: Path) -> dict | None:
@@ -151,8 +187,23 @@ def to_put_aside(published: dict | None, now: dict) -> dict[str, list[int]]:
     return {r: sig for r, sig in published["files"].items() if r not in cur or not _same(sig, cur[r])}
 
 
-def compare(published: dict | None, now: dict) -> dict:
-    """L'aperçu : ce qui change entre la dernière publication et maintenant."""
+def photos(rels: Iterable[str]) -> list[str]:
+    return [r for r in rels if os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]  # un RAW suit son JPEG
+
+
+@dataclass
+class Changes:
+    """Fichiers qui changent entre la dernière publication et maintenant, chemins d'aujourd'hui."""
+
+    renames: list[tuple[str, str]]  # dossiers
+    old: dict[str, list[int]]  # publiés, à leur chemin d'aujourd'hui
+    added: list[str]
+    modified: list[str]
+    deleted: list[str]
+    moved: list[tuple[str, str]]
+
+
+def changes(published: dict | None, now: dict) -> Changes:
     before = published or {"files": {}, "folders": {}}
     renames = _renames(before["folders"], now["folders"])
     old = {_rebase(rel, renames): sig for rel, sig in before["files"].items()}
@@ -170,6 +221,14 @@ def compare(published: dict | None, now: dict) -> dict:
             moved.append((same.pop(0), rel))
     added = [r for r in added if r not in {n for _, n in moved}]
     deleted = [r for r in deleted if r not in {o for o, _ in moved}]
+    return Changes(renames, old, added, modified, deleted, moved)
+
+
+def compare(published: dict | None, now: dict) -> dict:
+    """L'aperçu : ce qui change entre la dernière publication et maintenant."""
+    before = published or {"files": {}, "folders": {}}
+    c = changes(published, now)
+    renames, added, modified, deleted, moved, cur = c.renames, c.added, c.modified, c.deleted, c.moved, now["files"]
     shown = [
         {"from": o, "to": n}
         for o, n in sorted(renames)
@@ -177,15 +236,13 @@ def compare(published: dict | None, now: dict) -> dict:
         if not any(o.startswith(po + "/") and n == pn + o[len(po) :] for po, pn in renames if (po, pn) != (o, n))
     ]
 
-    def photos(rels: list[str]) -> list[str]:
-        return [r for r in rels if os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]  # un RAW suit son JPEG
-
     out = {
         "first": not before["files"],  # rien de ce PC sur ce serveur : tout partira
         "published_at": (published or {}).get("published_at"),
         "renamed": shown,
         "files": len(added) + len(deleted) + len(modified) + len(moved),
         "moved": len(photos([n for _, n in moved])),
+        "unreadable": now.get("unreadable", [])[:EXAMPLES],
         "kept": before.get("kept", 0),  # sur le serveur sans venir de ce PC : laissés en place
     }
     for key, rels in (("added", added), ("modified", modified), ("deleted", deleted)):
@@ -202,6 +259,27 @@ def compare(published: dict | None, now: dict) -> dict:
     return out
 
 
+def listing(published: dict | None, now: dict, trash: Trash) -> dict:
+    """Les photos de l'aperçu : `uid` (miniature de la bibliothèque) et `rel`, plus `from` pour une photo déplacée. Une
+    photo supprimée porte la `trash` (opération) où est sa miniature, si elle est encore dans la corbeille."""
+    c = changes(published, now)
+
+    def item(rel: str) -> dict:
+        return {"uid": photo_id(PurePosixPath(rel)), "rel": rel}
+
+    deleted = photos(c.deleted)
+    by_file, by_path = trash.locate() if deleted else ({}, {})
+    return {
+        "added": [item(r) for r in photos(c.added)[:LISTED]],
+        "modified": [item(r) for r in photos(c.modified)[:LISTED]],
+        "moved": [{**item(n), "from": o} for o, n in c.moved if photos([n])][:LISTED],
+        "deleted": [
+            {**item(r), "trash": None, **(by_file.get(tuple(c.old[r])) or by_path.get(r) or {})}
+            for r in deleted[:LISTED]
+        ],
+    }
+
+
 def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -209,7 +287,7 @@ def _write(path: Path, data: dict) -> None:
     fsutil.replace(tmp, path)
 
 
-def create_router(db: Database, library: Path, state: Path) -> APIRouter:
+def create_router(db: Database, library: Path, state: Path, trash: Trash) -> APIRouter:
     router = APIRouter()
     lock = threading.Lock()
 
@@ -224,22 +302,31 @@ def create_router(db: Database, library: Path, state: Path) -> APIRouter:
                 fsutil.unlink(path, missing_ok=True)
             return _load(state / PUBLISHED)
 
-    def preview() -> dict:
+    def states() -> tuple[dict | None, dict]:
+        """La dernière publication, et la bibliothèque maintenant."""
         now = snapshot(library)
-        return compare(last(now), now)
+        published = last(now)
+        return published, settle(published, now)
+
+    def preview() -> dict:
+        return compare(*states())
 
     @router.get("/api/library/publish")
     def publish_preview():
         """Ce que la prochaine publication enverra au serveur."""
         return preview()
 
+    @router.get("/api/library/publish/photos")
+    def publish_photos():
+        """Les photos que la prochaine publication enverra, déplacera ou retirera."""
+        return listing(*states(), trash)
+
     @router.post("/api/library/publish/prepare")
     def publish_prepare():
         """Identité de chaque dossier écrite, état de la bibliothèque noté : Syncthing peut partir."""
         with writer.write_lock(library), db.session() as s:
             folder_meta.sync_all(s, library)
-        snap = snapshot(library)
-        published = last(snap)
+        published, snap = states()
         _write(state / PUBLISHING, snap)
         return {**compare(published, snap), "aside": to_put_aside(published, snap)}
 

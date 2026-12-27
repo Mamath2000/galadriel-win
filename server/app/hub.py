@@ -141,7 +141,7 @@ class Hub:
         instance = Instance.open(
             self.settings.roots,
             instance_id,
-            trash_days=self.settings.trash_days,
+            trash_days=self.settings.trash_expiry,
             scan_slots=self.scan_slots,
             models=self.settings.models,
         )

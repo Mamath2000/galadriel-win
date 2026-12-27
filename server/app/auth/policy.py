@@ -145,8 +145,9 @@ _add(
 
 # Scan de la bibliothèque : le poste GalWin le demande après une publication (homelab#508), le propriétaire aussi.
 _add("station", "POST", "/api/library/scan")
+_add("owner", "GET", "/api/library/scan/report")  # nomme aussi les photos retirées
 # Publication de la bibliothèque (homelab#508), dans le moteur local de GalWin : aperçu, préparation, fin.
-_add("owner", "GET", "/api/library/publish")
+_add("owner", "GET", "/api/library/publish", "/api/library/publish/photos")
 _add("owner", "POST", "/api/library/publish/prepare", "/api/library/publish/done")
 
 # Écritures de la bibliothèque et fichiers d'origine : opérateur.
@@ -168,6 +169,10 @@ _add("operator", "PUT,DELETE", "/api/library/photos/{uid}/favorite")
 _add("operator", "GET", "/api/library/ops")
 _add("operator", "POST", "/api/library/ops", "/api/library/ops/preview")
 _add("operator", "POST", "/api/library/ops/{op_id}/undo", "/api/library/ops/{op_id}/undo/preview")
+
+# Corbeille : la consulter, comme le journal ; la vider est définitif, donc au propriétaire.
+_add("operator", "GET", "/api/library/trash", "/api/library/trash/{op_id}/{uid}/thumb/{size}")
+_add("owner", "POST", "/api/library/trash/empty")
 
 # Personnes sur les photos : opérateur (il nomme les visages, ce qui écrit des tags dans les photos).
 _add(
@@ -250,7 +255,14 @@ EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
         key
         for key in ROUTES
         if key[1].startswith(
-            ("/api/atelier/", "/api/people", "/api/library/ops", "/api/library/albums", "/api/library/publish")
+            (
+                "/api/atelier/",
+                "/api/people",
+                "/api/library/ops",
+                "/api/library/trash",
+                "/api/library/albums",
+                "/api/library/publish",
+            )
         )
     }
     | {

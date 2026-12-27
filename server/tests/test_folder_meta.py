@@ -202,7 +202,8 @@ def test_merge_keeps_the_target_identity_and_undo_brings_the_source_back(pc):
 
 
 def test_a_rename_without_identity_loses_the_share_without_error(server):
-    """Hors GalWin, un dossier sans `.galadriel.json` renommé : vu comme supprimé puis ajouté ; rien ne bloque."""
+    """Hors GalWin, un dossier sans `.galadriel.json` renommé : ses photos sont retrouvées, le partage du dossier
+    non ; rien ne bloque."""
     lib = inst(server).paths.library
     jpeg(lib / "Vieux" / "a.jpg")
     scan(server)
@@ -210,7 +211,7 @@ def test_a_rename_without_identity_loses_the_share_without_error(server):
     share = admin.post("/api/shares", json={"name": "Vieux", "folders": [folder_id(admin, "Vieux")]}).json()
     (lib / "Vieux").rename(lib / "Nouveau")
     stats = scan(server)
-    assert stats.removed == 1 and stats.added == 1 and not stats.errors
+    assert (stats.renamed, stats.removed, stats.added) == (1, 0, 0) and not stats.errors
     assert admin.get(f"/api/shares/{share['id']}").json()["folders"] == []
 
 

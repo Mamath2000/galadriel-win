@@ -237,7 +237,7 @@ def test_delete_folder_goes_to_the_trash_and_undo_restores_with_favorites(paths,
     assert (paths.library / ".galadriel" / ".ppignore").read_text() == "*\n"  # PhotoPrism ignore la corbeille
     assert any(f.endswith("1987-07-14 - Plage - 001.dng") for f in trashed)
     assert not any(r.startswith(PLAGE) for r in index(lib)) and fav_paths(lib) == set()
-    assert op["trash_until"] is not None and op["photos"] == 4  # 001, 002, IMG_9 et Sous/s1
+    assert op["trash_until"] is None and op["photos"] == 4  # 001, 002, IMG_9 et Sous/s1
     # le scan ne voit pas la corbeille
     Scanner(inst(lib).db, paths.library, paths.thumbs).scan()
     assert not any(TRASH in r for r in index(lib))

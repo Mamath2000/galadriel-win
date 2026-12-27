@@ -78,7 +78,7 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
   action de modification est masquée quand `share` est présent.
 - **Toute modification de fichiers de la bibliothèque passe par `app/library/ops.py`** (homelab#421-423) : jamais
   d'écrasement (lien dur puis suppression), journal d'intention écrit avant chaque pas, index mis à jour sur place dans la
-  même transaction que le statut, annulation simulée avant d'être jouée, suppression vers `.galadriel/corbeille/`. Les
+  même transaction que le statut, annulation simulée avant d'être jouée, suppression vers `.galadriel/corbeille/` (`library/trash.py` ; dans GalWin, rien n'expire : seul le propriétaire vide la corbeille, et le scan y inscrit ce qui a disparu). Les
   écritures de métadonnées (`library/writer.py`) reçoivent un `journal` pour être annulables. Sous `writer.write_lock(library)`, un verrou par bibliothèque.
 - **Multi-instance** ([docs/architecture.md](docs/architecture.md), homelab#416) : instances étanches, le partage est le
   seul pont. Tout ce qui travaille sur une photothèque est porté par `app/instance.py` (`Instance`) ; **un chemin de

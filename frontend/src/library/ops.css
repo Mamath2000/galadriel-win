@@ -87,3 +87,20 @@
 .ud-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ud-head h2 { margin: 0; font-size: 18px; }
 .ud-head .grow { flex: 1; }
+
+/* Photos d'un rapport (scan, publication, corbeille) */
+.found { margin: 8px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; }
+.publish-list .found li, .found li { min-width: 0; padding: 0; border: 0; border-radius: 0; display: flex; flex-direction: column; gap: 2px; }
+.found .tile { aspect-ratio: 1; border-radius: 6px; margin-bottom: 2px; }
+.found-name, .found-folder { font-size: 12px; line-height: 1.3; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.found-folder { color: var(--muted); }
+.found-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
+.found-more { margin-top: 10px; }
+.trash { max-width: none; }
+.trash .hist-item { flex-wrap: wrap; }
+.trash .hist-main { flex: 1; }
+.trash-photos { flex: 0 0 100%; min-width: 0; }
+.dialog.report { max-width: 1400px; width: calc(100vw - 48px); max-height: calc(100vh - 48px); }
+.report-body { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
+.report-body h3 { margin: 0; font-size: 15px; }
+.report-errors { margin: 6px 0 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
-"""API des opérations sur les fichiers de la bibliothèque : `/api/library/ops*` (opérateur, voir auth/policy.py).
+"""API des opérations sur les fichiers de la bibliothèque : `/api/library/ops*`, et de sa corbeille :
+`/api/library/trash*` (voir auth/policy.py).
 
 Toujours en deux temps dans l'interface : `preview` (ce qui sera fait, collisions, rien n'est modifié), puis
 l'exécution.
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..db.models import Folder, Photo
+from . import thumbs
+from .api import _file
 from .ops import LibraryOps, OpBusy, OpError
 from .ops import Request as OpRequest
 
@@ -38,20 +41,50 @@ class OpBody(BaseModel):
         return OpRequest(self.kind, self.folder, self.parent, self.into, self.name, self.uids)
 
 
+class EmptyBody(BaseModel):
+    """Les entrées affichées : ce qui est arrivé dans la corbeille depuis n'est pas vidé avec."""
+
+    ids: list[int] = Field(max_length=100_000)
+
+
+def _call(fn):
+    try:
+        return fn()
+    except OpBusy as e:
+        raise HTTPException(409, str(e)) from None
+    except OpError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+def create_trash_router(ops: LibraryOps) -> APIRouter:
+    r = APIRouter(prefix="/api/library/trash", tags=["bibliothèque"])
+
+    @r.get("")
+    def content():
+        """Ce que la corbeille contient, le plus récent d'abord. Restaurer : `POST /api/library/ops/{id}/undo`."""
+        return ops.trash.entries()
+
+    @r.get("/{op_id}/{uid}/thumb/{size}")
+    def thumb(op_id: int, uid: str, size: int, request: Request):
+        path = ops.trash.thumb(op_id, uid, size) if size in thumbs.SIZES else None
+        if path is None:
+            raise HTTPException(404, "miniature absente")
+        return _file(path, request, "image/webp")
+
+    @r.post("/empty")
+    def empty(body: EmptyBody):
+        """Supprime pour de bon ces entrées : elles ne se restaurent plus."""
+        return _call(lambda: ops.empty_trash(body.ids))
+
+    return r
+
+
 def create_router(ops: LibraryOps) -> APIRouter:
     r = APIRouter(prefix="/api/library/ops", tags=["bibliothèque"])
 
     def _user(request: Request) -> str | None:
         user = getattr(request.state, "user", None)
         return user.username if user else None
-
-    def _call(fn):
-        try:
-            return fn()
-        except OpBusy as e:
-            raise HTTPException(409, str(e)) from None
-        except OpError as e:
-            raise HTTPException(422, str(e)) from None
 
     @r.post("/preview")
     def preview(body: OpBody):
@@ -73,7 +106,7 @@ def create_router(ops: LibraryOps) -> APIRouter:
         photo: str | None = Query(None, description="opérations qui ont touché cette photo (uid)"),
         limit: int = Query(100, ge=1, le=500),
     ):
-        """Journal des opérations, la plus récente d'abord. Vide la corbeille des suppressions expirées au passage."""
+        """Journal des opérations, la plus récente d'abord."""
         ops.maybe_purge()
         with ops.db.session() as s:
             folder_rel = photo_rel = None

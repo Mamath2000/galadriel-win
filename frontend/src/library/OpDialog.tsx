@@ -17,8 +17,8 @@ const SUBS: Record<Exclude<OpKind, "reorder">, string> = {
   rename_folder: "Les photos nommées d'après le dossier (« nom - 001 ») sont renommées avec lui.",
   move_folder: "Le dossier garde son nom et son contenu.",
   merge_folders: "Ses photos, sous-dossiers et fichiers passent dans le dossier choisi, puis il disparaît. Les photos nommées d'après lui sont renumérotées à la suite.",
-  delete_folder: "Le dossier, ses sous-dossiers et leurs fichiers vont à la corbeille, restaurables depuis l'historique.",
-  delete_photos: "Les photos (et leur RAW, leur XMP) vont à la corbeille, restaurables depuis l'historique.",
+  delete_folder: "Le dossier, ses sous-dossiers et leurs fichiers vont à la corbeille, d'où ils se restaurent.",
+  delete_photos: "Les photos (et leur RAW, leur XMP) vont à la corbeille, d'où elles se restaurent.",
   move_photos: "Les photos nommées d'après leur dossier sont renumérotées à la suite dans le dossier d'arrivée.",
 };
 

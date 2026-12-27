@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { library, type PublishPreview } from "./api";
+import { library, type FoundPhoto, type PublishPhotos, type PublishPreview } from "./api";
+import { FoundPhotos } from "./FoundPhotos";
 import { hostPublisher, useHostLinked, useServerProblem, type PublishStatus } from "./hostWindow";
 
 const STEPS: Record<PublishStatus["step"], string> = {
@@ -18,11 +19,20 @@ export function Publish() {
   const linked = useHostLinked();
   const problem = useServerProblem();
   const [preview, setPreview] = useState<PublishPreview | null>(null);
+  const [listed, setListed] = useState<PublishPhotos | null>(null);
   const [status, setStatus] = useState<PublishStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    library.publishPreview().then(setPreview).catch((e) => setError((e as Error).message));
+    const failed = (e: unknown) => setError((e as Error).message);
+    library
+      .publishPreview()
+      .then((p) => {
+        setPreview(p);
+        setListed(null);
+        if (p.pending) library.publishPhotos().then(setListed).catch(failed);
+      })
+      .catch(failed);
   }, []);
 
   useEffect(load, [load]);
@@ -94,35 +104,45 @@ export function Publish() {
           {status.message}
         </p>
       )}
-      {preview && linked !== false && <PreviewList preview={preview} />}
+      {preview && linked !== false && <PreviewList preview={preview} listed={listed} />}
     </main>
   );
 }
 
-function PreviewList({ preview }: { preview: PublishPreview }) {
+function PreviewList({ preview, listed }: { preview: PublishPreview; listed: PublishPhotos | null }) {
   const kept = preview.kept ?? 0;
+  const unreadable = !!preview.unreadable?.length && (
+    <p className="error" role="status">
+      Illisible sur ce PC, donc laissé tel quel sur le serveur : {preview.unreadable.join(", ")}.
+    </p>
+  );
   if (!preview.pending) {
     return (
+      <>
+      {unreadable}
       <p className="at-meta">
         Rien de neuf depuis la dernière publication
         {preview.published_at ? ` (${new Date(preview.published_at).toLocaleString("fr-FR")})` : ""}.
       </p>
+      </>
     );
   }
-  const rows: { label: string; examples: string[]; n: number }[] = [
-    { label: `${preview.added} photo${preview.added > 1 ? "s ajoutées" : " ajoutée"}`, examples: preview.added_examples, n: preview.added },
-    { label: `${preview.modified} photo${preview.modified > 1 ? "s modifiées" : " modifiée"}`, examples: preview.modified_examples, n: preview.modified },
-    { label: `${preview.deleted} photo${preview.deleted > 1 ? "s supprimées" : " supprimée"}`, examples: preview.deleted_examples, n: preview.deleted },
-    { label: `${preview.moved} photo${preview.moved > 1 ? "s renommées ou déplacées" : " renommée ou déplacée"}`, examples: [], n: preview.moved },
+  const rows: { label: string; list?: FoundPhoto[]; n: number; note?: string; caption?: (p: FoundPhoto) => string }[] = [
+    { label: `${preview.added} photo${preview.added > 1 ? "s ajoutées" : " ajoutée"}`, list: listed?.added, n: preview.added },
+    { label: `${preview.modified} photo${preview.modified > 1 ? "s modifiées" : " modifiée"}`, list: listed?.modified, n: preview.modified },
+    { label: `${preview.deleted} photo${preview.deleted > 1 ? "s supprimées" : " supprimée"}`, list: listed?.deleted, n: preview.deleted, note: "Retirées du serveur, qui les garde 30 jours dans sa propre corbeille." },
+    { label: `${preview.moved} photo${preview.moved > 1 ? "s renommées ou déplacées" : " renommée ou déplacée"}`, list: listed?.moved, n: preview.moved, caption: (p: FoundPhoto) => `avant : ${p.from}` },
   ].filter((r) => r.n > 0);
   return (
     <section aria-label="Ce qui partira">
+      {unreadable}
       {preview.first && <p className="at-meta">Première publication : toute la bibliothèque part vers le serveur, ce qui peut être long.</p>}
       <ul className="publish-list">
         {rows.map((r) => (
           <li key={r.label}>
             <strong>{r.label}</strong>
-            {r.examples.length > 0 && <div className="at-meta">{r.examples.join(" · ")}{r.n > r.examples.length ? " …" : ""}</div>}
+            {r.note && <div className="at-meta">{r.note}</div>}
+            {r.list && <FoundPhotos list={r.list} total={r.n} caption={r.caption} />}
           </li>
         ))}
         {preview.renamed.map((r) => (
