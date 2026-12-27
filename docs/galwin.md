@@ -75,6 +75,36 @@ une fois relié, ce qui ne peut pas marcher en ce moment reste visible, désacti
 | Partages, Publier, « Traiter maintenant » | masqués | visibles, désactivés avec la raison |
 | Archive (`both`, `remote`) | reste sur le PC | envoyée au retour du serveur |
 
+## Changer les dossiers
+
+*Paramètres › Dossiers* montre les quatre dossiers et le mode d'archive, et les change sans relancer GalWin
+(homelab#517). **GalWin ne déplace et ne supprime aucune photo** : on copie d'abord, il vérifie, puis change de dossier.
+
+| Dossier | Avant d'enregistrer | Refusé si |
+|---|---|---|
+| Bibliothèque | y copier toute la bibliothèque, dossiers cachés compris | un fichier manque ou diffère (chemin, taille, date) |
+| Archive | y copier toute l'archive | un fichier manque ou diffère, ou l'archive actuelle est introuvable |
+| Atelier | exporter ou vider les lots en cours, choisir un dossier vide | il reste un lot, ou le dossier n'est pas vide |
+| Boîte d'arrivée | rien | jamais ; les photos restées dans l'ancienne sont annoncées, à confirmer |
+
+- **Copier, pas déplacer** : l'ancien dossier sert à vérifier le nouveau. Une photo que l'index connaît encore mais qui n'est
+  plus dans l'ancien dossier est cherchée elle aussi : une bibliothèque incomplète ferait supprimer des photos du serveur à la
+  publication suivante. Photos supprimées dans l'Explorateur : lancer un scan avant de changer de dossier.
+- **Mêmes règles qu'à l'[installation](#installation)** pour l'emplacement. L'ancien dossier reste tel quel, à supprimer à
+  la main une fois le changement fait.
+- **Refusé** pendant un export, une publication, un scan, un envoi d'archive, ou tant que l'atelier n'est pas à jour avec
+  le serveur.
+- **Mode d'archive** : pris en compte tout de suite. « Sur le serveur » demande un PC relié, et la confirmation que les
+  originaux déjà archivés seront aussi retirés du PC, une fois reçus et vérifiés par le serveur. En quittant ce mode, les
+  originaux déjà envoyés ne reviennent pas sur le PC ; l'écran le rappelle.
+- **Atelier et Syncthing** : le dossier garde son identifiant, donc l'historique des suppressions. GalWin recopie lui-même
+  le plan, la copie des personnes et la marque de Syncthing : un dossier vide ferait supprimer l'atelier du serveur. La
+  synchro est en pause pendant le changement et ne reprend qu'une fois `config.json` écrit.
+- **Échec** : les anciens réglages sont repris et la raison est affichée (détails dans `launcher.log`).
+
+Code : `client/galwin/folders.py`, `frontend/src/settings/Folders.tsx`. Vérifié par `client/galwin/folders_selftest.py`
+et `station_e2e.py --only dossiers`.
+
 ## Décisions
 
 | Sujet | Décision |
@@ -110,7 +140,7 @@ dentée) demande l'adresse du serveur, l'identifiant et le mot de passe du propr
 passe ne sert que le temps de l'appel, jamais gardé ; l'adresse et l'identifiant sont enregistrés dans `config.json`.
 La liaison est facultative (voir [Installation](#installation)). Si le serveur connaît déjà un autre PC (PC
 réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent que Serveur,
-État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
+[Dossiers](#changer-les-dossiers), État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
 
 Le compte du propriétaire **local** (celui du moteur du PC, pas celui du serveur) ne demande jamais de mot de passe :
 s'il est perdu (`owner.secret` effacé, ou illisible depuis une autre session Windows), le lanceur en refait un tout seul.
@@ -234,7 +264,7 @@ révoque.
 
 `archive/<lot>/<AAAA-MM-JJ HHhMMmSS>/` reçoit, à chaque export, les originaux, les RAW et les JSON de l'atelier : un
 sous-dossier par exécution, donc jamais deux fois le même nom, même quand l'archive précédente a déjà été envoyée puis
-retirée du PC. Où elle vit est un réglage du propriétaire, dans `config.json` :
+retirée du PC. Où elle vit est un réglage du propriétaire (*Paramètres › Dossiers*), gardé dans `config.json` :
 
 | `archive_mode` | Effet |
 |---|---|

@@ -1,7 +1,8 @@
 import { Accounts } from "../auth/Accounts";
 import { useAuth } from "../auth/AuthProvider";
-import { hostServer, useHostReady, useHostUpdate } from "../library/hostWindow";
+import { hostFolders, hostServer, useHostReady, useHostUpdate } from "../library/hostWindow";
 import { href, type SettingsSection } from "../router";
+import { Folders } from "./Folders";
 import { InstanceSync } from "./InstanceSync";
 import { Log } from "./Log";
 import { Server } from "./Server";
@@ -15,8 +16,9 @@ const SECTIONS: { name: SettingsSection; label: string; what: string; screen: ()
   { name: "log", label: "Journal", what: "Notifications et erreurs", screen: Log },
 ];
 // Dans GalWin, l'instance est celle du PC : ses comptes et sa synchro mobile ne servent pas (c'est le serveur qui les
-// a) ; à la place, relier ce PC au serveur.
+// a) ; à la place, relier ce PC au serveur, et ses dossiers.
 const SERVER: (typeof SECTIONS)[number] = { name: "server", label: "Serveur", what: "Relier ce PC au serveur", screen: Server };
+const FOLDERS: (typeof SECTIONS)[number] = { name: "folders", label: "Dossiers", what: "Emplacements, archive", screen: Folders };
 const ON_THIS_PC: SettingsSection[] = ["status", "log"];
 
 /** Paramètres de l'instance (propriétaire) : les sections à gauche, l'écran à droite. Ce qui est propre à un utilisateur
@@ -25,7 +27,7 @@ export function Settings({ section }: { section: SettingsSection }) {
   const { instance } = useAuth();
   useHostReady();
   const update = useHostUpdate();
-  const sections = hostServer() ? [SERVER, ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
+  const sections = hostServer() ? [SERVER, ...(hostFolders() ? [FOLDERS] : []), ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
   const current = sections.find((s) => s.name === section) ?? sections[0];
   const Screen = current.screen;
   return (

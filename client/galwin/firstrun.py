@@ -6,7 +6,7 @@ facultatif. Ensuite « done ».
 
 Règles des dossiers : quatre dossiers distincts, aucun dans un autre, pas un disque entier. L'atelier doit être vide
 (ou un atelier existant) : son contenu serait pris pour des lots en cours, et partirait sur le serveur si le PC y est
-relié par Syncthing.
+relié par Syncthing. Les dossiers se changent ensuite dans Paramètres › Dossiers (`folders.py`), avec les mêmes règles.
 """
 
 from __future__ import annotations
@@ -43,8 +43,11 @@ def _inside(a: Path, b: Path) -> bool:
     return a == b or b in a.parents
 
 
-def check(values: dict, home: Path) -> dict[str, str]:
-    """Les erreurs, par champ (`library`, `inbox`, `atelier`, `archive`, `archive_mode`) ; vide si tout va."""
+def check(values: dict, home: Path, current: dict[str, Path] | None = None) -> dict[str, str]:
+    """Les erreurs, par champ (`library`, `inbox`, `atelier`, `archive`, `archive_mode`) ; vide si tout va. `current` :
+    les dossiers déjà en service (`folders.py`) ; un dossier inchangé n'est pas remis en cause, un nouvel atelier
+    doit être vide."""
+    current = current or {}
     errors: dict[str, str] = {}
     paths: dict[str, Path] = {}
     for key in FOLDERS:
@@ -60,7 +63,9 @@ def check(values: dict, home: Path) -> dict[str, str]:
             errors[key] = "Chemin complet attendu (ex. D:\\Photos)."
             continue
         p = p.resolve()
-        if p.parent == p:
+        if p == current.get(key):
+            paths[key] = p
+        elif p.parent == p:
             errors[key] = "Choisissez un dossier, pas un disque entier."
         elif p.exists() and not p.is_dir():
             errors[key] = "C'est un fichier, pas un dossier."
@@ -76,14 +81,17 @@ def check(values: dict, home: Path) -> dict[str, str]:
         "atelier": "l'atelier",
         "archive": "l'archive",
     }
+    kept = {key for key, p in paths.items() if p == current.get(key)}
     for key, p in paths.items():
         for other, q in paths.items():
-            if key != other and key not in errors and _inside(p, q):
-                errors[key] = f"Doit être séparé de {names[other]}."
+            if key == other or not _inside(p, q) or {key, other} <= kept:
+                continue
+            wrong, right = (other, key) if key in kept else (key, other)  # l'erreur va au dossier qui change
+            errors.setdefault(wrong, f"Doit être séparé de {names[right]}.")
     at = paths.get("atelier")
-    if at is not None and "atelier" not in errors and at.is_dir():
+    if at is not None and "atelier" not in errors and "atelier" not in kept and at.is_dir():
         content = [c for c in at.iterdir()]
-        if content and not any((at / m).exists() for m in ATELIER_MARKS):
+        if content and (current or not any((at / m).exists() for m in ATELIER_MARKS)):
             errors["atelier"] = "Ce dossier n'est pas vide : choisissez un dossier vide pour l'atelier."
     if values.get("archive_mode") not in ARCHIVE_MODES:
         errors["archive_mode"] = "Choisissez où garder l'archive."

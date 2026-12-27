@@ -37,6 +37,7 @@ import traceback
 import urllib.error
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 
 import firstrun
@@ -64,6 +65,7 @@ from common import (
 from config import INSTANCE, Config, clean_path, default_home
 from credentials import load as load_secret
 from credentials import save as save_secret
+from folders import Folders
 from link import Link
 from publish import Publisher
 from update import Updater
@@ -278,8 +280,9 @@ USER_AGENT = (
 
 
 class Engine:
-    """Le moteur local (uvicorn), sur un port fixe pour toute la session : relancé une fois, quand l'installation a
-    choisi les dossiers. Tant qu'ils ne le sont pas, il tourne sans instance (l'écran d'installation seul)."""
+    """Le moteur local (uvicorn), sur un port fixe pour toute la session : relancé quand l'installation a choisi les
+    dossiers, ou quand ils changent (`folders.py`). Tant qu'ils ne sont pas choisis, il tourne sans instance (l'écran
+    d'installation seul)."""
 
     def __init__(self, home: Path, cfg: Config, web: Path, port: int) -> None:
         self.home, self.cfg, self.web = home, cfg, web
@@ -352,9 +355,12 @@ class Engine:
             self._logf.close()
             self._logf = None
 
-    def restart(self) -> None:
+    def restart(self, between: Callable[[], None] | None = None) -> None:
+        """`between` : à faire pendant que le moteur est arrêté."""
         with self.lock:
             self.stop()
+            if between is not None:
+                between()
             self.start()
 
     def alive(self) -> bool:
@@ -388,8 +394,11 @@ class Services:
             threading.Thread(target=archive_loop, args=(sync, self._archive_stop), daemon=True).start()
 
     def stop_archive(self) -> None:
-        """Plus de passe après celle en cours (homelab#518) ; `start_archive` la relance une fois le PC relié."""
+        """Plus de passe après celle en cours (homelab#518) ; `start_archive` la relance une fois le PC relié, ou avec
+        les nouveaux réglages (homelab#517)."""
         self._archive_stop.set()
+        if self.archive is not None:
+            self.archive.close()
         self.archive = None
 
 
@@ -414,6 +423,8 @@ def open_window(
     engine: Engine, home: Path, cfg: Config, publisher: Publisher, link: Link, services: Services, updater: Updater
 ) -> None:
     import webview  # ImportError : l'appelant retombe sur le navigateur
+
+    folders = Folders(home, cfg, engine, services.local, publisher, link, services)
 
     class Bridge:
         """Exposé à la page comme `window.pywebview.api` (voir frontend/src/library/hostWindow.ts)."""
@@ -469,6 +480,14 @@ def open_window(
             firstrun.finish(cfg, home)
             services.start_archive()
             return {"ok": True, "message": ""}
+
+        def folders_status(self) -> dict:
+            """Paramètres › Dossiers (homelab#517) : les quatre dossiers et le mode d'archive en service."""
+            return folders.status()
+
+        def folders_save(self, values: dict, confirmed: bool = False) -> dict:
+            """Paramètres › Dossiers, « Enregistrer » ; `confirmed` : ce qu'il fallait savoir (`confirm`) a été lu."""
+            return folders.save(values or {}, bool(confirmed))
 
         def process_inbox(self) -> dict:
             """Bouton « Traiter maintenant » de l'écran Lots (homelab#507)."""

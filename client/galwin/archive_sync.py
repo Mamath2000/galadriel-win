@@ -168,6 +168,10 @@ class ArchiveSync:
                 entry.pop("conflict", None)
             self.known_server = server
 
+    def close(self) -> None:
+        """Plus aucune passe, même une déjà en attente : elle appliquerait l'ancien mode ou l'ancien dossier."""
+        self.mode = "local"
+
     def pending(self) -> int:
         """Fichiers de l'archive que le serveur n'a pas encore confirmés, les plus récents compris ; ceux qu'il refuse
         parce qu'il a un autre contenu sous ce nom ne comptent pas : ils restent sur ce PC."""

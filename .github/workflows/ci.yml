@@ -122,6 +122,7 @@ jobs:
       - run: python client/poc/selftest.py
       - run: python client/galwin/smoke.py
       - run: python client/galwin/firstrun_selftest.py
+      - run: python client/galwin/folders_selftest.py
       - run: python client/galwin/update_selftest.py
       - run: python client/galwin/archive_selftest.py
       - run: python client/galwin/syncthing_selftest.py

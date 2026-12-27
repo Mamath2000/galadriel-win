@@ -257,15 +257,18 @@ def addresses(cfg: Config, answer: list[str]) -> list[str]:
     return list(cfg.server_addresses or answer or ["dynamic"])
 
 
-def configure(st, home: Path, cfg: Config, p: Pairing, *, pause_library: bool = True) -> None:
+def configure(
+    st, home: Path, cfg: Config, p: Pairing, *, pause_library: bool = True, pause_atelier: bool = False
+) -> None:
     """Le serveur et ses dossiers dans le Syncthing du PC (rejouable) : l'atelier en envoi-réception, sans versionnage
     ici (le serveur garde 30 jours de corbeille), temporaires du moteur ignorés ; la bibliothèque (homelab#508) en
     envoi seul et **en pause** : elle ne part qu'à la publication (`publish.py`). `pause_library=False` : la pause
-    déjà en place est gardée telle quelle (appairage relu pendant qu'une publication a pu commencer)."""
+    déjà en place est gardée telle quelle (appairage relu pendant qu'une publication a pu commencer). `pause_atelier` :
+    déclaré sans rien échanger encore (changement de dossier, `folders.py`)."""
     folder = atelier_path(home, cfg)
     folder.mkdir(parents=True, exist_ok=True)
     st.add_device(p.server_device_id, SERVER_NAME, addresses(cfg, p.server_addresses))
-    st.add_folder(p.folder_id, p.folder_label, folder, "sendreceive", [p.server_device_id])
+    st.add_folder(p.folder_id, p.folder_label, folder, "sendreceive", [p.server_device_id], paused=pause_atelier)
     st.set_ignores(p.folder_id, ATELIER_IGNORES)
     if p.library_id:
         library = library_path(home, cfg)

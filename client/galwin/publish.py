@@ -43,19 +43,19 @@ class Publisher:
         self.home, self.cfg, self.st, self.engine = home, cfg, st, engine
         self._lock = threading.Lock()
         self._state = {"running": False, "step": "", "progress": None, "ok": None, "message": ""}
-        self._held = False  # on délie le PC : aucune publication ne part
+        self._held = ""  # pourquoi aucune publication ne part (on délie le PC, on change ses dossiers)
 
-    def hold(self) -> bool:
-        """Bloque toute publication le temps de délier le PC ; faux si une publication est en cours."""
+    def hold(self, why: str = "Ce PC est en train d'être délié du serveur.") -> bool:
+        """Bloque toute publication le temps de délier le PC ou de changer ses dossiers ; faux si une est en cours."""
         with self._lock:
             if self._state["running"]:
                 return False
-            self._held = True
+            self._held = why
             return True
 
     def release(self) -> None:
         with self._lock:
-            self._held = False
+            self._held = ""
 
     def status(self) -> dict:
         with self._lock:
@@ -71,7 +71,7 @@ class Publisher:
             if self._state["running"]:
                 return dict(self._state)
             if self._held:
-                return {**self._state, "ok": False, "message": "Ce PC est en train d'être délié du serveur."}
+                return {**self._state, "ok": False, "message": self._held}
             self._state.update(running=True, step="", progress=None, ok=None, message="")
         threading.Thread(target=self._run, name="publication", daemon=True).start()
         return self.status()
@@ -81,7 +81,7 @@ class Publisher:
             if self._state["running"]:
                 return {"ok": False, "message": "Une publication est déjà en cours."}
             if self._held:
-                return {"ok": False, "message": "Ce PC est en train d'être délié du serveur."}
+                return {"ok": False, "message": self._held}
             self._state.update(running=True)
         return self._run()
 

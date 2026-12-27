@@ -1,10 +1,11 @@
 """Essai de bout en bout de G3 (homelab#507) : le vrai serveur, sa console et deux vrais Syncthing, dans des dossiers
 temporaires (jamais la vraie bibliothèque), sans réseau.
 
-    python client/galwin/station_e2e.py [--only base|relier|vide]
+    python client/galwin/station_e2e.py [--only base|relier|vide|dossiers]
 
 `relier` et `vide` (homelab#518) : le PC est délié puis relié, au même serveur (avec et sans serveur joignable) et à un
-serveur vide ; voir `same_server` et `empty_server`. `base`, le reste :
+serveur vide ; voir `same_server` et `empty_server`. `dossiers` (homelab#517) : les dossiers et le mode d'archive
+changent sans que le serveur perde rien ; voir `other_folders`. `base`, le reste :
 
 Déroulé : instance créée par la console, serveur lancé sur un port libre ; la console pilote le Syncthing « serveur ».
 Le PC s'appaire (mot de passe donné une fois, jamais écrit), puis GalWin est lancé sans fenêtre : il démarre son
@@ -29,6 +30,7 @@ import http.cookiejar
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -44,6 +46,7 @@ import station
 from common import POPEN_GROUP, SERVER, env_with_tools, find_syncthing, static_dir, stop, utf8_console
 from config import Config
 from credentials import load as load_secret
+from folders import Folders
 from link import Link
 from syncthing import Syncthing
 
@@ -607,6 +610,90 @@ def empty_server(tmp: Path) -> None:
                 s.stop()
 
 
+def other_folders(tmp: Path) -> None:
+    """Bibliothèque, atelier et archive changent de place, et l'archive passe sur le serveur seul (homelab#517)."""
+    server = Server(tmp).start()
+    win = None
+    try:
+        win = linked_pc(tmp, server)
+        owner, home = server.owner, win.home
+        folders = Folders(home, win.cfg, win.engine, win.local, win.publisher, win.link, win.services)
+        old = folders.current()
+        new = {k: str(tmp / "ailleurs" / k) for k in old}
+        out = folders.save({**folders.status(), "atelier": new["atelier"]})
+        assert not out["ok"] and "en cours dans l'atelier" in out["errors"]["atelier"], out
+        win.export("Le reste", "exportee.jpg", "supprimee.jpg", "gardee.jpg")
+        win.publish()
+        scanned(owner, 6)
+        ready(win)
+
+        shutil.copytree(old["library"], new["library"], ignore=shutil.ignore_patterns(".stfolder", ".stignore"))
+        shutil.copytree(old["archive"], new["archive"])
+        values = {**new, "archive_mode": "remote"}
+        out = folders.save(values)
+        assert not out["ok"] and "retirés de ce PC" in out["confirm"][0], out
+        assert win.cfg.archive_mode == "both" and folders.current() == old, "rien avant la confirmation"
+        theirs = everything(server.atelier, server.library, server.archive)
+
+        # échec au dernier moment, Syncthing connaissant déjà les nouveaux dossiers
+        real, Config.save = Config.save, lambda *_: (_ for _ in ()).throw(OSError("disque plein simulé"))
+        try:
+            out = folders.save(values, confirmed=True)
+        finally:
+            Config.save = real
+        assert not out["ok"] and "disque plein" in out["message"], out
+        assert folders.current() == old and Config.load(home).archive_mode == "both"
+        assert not any(Path(new["atelier"]).iterdir())
+        in_phase(win, server)
+        assert theirs == everything(server.atelier, server.library, server.archive)
+        print("OK échec au dernier moment : anciens dossiers repris, le serveur n'a rien perdu")
+
+        out = folders.save(values, confirmed=True)
+        assert out["ok"] and "synchro" not in out["message"], out
+        assert {k: str(v) for k, v in folders.current().items()} == new
+        declared = {f["id"]: f for f in win.link.st.folders()}
+        pairing = station.Pairing.load(home)
+        assert Path(declared[pairing.folder_id]["path"]) == Path(new["atelier"])
+        assert not declared[pairing.folder_id]["paused"] and declared[pairing.library_id]["paused"]
+        assert Path(declared[pairing.library_id]["path"]) == Path(new["library"])
+        win.atelier, win.library = Path(new["atelier"]), Path(new["library"])
+        in_phase(win, server)
+        assert theirs == everything(server.atelier, server.library, server.archive)
+        assert win.api.ok("GET", "/api/library/publish")["pending"] is False, "rien de neuf à publier"
+        print("OK dossiers changés sans relancer GalWin : le serveur n'a rien perdu, rien de neuf à publier")
+
+        wait("archive retirée du PC", lambda: not photos(Path(new["archive"])), 150)
+        assert len(photos(server.archive)) == 6 and len(photos(old["archive"])) == 6
+        print("OK archive « Sur le serveur » : retirée du nouveau dossier après confirmation du serveur")
+
+        # GalWin relancé, puis tout sert encore : photo d'un téléphone, suppression, publication
+        win.close()
+        win = Window(home)
+        assert (win.atelier, win.library) == (Path(new["atelier"]), Path(new["library"]))
+        server.phone("telephone.jpg")
+        time.sleep(31)
+        assert station.process_now(home, win.cfg)["ok"]
+        wait("photo du téléphone -> nouvel atelier", lambda: photos(win.atelier) == {"telephone.jpg"}, 120)
+        next(win.atelier.rglob("telephone.jpg")).unlink()
+        wait("suppression -> serveur", lambda: not photos(server.atelier), 120)
+        in_phase(win, server)
+        uid = win.api.ok("GET", "/api/library/photos")["items"][0]["uid"]
+        win.api.ok("POST", "/api/library/ops", {"kind": "delete_photos", "uids": [uid]})
+        win.publish()
+        scanned(owner, 5)
+        assert photos(server.library) == photos(win.library)
+        no_conflict(win.atelier, win.library, server.atelier, server.library)
+        assert not photos(old["atelier"]) and len(photos(old["library"])) == 6, "l'ancien dossier ne bouge plus"
+        print("OK ensuite : arrivée, suppression et publication passent par les nouveaux dossiers")
+    except BaseException:
+        print("--- journal du serveur ---\n" + server.tail())
+        raise
+    finally:
+        if win is not None:
+            win.close()
+        server.stop()
+
+
 def main() -> int:
     utf8_console()
     ap = argparse.ArgumentParser(description="Essai de bout en bout de GalWin et du serveur, dossiers temporaires.")
@@ -835,7 +922,7 @@ def first_link(tmp: Path) -> None:
         server.stop()
 
 
-SCENARIOS = {"base": first_link, "relier": same_server, "vide": empty_server}
+SCENARIOS = {"base": first_link, "relier": same_server, "vide": empty_server, "dossiers": other_folders}
 
 
 if __name__ == "__main__":

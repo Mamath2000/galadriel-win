@@ -394,6 +394,43 @@ class Link:
             print(f"Synchro : dossiers non retirés de Syncthing ({e}), ce sera fait à la prochaine liaison", flush=True)
         st.stop()
 
+    # --- dossiers changés (homelab#517, `folders.py`) ----------------------------------------------------------------
+
+    def folders_busy(self) -> str:
+        """Pourquoi les dossiers partagés ne peuvent pas changer de place maintenant ; vide si c'est possible, ou si le
+        PC n'est pas relié."""
+        pairing = station_mod.Pairing.load(self.home)
+        if pairing is None:
+            return ""
+        if self.st is None or not self.st.running:
+            return "Syncthing n'est pas lancé sur ce PC (fermer GalWin et le rouvrir)"
+        end = time.monotonic() + SETTLE
+        while True:
+            status = self.st.folder_status(pairing.folder_id)
+            waiting = int(status.get("needFiles") or 0) + int(status.get("needDeletes") or 0)
+            if status.get("state") == "idle" and not waiting:
+                return ""
+            if time.monotonic() >= end:
+                return "l'atelier est en cours de synchronisation avec le serveur"
+            time.sleep(1)
+
+    def pause_atelier(self) -> None:
+        self.st.set_paused(self._pairing().folder_id, True)
+
+    def resume_atelier(self) -> None:
+        self.st.set_paused(self._pairing().folder_id, False)
+
+    def declare_folders(self, pause_atelier: bool = False) -> None:
+        """Les dossiers de `cfg` dans Syncthing, sous le même identifiant : l'historique des suppressions reste. Le
+        nouvel atelier doit déjà contenir ce qu'avait l'ancien, sinon le serveur croirait que tout a été supprimé."""
+        station_mod.configure(self.st, self.home, self.cfg, self._pairing(), pause_atelier=pause_atelier)
+
+    def _pairing(self) -> station_mod.Pairing:
+        pairing = station_mod.Pairing.load(self.home)
+        if pairing is None:
+            raise RuntimeError("ce PC n'est plus relié au serveur")
+        return pairing
+
     def stop(self) -> None:
         if self.st is not None:
             self.st.stop()

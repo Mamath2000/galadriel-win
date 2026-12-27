@@ -19,6 +19,8 @@ interface HostApi {
   setup_pick?: (current: string) => Promise<string>;
   setup_save?: (values: SetupValues) => Promise<SetupAnswer>;
   setup_finish?: () => Promise<HostAnswer>;
+  folders_status?: () => Promise<FoldersStatus>;
+  folders_save?: (values: SetupValues, confirmed: boolean) => Promise<FoldersAnswer>;
   update_status?: () => Promise<UpdateStatus>;
   update_install?: () => Promise<UpdateStatus>;
 }
@@ -61,6 +63,16 @@ export interface SetupAnswer {
   ok: boolean;
   message: string;
   errors: Partial<Record<keyof SetupValues, string>>;
+}
+
+/** Dossiers et mode d'archive en service (Paramètres › Dossiers, homelab#517). */
+export interface FoldersStatus extends SetupValues {
+  paired: boolean;
+}
+
+/** Réponse à un changement de dossiers ; `confirm` : ce qu'il faut savoir avant, rien n'est encore fait. */
+export interface FoldersAnswer extends SetupAnswer {
+  confirm: string[];
 }
 
 /** Ce PC et le serveur (Paramètres › Serveur) : appairé ou non, avec quelle adresse et quel compte. */
@@ -179,6 +191,22 @@ export async function hostSetup(): Promise<{
     pick: (current) => api.setup_pick!(current).catch(() => ""),
     save: (values) => api.setup_save!(values).catch((e: unknown) => ({ ok: false, message: String(e), errors: {} })),
     finish: () => api.setup_finish!().catch((e: unknown) => ({ ok: false, message: String(e) })),
+  };
+}
+
+/** Paramètres › Dossiers (homelab#517) ; null hors de GalWin, ou avec un GalWin plus ancien que la page. */
+export function hostFolders(): {
+  status: () => Promise<FoldersStatus>;
+  pick: (current: string) => Promise<string>;
+  save: (values: SetupValues, confirmed: boolean) => Promise<FoldersAnswer>;
+} | null {
+  const api = hostApi();
+  if (!api || typeof api.folders_status !== "function" || typeof api.folders_save !== "function" || typeof api.setup_pick !== "function") return null;
+  return {
+    status: () => api.folders_status!(),
+    pick: (current) => api.setup_pick!(current).catch(() => ""),
+    save: (values, confirmed) =>
+      api.folders_save!(values, confirmed).catch((e: unknown) => ({ ok: false, message: String(e), errors: {}, confirm: [] })),
   };
 }
 
