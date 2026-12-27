@@ -17,6 +17,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **Scan, dossier illisible** : les photos d'un dossier ou d'un fichier présent mais illisible (droits, coupure réseau, verrou) étaient retirées de l'index sans un mot, comme si elles avaient été supprimées. Elles y restent, et le scan le signale dans ses erreurs. Les fichiers n'ont jamais été touchés.
 - **GalWin, relié à un serveur vide** : « Publier » disait « Rien de neuf depuis la dernière publication » et l'archive déjà envoyée à l'ancien serveur ne repartait pas. L'état de la publication et de l'archive est maintenant lié à un serveur. (homelab#518)
 - **Dossiers, ordre de l'atelier respecté** : un dossier, dans la bibliothèque comme dans une galerie de partage, s'ouvre dans l'ordre de ses fichiers, donc celui réglé dans l'atelier ou par « Changer l'ordre des photos », et par nom pour les autres photos. Il s'ouvrait par date, ce qui cachait cet ordre ; « Tri : date » reste au choix. Après un changement d'ordre ou son annulation, la grille est relue et les miniatures ne viennent plus d'un cache périmé.
 - **Miniatures après un changement d'ordre** : quand deux photos échangeaient leurs noms, une miniature était perdue et l'autre montrait la mauvaise photo ; une image préparée pour un partage pouvait aussi rester celle de l'ancienne photo. Les photos elles-mêmes n'ont jamais été touchées.

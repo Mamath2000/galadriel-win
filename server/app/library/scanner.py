@@ -6,7 +6,8 @@
 - Rescan incrémental : un fichier n'est relu que si sa taille, sa date de modification, celle de son XMP annexe ou son
   RAW associé changent. Les écritures sont validées par lots : un premier scan interrompu reprend où il en était.
 - Les photos disparues ne sont retirées de l'index que si le parcours est allé au bout, et jamais quand la
-  bibliothèque paraît vide alors que l'index ne l'est pas (montage absent).
+  bibliothèque paraît vide alors que l'index ne l'est pas (montage absent). Un dossier ou un fichier présent mais
+  illisible (droits, coupure réseau, verrou) n'est pas une disparition : ses photos restent, l'erreur est signalée.
 - `.galadriel.json` de chaque dossier (`folder_meta`, homelab#509) : un dossier dont l'identité est connue à un autre
   chemin a été renommé ou déplacé (par GalWin) ; il est **renommé sur place** dans l'index, avec ses sous-dossiers et
   ses photos, qui gardent leurs lignes (partages, favoris, tags). Puis les favoris de chaque dossier qui a ce fichier
@@ -90,10 +91,21 @@ def _skip_dir(name: str) -> bool:
     return name.startswith(".") or name in _SKIP_DIRS
 
 
-def walk(root: Path, start: Path | None = None, recursive: bool = True) -> Iterator[Entry]:
+def walk(
+    root: Path,
+    start: Path | None = None,
+    recursive: bool = True,
+    unreadable: Callable[[str, OSError], None] | None = None,
+) -> Iterator[Entry]:
     """Photos de la bibliothèque, dossier par dossier, en ordre stable. `start` : sous-dossier de `root` à parcourir
-    (chemins toujours relatifs à `root`) ; `recursive=False` : ce dossier seulement."""
-    for dirpath, dirnames, filenames in os.walk(start or root):
+    (chemins toujours relatifs à `root`) ; `recursive=False` : ce dossier seulement. `unreadable` reçoit le chemin
+    relatif de chaque dossier ou photo qui n'a pas pu être lu (`.` : la racine), sautés sinon en silence."""
+
+    def report(path: str | Path, e: OSError) -> None:
+        if unreadable is not None:
+            unreadable(Path(path).relative_to(root).as_posix(), e)
+
+    for dirpath, dirnames, filenames in os.walk(start or root, onerror=lambda e: report(e.filename or root, e)):
         dirnames[:] = sorted(d for d in dirnames if not _skip_dir(d)) if recursive else []
         here = Path(dirpath)
         files = {f.lower(): f for f in filenames if not f.startswith(".") and "\n" not in f}
@@ -118,7 +130,8 @@ def walk(root: Path, start: Path | None = None, recursive: bool = True) -> Itera
             try:
                 st = path.stat()
                 side_st = (here / sidecar).stat() if sidecar else None
-            except OSError:
+            except OSError as e:
+                report(path, e)
                 continue
             rel = PurePosixPath(path.relative_to(root).as_posix())
             yield Entry(
@@ -130,6 +143,11 @@ def walk(root: Path, start: Path | None = None, recursive: bool = True) -> Itera
                 sidecar=here / sidecar if sidecar else None,
                 sidecar_mtime_ns=side_st.st_mtime_ns if side_st else None,
             )
+
+
+def _within(rel: str, tops: list[str]) -> bool:
+    """`rel` est l'un de ces chemins, ou dessous (`.` : tout)."""
+    return any(top in (".", rel) or rel.startswith(top + "/") for top in tops)
 
 
 def _ext(name: str) -> str:
@@ -263,12 +281,18 @@ class Scanner:
                 )
             }
         seen: set[str] = set()
+        blocked: list[str] = []  # présents mais illisibles : on ne conclut rien sur ce qu'ils contiennent
+
+        def unreadable(rel: str, e: OSError) -> None:
+            blocked.append(rel)
+            stats.error(f"illisible : {rel} ({e.strerror or e}) ; ses photos restent dans l'index")
+
         pending: list[Entry] = []
         thumb_jobs: list[tuple[Path, str]] = []
 
         with ExifTool(self.exiftool) as et, ThreadPoolExecutor(self.workers) as pool:
             futures = []
-            for entry in walk(self.library):
+            for entry in walk(self.library, unreadable=unreadable):
                 rel = entry.rel.as_posix()
                 seen.add(rel)
                 stats.seen += 1
@@ -301,7 +325,7 @@ class Scanner:
         if not seen and known:
             stats.error("bibliothèque vide alors que l'index ne l'est pas (montage absent ?) : suppressions ignorées")
         else:
-            stats.removed = self._remove_missing(set(known) - seen)
+            stats.removed = self._remove_missing({r for r in set(known) - seen if not _within(r, blocked)})
             stats.complete = True
         self._apply_metas(metas, stats)
         with self.db.session() as s:

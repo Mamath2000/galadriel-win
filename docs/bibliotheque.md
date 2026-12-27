@@ -78,6 +78,8 @@ Les fichiers sont la référence : à chaque relecture, les tags de la photo son
 - Les écritures sont validées par lots de 500 : un **premier scan interrompu reprend** là où il s'était arrêté.
 - Les photos disparues sont retirées de l'index (avec leurs miniatures) seulement si le parcours est allé au bout. Les
   dossiers devenus vides et les tags qui ne servent plus à aucune photo ni à aucun album sont retirés aussi.
+- **Illisible n'est pas disparu** : les photos d'un dossier ou d'un fichier présent mais illisible (droits, coupure
+  réseau, verrou) restent dans l'index, et le scan le compte dans ses erreurs.
 - **Garde-fou** : si la bibliothèque paraît vide alors que l'index ne l'est pas (montage absent), rien n'est retiré et
   le scan se termine en erreur.
 

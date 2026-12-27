@@ -293,6 +293,37 @@ def test_empty_library_keeps_index(db, library, tmp_path):
 
 
 @needs_exiftool
+def test_unreadable_is_not_missing(db, library, tmp_path, monkeypatch):
+    """Un dossier ou une photo présents mais illisibles restent dans l'index ; ce qui a vraiment disparu en sort."""
+    sc = scanner(db, library, tmp_path)
+    sc.scan()
+    (library / "1980" / "x.jpg").unlink()
+    (library / "1980" / "x.DNG").unlink()
+    scandir, stat = os.scandir, Path.stat
+
+    def no_folder(path="."):
+        if os.path.basename(path) == "1966":
+            raise PermissionError(13, "accès refusé", str(path))
+        return scandir(path)
+
+    def no_file(self, **kwargs):
+        if self.name == "scan.jpg":
+            raise PermissionError(13, "accès refusé", str(self))
+        return stat(self, **kwargs)
+
+    monkeypatch.setattr(os, "scandir", no_folder)
+    monkeypatch.setattr(Path, "stat", no_file)
+    st = sc.scan()
+    monkeypatch.undo()
+    assert st.removed == 1 and any("1966" in e for e in st.errors) and any("scan.jpg" in e for e in st.errors), st
+    with db.session() as s:
+        assert photo(s, "1980/x.jpg") is None
+        assert photo(s, "1966/1966 - Voyage/002.jpg") and photo(s, "vrac/scan.jpg")
+    st = sc.scan()
+    assert (st.added, st.removed, st.errors) == (0, 0, [])
+
+
+@needs_exiftool
 def test_interrupted_first_scan_resumes(db, library, tmp_path):
     class Stop(Exception):
         pass
