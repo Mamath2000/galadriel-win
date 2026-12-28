@@ -159,7 +159,10 @@ class Link:
 
     def _expire(self, session: station_mod.OwnerSession) -> None:
         with self.lock:
-            if self._session is not session or not session.expired:
+            if self._session is not session:
+                return
+            if not session.expired:  # réveil un peu en avance (horloge de Windows) : attendre la fin, sans l'oublier
+                self._keep(session)
                 return
             self._session = self._expiry = None
         session.close()

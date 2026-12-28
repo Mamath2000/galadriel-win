@@ -647,6 +647,10 @@ def with_a_code(tmp: Path) -> None:
         real, station.OwnerSession.LIFETIME = station.OwnerSession.LIFETIME, 1.0
         try:
             last.pair(server.base, "proprietaire", PASSWORD)
+            early = last._expiry
+            early.cancel()
+            last._expire(last._session)  # minuteur en avance, comme sous Windows : la fermeture reste prévue
+            assert last._session is not None and last._expiry is not early
             wait("session en attente expirée", lambda: last._session is None, 20)
         finally:
             station.OwnerSession.LIFETIME = real
