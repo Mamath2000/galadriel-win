@@ -44,11 +44,16 @@ invitée (`409 email_elsewhere`) : l'écran propose un partage à la place.
 | `GET` / `POST /api/users` | Lister / créer : `{"username", "name"?, "email"?, "profile"?}`, `profile` valant `reader` par défaut |
 | `PATCH` / `DELETE /api/users/{id}` | Modifier (dont le rôle, champ `profile`) / supprimer |
 | `POST /api/users/{id}/send-link` | Lien de connexion à usage unique par e-mail |
+| `POST /api/users/{id}/reset-2fa` | Retirer la [double authentification](#double-authentification) d'un autre compte : `{"password"}`, celui du propriétaire |
+| `GET` / `PUT /api/settings/security` | Double authentification obligatoire et durée des appareils de confiance : `{"require_2fa", "trusted_days"}` |
+
+Un propriétaire qui a la double authentification redonne son mot de passe (`password`) pour nommer un propriétaire ou changer
+l'adresse e-mail d'un propriétaire : sinon, une session volée suffirait à la contourner.
 
 ### Mon compte et paramètres de l'instance
 
 Ce qui est propre à chacun est dans **Mon compte** (son nom, en haut à droite) : profil en lecture seule, téléphone
-([Syncthing](syncthing.md)), notifications, mot de passe et sessions.
+([Syncthing](syncthing.md)), notifications, mot de passe, double authentification, clés d'accès et sessions.
 
 Ce qui concerne la photothèque est dans ses **Paramètres**, pour le propriétaire seulement : icône sous « Mettre à jour
 l'index », ou bouton de Mon compte sur un écran étroit.
@@ -56,6 +61,7 @@ l'index », ou bouton de Mon compte sur un écran étroit.
 | Écran | Contenu | Route |
 |---|---|---|
 | **Utilisateurs** | Comptes et rôles (ci-dessus) | `/api/users` |
+| **Sécurité** | [Double authentification](#double-authentification) obligatoire, durée des appareils de confiance | `GET` / `PUT /api/settings/security` |
 | **Synchro mobile** | Activer la synchro, voir et retirer les téléphones de chacun | `GET` / `PUT /api/settings/sync` |
 | **État** | Photos, à dater, atelier, partages ; photos en attente par utilisateur ; espace occupé (mesuré en tâche de fond) | `GET /api/settings/status` |
 | **Journal** | Comptes, partages et accès, e-mails, synchro, actions de la console, opérations en échec ; filtre par type et « Erreurs seulement » | `GET /api/settings/log?source=…&errors=true` |
@@ -128,7 +134,7 @@ pas de compte intégré.
 
 Un **gestionnaire** se connecte à la console, jamais à une instance ; un compte d'instance ne se connecte jamais à la
 console, même avec le même identifiant. Mots de passe, sessions et limitation des tentatives suivent les mêmes règles que
-pour les comptes (ci-dessous), avec un cookie distinct, `galadriel_console`. 
+pour les comptes (ci-dessous), sans double authentification ni clé d'accès, avec un cookie distinct, `galadriel_console`. 
 **Premier gestionnaire** : tant qu'il n'en existe aucun, la console affiche **Créer le gestionnaire** (identifiant, mot de
 passe choisi directement), connecte le compte créé et ouvre le formulaire de la première instance. N'importe qui atteignant
 le port 8010 peut remplir cet écran : le faire dès le premier démarrage, sur le réseau local. En ligne de commande, avec un
@@ -145,6 +151,7 @@ docker compose exec console python -m app.console create-manager mathieu
 | **Nouvelle instance** | Nom, identifiant (proposé d'après le nom, **figé** ensuite : c'est le nom du dossier), propriétaire. Crée l'arborescence, la base et le compte propriétaire, puis l'invite par e-mail s'il a une adresse et que l'envoi est réglé ; sinon affiche son mot de passe temporaire une seule fois. Un refus ne laisse rien derrière lui |
 | **Modifier** | Nom de l'instance, nom et adresse e-mail des propriétaires. Les identifiants (instance, compte) ne changent jamais. Changer l'adresse annule les liens déjà envoyés, et renvoie l'invitation d'un compte pas encore activé |
 | **Envoyer un lien de connexion** | [Lien à usage unique par e-mail](#e-mails) à un propriétaire : il choisit un mot de passe et se trouve connecté. Il faut l'envoi des e-mails réglé et une adresse ; sinon, `reset-password` en ligne de commande. Les autres comptes sont l'affaire du propriétaire |
+| **Réinitialiser la double authentification** | D'un propriétaire qui a perdu son téléphone et ses codes de secours ; son mot de passe suffit de nouveau. Pour les autres comptes, c'est le propriétaire |
 | **Désactiver** / **Réactiver** | Sessions fermées, connexion refusée, partages injoignables, synchro du téléphone retirée. Les fichiers ne bougent pas |
 | **Supprimer** | Instance désactivée seulement. Alerte si elle contient des photos, à confirmer en recopiant son identifiant. Comptes supprimés ; les dossiers sont **déplacés** dans `.deleted/<id>-<date>/` sous les dossiers des instances, des boîtes d'arrivée et des archives, jamais effacés (à vider à la main) |
 
@@ -165,6 +172,7 @@ Une instance créée ici est servie aussitôt par Galadriel : son propriétaire 
 | `DELETE /api/instances/{id}` | `{"confirm": "<id>"}`, exigé s'il y a des photos ; instance désactivée seulement |
 | `PATCH /api/instances/{id}/owners/{user_id}` | `{"name"?, "email"?}` ; `invited` : une nouvelle invitation est partie |
 | `POST /api/instances/{id}/owners/{user_id}/send-link` | Lien par e-mail, ou nouvelle invitation |
+| `POST /api/instances/{id}/owners/{user_id}/reset-2fa` | Retirer la double authentification d'un propriétaire |
 | `GET /api/mails`, `POST /api/mails/test` | Réglages (sans le mot de passe) et 100 derniers e-mails ; e-mail de test au gestionnaire connecté |
 | `PUT /api/account/email` | Adresse du gestionnaire : `{"email"}`, vide pour l'effacer |
 | `GET /api/journal` | Les 200 derniers événements |
@@ -186,7 +194,8 @@ En secours, dans le conteneur ; `make` n'a que les mots de passe perdus :
 | `python -m app.console reset-manager <identifiant>` | `make manager-reset MANAGER=…` | Nouveau mot de passe temporaire d'un gestionnaire ; ses sessions sont fermées |
 | `python -m app.console create-instance <id> --owner <compte> [--name …] [--owner-name …] [--email …]` | — | Crée une instance et son propriétaire |
 | `python -m app.console list` | — | Instances du registre et nombre de comptes |
-| `python -m app.console reset-password <compte>` | `make account-reset ACCOUNT=…` | Nouveau mot de passe temporaire d'un compte d'instance, quel que soit son rôle |
+| `python -m app.console reset-password <compte>` | `make account-reset ACCOUNT=…` | Nouveau mot de passe temporaire d'un compte d'instance, quel que soit son rôle ; ne retire pas sa double authentification |
+| `python -m app.console reset-2fa <compte>` | — | Retire la double authentification et les clés d'accès d'un compte, quel que soit son rôle ; ses sessions sont fermées. N'a pas besoin de `GALADRIEL_TOTP_KEY` |
 
 Le propriétaire crée ensuite les autres comptes depuis **Paramètres › Utilisateurs**. Les identifiants de compte et les
 adresses e-mail sont uniques sur tout le serveur ; le numéro interne d'un compte supprimé n'est jamais réattribué (une
@@ -202,6 +211,8 @@ Si l'envoi est [réglé](configuration.md#e-mails) et que le compte a une adress
 | **Nouveau mot de passe** | « Mot de passe oublié » sur la page de connexion, ou **Envoyer un lien de connexion** par le propriétaire | Lien valable **1 heure**. Le mot de passe actuel reste valable tant que le lien n'a pas servi ; ensuite toutes les sessions sont fermées |
 | **Partage reçu** | un partage actif est ouvert à un compte activé | Une seule fois par personne et par partage ; le lien mène à la galerie, avec connexion |
 | **Nouvelle connexion** | connexion depuis un navigateur que le compte n'a jamais utilisé, sauf la toute première | Donne la date, le navigateur et l'adresse IP |
+| **Double authentification** activée, désactivée, réinitialisée | par la personne, ou par qui l'a réinitialisée | Pour qu'un changement non voulu se voie |
+| **Clé d'accès** ajoutée, retirée | dans Mon compte | Donne le nom de la clé |
 | **Mot de passe changé** | changement par la personne ou par un lien | Pas au remplacement d'un mot de passe temporaire |
 
 - **Un lien ne sert qu'une fois.** Définir un mot de passe ou changer l'adresse du compte annule tous les liens en cours.
@@ -217,7 +228,7 @@ Si l'envoi est [réglé](configuration.md#e-mails) et que le compte a une adress
 |---|---|
 | `POST /api/auth/forgot` | `{"email"}` ; toujours `{"ok": true}` |
 | `POST /api/auth/link` | `{"token"}` : à qui est ce lien ; ne le consomme pas ; `403 invalid_link` s'il est expiré ou a servi |
-| `POST /api/auth/link/password` | `{"token", "password"}` : définit le mot de passe, consomme le lien et connecte |
+| `POST /api/auth/link/password` | `{"token", "password"}` : définit le mot de passe, consomme le lien et connecte ; le [code](#double-authentification) reste demandé |
 
 `POST /api/users/{id}/send-link` (propriétaire) envoie un lien ou une nouvelle invitation : `409 no_email` sans adresse,
 `409 mail_disabled` si l'envoi n'est pas réglé.
@@ -238,10 +249,85 @@ Un mot de passe choisi par l'utilisateur doit :
 - être différent de l'identifiant.
 
 Ces règles ne s'appliquent qu'aux **nouveaux** mots de passe. Les mots de passe sont stockés en scrypt, jamais en clair.
-Changer son mot de passe ferme ses autres sessions.
+Changer son mot de passe ferme ses autres sessions et oublie ses appareils de confiance.
 
 Garde-fous : on ne peut ni supprimer son propre compte, ni supprimer ou rétrograder le dernier propriétaire. Changer le rôle
 d'un compte le déconnecte. L'identifiant est toujours en minuscules (`Alice` et `alice` désignent le même compte).
+
+## Double authentification
+
+Facultative, dans **Mon compte** (homelab#419) : après le mot de passe, un code à six chiffres donné par une application
+d'authentification (TOTP, RFC 6238). Il faut une clé sur le serveur, `GALADRIEL_TOTP_KEY`
+([Configuration](configuration.md#double-authentification)) ; sans elle, rien n'est proposé. Elle n'existe ni pour les
+gestionnaires de la console, ni dans le moteur local de GalWin.
+
+- **Activer** : mot de passe redonné, QR code à lire, premier code vérifié. Les autres sessions du compte sont fermées et **dix
+  codes de secours** s'affichent, une seule fois : chacun remplace une fois le téléphone. « Nouveaux codes de secours » annule
+  les anciens.
+- **Se connecter** : mot de passe, puis code (ou code de secours). Un code ne sert qu'une fois. Entre les deux, la session en
+  attente (10 minutes) n'ouvre rien d'autre que cette étape. Un lien reçu par e-mail ou un mot de passe réinitialisé
+  **ne dispensent pas du code**. Un mot de passe temporaire est remplacé après le code.
+- **Appareil de confiance** : proposé juste après un code. Le code n'y est plus demandé pendant 30 jours (1 à 90, réglé par le
+  propriétaire dans Paramètres › Sécurité) ; le mot de passe, toujours. Une durée raccourcie vaut aussi pour les appareils déjà
+  acceptés. Mon compte les montre et les retire ; tout changement de mot de passe les oublie tous.
+- **Désactiver** : mot de passe redonné ; refusé si la photothèque la rend obligatoire. Les clés d'accès restent.
+- **Obligatoire** : Paramètres › Sécurité, une fois que tous les comptes activés l'ont (l'écran nomme ceux qui manquent, `409
+  two_factor_missing` avec leur liste) ; un invité qui n'a pas encore choisi son mot de passe ne bloque pas. Ensuite, un compte
+  qui ne l'a pas l'active juste après son mot de passe, son lien ou sa clé d'accès, avant d'entrer.
+- **Téléphone et codes de secours perdus** : le propriétaire la réinitialise dans Paramètres › Utilisateurs ; pour un
+  propriétaire, la console (écran Instances, ou `reset-2fa`). Cela retire aussi codes de secours, appareils de confiance et clés
+  d'accès, et ferme les sessions. S'assurer que la demande vient bien de la personne.
+- **PC GalWin** : relier un PC avec un compte qui a la double authentification demande un code de moins de 10 minutes
+  ([GalWin](galwin.md#atelier-partagé)). Un PC déjà relié continue avec son jeton.
+- **Journal de la photothèque** : connexions, échecs d'un compte connu, blocages, activation, désactivation, réinitialisation,
+  appareils et clés ajoutés ou retirés. Jamais un code, un jeton, ni un identifiant inconnu.
+
+Le secret est chiffré (AES-256-GCM) et lié à son compte ; les codes de secours ne sont gardés que par leur empreinte.
+
+| Route | Rôle |
+|---|---|
+| `POST /api/auth/login`, `/api/auth/link/password`, `/api/auth/passkey` | Rendent `step` : `full` (connecté, avec le compte), `totp` (code attendu) ou `enroll` (activation attendue) |
+| `GET /api/auth/status` | `step` : l'étape en cours, pour reprendre après un rechargement |
+| `POST /api/auth/totp` | `{"code"}` ; session en attente du code seulement |
+| `POST /api/auth/enroll/setup`, `/enable` | Activation obligatoire ; session en attente de l'activation seulement |
+| `POST /api/auth/trust` | Faire confiance à cet appareil ; `403 second_factor_required` si le code a plus de 10 minutes |
+| `GET /api/account/security` | État, codes de secours restants, appareils de confiance |
+| `POST /api/account/totp/setup`, `/enable`, `/disable`, `POST /api/account/recovery-codes` | Activer (`{"password"}` puis `{"code"}`), désactiver, nouveaux codes (`{"password"}`) |
+| `DELETE /api/account/devices/{id}` | Retirer un appareil de confiance |
+
+### Clé perdue
+
+Galadriel **refuse de démarrer** si `GALADRIEL_TOTP_KEY` manque ou a changé alors que des comptes ont la double
+authentification (ou qu'une photothèque l'impose) : il ne pourrait plus vérifier aucun code. Remettre la clé d'origine suffit.
+Si elle est vraiment perdue :
+
+1. dans la console, qui n'en a pas besoin, réinitialiser **chaque** compte qui l'avait :
+   `docker compose exec console python -m app.console reset-2fa <compte>` ;
+2. mettre une nouvelle clé dans `.env` (`openssl rand -hex 32`), puis `docker compose up -d` ;
+3. chacun l'active de nouveau.
+
+## Clés d'accès
+
+Dans **Mon compte** (homelab#419), une clé d'accès (WebAuthn) permet de se connecter avec l'empreinte, le visage ou le code
+d'un appareil, ou une clé USB, **sans identifiant, mot de passe ni code** : l'appareil vérifie la personne, elle vaut donc les
+deux facteurs.
+
+- Elles sont **liées à l'adresse publique** enregistrée dans la console, écran Réglages (la variable `GALADRIEL_PUBLIC_URL` de
+  la console ne suffit pas), en `https` et avec un nom, pas une adresse IP (`http://localhost` accepté en
+  développement). Elles ne sont proposées que si la page est ouverte à cette adresse. **Changer d'adresse rend inutilisables
+  les clés déjà ajoutées.**
+- Plusieurs clés par compte, chacune avec un nom ; mot de passe redemandé pour en ajouter une. Un e-mail et le journal gardent
+  la trace de chaque ajout et retrait. Appareil perdu : retirer sa clé ici.
+- Refusées si l'instance est désactivée ou si un mot de passe temporaire est à remplacer. Un nouveau mot de passe ne les
+  retire pas ; la réinitialisation de la double authentification, si.
+- Elles n'ont pas besoin de `GALADRIEL_TOTP_KEY`, ne remplacent pas l'application d'authentification là où la double
+  authentification est obligatoire, et n'existent pas dans GalWin.
+
+| Route | Rôle |
+|---|---|
+| `POST /api/auth/passkey/options`, puis `POST /api/auth/passkey` (sans session) | Défi à usage unique, valable 5 minutes, puis `{"credential"}` signé par l'appareil |
+| `GET /api/account/passkeys`, `DELETE /api/account/passkeys/{id}` | Lister, retirer |
+| `POST /api/account/passkeys/options`, puis `POST /api/account/passkeys` | Ajouter : `{"password"}`, puis `{"name", "credential"}` |
 
 ## Sessions
 
@@ -261,6 +347,11 @@ Le serveur compte les **échecs** de connexion de trois façons :
 | une adresse IP, tous comptes confondus | 20 échecs en 15 min | refus de 15 min pour cette adresse |
 | un compte, toutes adresses confondues | 50 échecs en 1 h | ralentissement (2 s, doublé, 5 min au plus) |
 
+Une fois le mot de passe donné, les essais de code (de l'application ou de secours), d'activation, et de mot de passe redemandé à une
+personne connectée (changer de mot de passe, remplacer un PC, désactiver…) sont comptés par compte : 5 libres, puis un refus de
+2 s qui double, 1 h au plus. Qui connaît le mot de passe peut donc retarder un moment les codes du vrai propriétaire, pas les
+deviner ; un changement de mot de passe l'arrête.
+
 Un refus répond `429` avec l'en-tête `Retry-After`. Le dernier compteur ne fait que ralentir : un tiers qui tape de faux mots
 de passe ne peut pas bloquer durablement le compte d'un propriétaire. Une adresse IPv6 compte pour son préfixe `/64`. Les compteurs
 sont en mémoire : **redémarrer l'application les remet à zéro**.
@@ -279,4 +370,4 @@ clair.
 
 ## Ce qui n'existe pas encore
 
-Écran du journal d'audit, double authentification et clés d'API : voir les tickets correspondants.
+Écran du journal d'audit, clés d'API par compte et double authentification des gestionnaires de la console.

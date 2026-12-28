@@ -47,6 +47,12 @@ conteneurs tournent sans capacité Linux et avec un système de fichiers en lect
 
 - **E-mails** (invitations, mot de passe oublié) : dans la console, l'adresse publique (écran **Réglages**) et le
   compte d'envoi (écran **E-mails**) ; voir [E-mails](configuration.md#e-mails).
+- **Double authentification** : mettre une clé dans `.env` (`GALADRIEL_TOTP_KEY`, créée avec `openssl rand -hex 32`), la
+  sauvegarder ailleurs, puis `docker compose up -d` ; voir [Configuration](configuration.md#double-authentification). Sur un
+  serveur installé avant cette fonction, ajouter aussi la ligne `GALADRIEL_TOTP_KEY` de `compose.sample.yml` au service
+  `galadriel`. **Mettre à jour le serveur, puis GalWin, avant d'activer la double authentification du propriétaire.**
+- **Clés d'accès** : elles demandent l'adresse publique, en https, dans l'écran **Réglages** de la console ; voir
+  [Comptes](comptes.md#clés-daccès).
 - **Synchro des téléphones et de GalWin** : Syncthing démarre avec le reste ; mettre un mot de passe à son interface
   (port 8384) et copier sa clé d'API dans la console, écran **Syncthing** ; voir [Syncthing et téléphone](syncthing.md).
 - **Lieux GeoNames** (coordonnées GPS des lieux), une fois : `docker compose exec galadriel python -m app.geo import`, voir

@@ -140,7 +140,7 @@ est signalé par e-mail à tous les propriétaires.
 « Poste » : le jeton (`Authorization: Bearer galwin.<id>.<secret>`) ou la session du propriétaire. Avec le jeton,
 l'appairage ne vaut que pour le même PC et ne rend pas de nouveau jeton ; avec la session, le même PC reçoit un nouveau
 jeton (l'ancien est révoqué). Erreurs : `409 sync_unavailable` (la console n'a pas encore joint Syncthing),
-`409 sync_disabled` (synchro à activer dans Paramètres), `409 station_exists` (autre PC déclaré, sans `replace`),
+`409 sync_disabled` (synchro à activer dans Paramètres), `403 second_factor_required` (compte avec double authentification, code de plus de 10 minutes), `409 station_exists` (autre PC déclaré, sans `replace`),
 `403 invalid_password`, `403 password_required` (autre PC demandé avec le jeton), `409 device_taken`,
 `422 invalid_device_id`, `401 invalid_station_token`.
 

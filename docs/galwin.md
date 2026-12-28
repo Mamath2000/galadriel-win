@@ -142,6 +142,13 @@ La liaison est facultative (voir [Installation](#installation)). Si le serveur c
 réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent que Serveur,
 [Dossiers](#changer-les-dossiers), État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
 
+**Double authentification** (homelab#419) : si le compte du propriétaire l'a, la fenêtre demande ensuite le code de
+l'application (ou un code de secours). La connexion au serveur attend ce code en mémoire, 10 minutes au plus, jamais sur le
+disque, et se ferme au succès, à l'abandon ou à l'expiration ; Syncthing n'est lancé qu'après. « Remplacer l'ancien PC »
+redemande le mot de passe, pas le code. Si la photothèque l'impose et que le compte ne l'a pas encore, l'activer d'abord sur le site. Un PC
+déjà relié n'est pas concerné. **Mettre à jour le serveur, puis GalWin, avant d'activer la double authentification du
+propriétaire** : un ancien GalWin ne sait pas demander le code. Ni double authentification ni clé d'accès dans la fenêtre de GalWin.
+
 Le compte du propriétaire **local** (celui du moteur du PC, pas celui du serveur) ne demande jamais de mot de passe :
 s'il est perdu (`owner.secret` effacé, ou illisible depuis une autre session Windows), le lanceur en refait un tout seul.
 

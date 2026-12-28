@@ -25,6 +25,7 @@ les quatre emplacements à `/data`, `/instances`, `/inbox` et `/archives`, où l
 | `GALADRIEL_ARCHIVE_<ID>` | non défini | idem | Dossier d'archive de l'instance `<ID>` (originaux, RAW et JSON après export) à la place de `GALADRIEL_ARCHIVES/<id>` (ou `instances/<id>/archive` sous `GALADRIEL_DATA`). Choisi à l'installation de [GalWin](galwin.md) (homelab#513) |
 | `GALADRIEL_SESSION_IDLE_HOURS` / `GALADRIEL_SESSION_DAYS` | `12` / `7` | idem | Fin d'une session sans utilisation / fin absolue, voir [Comptes](comptes.md#sessions) |
 | `GALADRIEL_COOKIE_SECURE` | vide | vide | `true` / `false` forcent l'attribut `Secure` du cookie de session ; vide = selon la requête |
+| `GALADRIEL_TOTP_KEY` | vide | vide | Galadriel seulement, jamais la console : clé de la [double authentification](#double-authentification), 64 caractères hexadécimaux |
 | `GALADRIEL_TRUST_PROXY` | vide | vide | Adresse exacte du proxy inverse de confiance (`X-Forwarded-For`, `X-Forwarded-Proto`) |
 | `GALADRIEL_TRASH_DAYS` | `30` | idem | Jours avant que la corbeille de la bibliothèque se vide toute seule ; sans effet dans GalWin, où seul le propriétaire la vide, voir [Corbeille](bibliotheque.md#corbeille) |
 | `GALADRIEL_CONSOLE_SECRETS` | `./secrets` | `/secrets` | Console seulement, voir [Secrets de la console](#secrets-de-la-console) |
@@ -40,8 +41,22 @@ L'écran **Réglages** de la console garde dans la base commune ce qui n'est pas
 
 | Réglage | Défaut | Rôle |
 |---|---|---|
-| Adresse publique de Galadriel | `GALADRIEL_PUBLIC_URL` | Mise dans les liens des e-mails ; celle de l'écran l'emporte sur la variable |
+| Adresse publique de Galadriel | `GALADRIEL_PUBLIC_URL` | Mise dans les liens des e-mails ; celle de l'écran l'emporte sur la variable. Les [clés d'accès](comptes.md#clés-daccès) y sont liées : il faut la régler ici, en https, et en changer les rend inutilisables |
 | Scans de bibliothèque simultanés | `1` | Toutes instances confondues, 8 au plus ; les autres attendent leur tour |
+
+## Double authentification
+
+`GALADRIEL_TOTP_KEY` chiffre les secrets de la [double authentification](comptes.md#double-authentification) (homelab#419).
+La créer une fois, la mettre dans `.env`, et **la sauvegarder ailleurs que la base** :
+
+```bash
+openssl rand -hex 32
+```
+
+- Vide : la double authentification n'est pas proposée ; les clés d'accès n'en dépendent pas.
+- Manquante ou différente alors que des comptes s'en servent : Galadriel refuse de démarrer et le dit dans son journal
+  (`docker compose logs galadriel`). Voir [Clé perdue](comptes.md#clé-perdue).
+- Elle n'est ni dans la base, ni dans un journal. `compose.sample.yml` la donne au service `galadriel`, pas à la console.
 
 ## Secrets de la console
 

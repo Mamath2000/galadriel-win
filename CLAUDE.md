@@ -64,6 +64,11 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
 - **Toute route de l'API est classée dans `server/app/auth/policy.py`** (public, session, shared, reader,
   operator, owner) : une route non classée est refusée à tout le monde, propriétaire compris, et `tests/test_auth_policy.py` échoue. Les droits
   sont vérifiés par le serveur ; l'interface ne fait que masquer. Les tests créent leur client avec `authed(app)` (`conftest.py`).
+- **Double authentification et clés d'accès** (homelab#419, [docs/comptes.md](docs/comptes.md#double-authentification)) : une session en attente
+  (`stage` `totp` / `enroll`) est refusée par `session_user()`, jamais route par route ; toute connexion finit par `SignIn` (`auth/twofactor_api.py`),
+  tout mot de passe redemandé par `confirm_password()` (essais limités), tout mot de passe défini par `_password_set()`. Rien de tout cela dans le moteur
+  local (`editor`) ni la console. `cryptography` et `webauthn` (extra `server`) s'importent dans la fonction qui s'en sert, jamais en tête de module.
+  `GALADRIEL_TOTP_KEY` n'est jamais en base, dans un log ni donnée à la console.
 - **La console (`app/console/`) est une autre application**, jamais publiée derrière le proxy : autre port, autre cookie, ses
   gestionnaires (`Manager`) ne sont pas des comptes d'instance. Toute route y demande une session, sauf celles de `PUBLIC`.
   Elle montre des tailles et des nombres, jamais une photo ni un nom de fichier ; Galadriel ne sert rien d'elle (deux builds
