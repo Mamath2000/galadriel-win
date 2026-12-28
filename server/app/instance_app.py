@@ -20,6 +20,7 @@ from .auth.api import create_router as users_router
 from .auth.policy import EDITOR_ONLY
 from .auth.service import AuthService
 from .auth.twofactor import TwoFactor
+from .auth.twofactor_api import create_policy_router
 from .config import Settings
 from .db import Database
 from .db.core import User
@@ -85,7 +86,11 @@ def create_instance_app(
             _drop(router.routes)
         app.include_router(router, **kwargs)
 
-    include(users_router(auth, lambda by, summary: record(db, by, "account", summary), two_factor.reset))
+    def account_event(by: str, summary: str) -> None:
+        record(db, by, "account", summary)
+
+    include(users_router(auth, account_event, two_factor.reset))
+    include(create_policy_router(two_factor, instance.id, account_event))
     include(
         library_router(
             db,

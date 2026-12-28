@@ -19,6 +19,8 @@
 .auth-link:hover { text-decoration: underline; }
 .acc-told { margin: 0; font-size: 14px; }
 .auth-form { display: flex; flex-direction: column; gap: 14px; max-width: 420px; }
+.auth-form label.check { flex-direction: row; align-items: center; }
+.auth-form label.check input { width: auto; }
 .auth-form .hint, .acc-table .hint, .temp-pw .hint, .sessions .hint { font-size: 12px; color: var(--muted); line-height: 1.4; font-weight: 400; }
 .auth-page { max-width: 760px; }
 .auth-page .sub { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 640px; margin: 0 0 18px; }

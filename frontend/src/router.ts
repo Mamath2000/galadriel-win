@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 /** Routage par le fragment d'URL : pas de configuration serveur, liens partageables, retour arrière du navigateur. */
-export type SettingsSection = "users" | "sync" | "status" | "log" | "server" | "folders";
+export type SettingsSection = "users" | "security" | "sync" | "status" | "log" | "server" | "folders";
 const SETTINGS: Record<string, SettingsSection> = {
   utilisateurs: "users",
+  securite: "security",
   synchro: "sync",
   etat: "status",
   journal: "log",

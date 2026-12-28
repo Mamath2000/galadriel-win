@@ -57,6 +57,14 @@ export interface Passkeys {
   passkeys: { id: string; name: string; created_at: string; last_used_at: string | null }[];
 }
 
+/** Réglages de sécurité de l'instance (propriétaire) ; `missing` : comptes activés sans double authentification. */
+export interface SecurityPolicy {
+  available: boolean;
+  require_2fa: boolean;
+  trusted_days: number;
+  missing: { id: number; username: string; name: string | null }[];
+}
+
 /** Ce que montre la page d'un lien reçu par e-mail. */
 export interface LinkInfo {
   activated: boolean; // faux : invitation ; vrai : nouveau mot de passe
@@ -139,11 +147,13 @@ export const auth = {
   sessions: () => call<SessionInfo[]>("/api/account/sessions"),
   closeSession: (id: string) => coded<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   notifications: (inbox: boolean) => coded<{ inbox: boolean }>("/api/account/notifications", json("PUT", { inbox })),
+  policy: () => call<SecurityPolicy>("/api/settings/security"),
+  setPolicy: (body: { require_2fa: boolean; trusted_days: number }) => coded<SecurityPolicy>("/api/settings/security", json("PUT", body)),
   users: {
     list: () => call<InstanceAccount[]>("/api/users"),
-    create: (body: { username: string; name?: string; email?: string; profile: Profile }) =>
+    create: (body: { username: string; name?: string; email?: string; profile: Profile; password?: string }) =>
       coded<{ user: Me; temporary_password: string | null }>("/api/users", json("POST", body)), // null : invité par e-mail
-    update: (id: number, body: { username?: string; name?: string; email?: string; profile?: Profile }) =>
+    update: (id: number, body: { username?: string; name?: string; email?: string; profile?: Profile; password?: string }) =>
       coded<Me>(`/api/users/${id}`, json("PATCH", body)),
     remove: (id: number) => coded<{ ok: true }>(`/api/users/${id}`, { method: "DELETE" }),
     sendLink: (id: number) => coded<Me>(`/api/users/${id}/send-link`, { method: "POST" }),
@@ -160,7 +170,9 @@ const MESSAGES: Record<string, string> = {
   two_factor_off: "La double authentification n'est pas activée.",
   two_factor_not_started: "Activation à recommencer : le QR code n'est plus valable.",
   two_factor_required: "Cette photothèque rend la double authentification obligatoire.",
+  two_factor_missing: "Des comptes n'ont pas encore la double authentification : ils doivent d'abord l'activer dans Mon compte.",
   two_factor_unreadable: "Votre double authentification est illisible sur le serveur : utilisez un code de secours, ou faites-la réinitialiser.",
+  password_required: "Votre mot de passe est nécessaire pour nommer un propriétaire ou changer son adresse.",
   cannot_reset_self: "Pour votre propre compte, passez par Mon compte.",
   device_not_found: "Appareil introuvable.",
   passkeys_unavailable: "Les clés d'accès ne sont pas disponibles sur ce serveur.",

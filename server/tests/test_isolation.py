@@ -344,6 +344,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/atelier/waiting"): {"ids": pids[2:]},
         ("POST", "/api/atelier/inbox/analyze"): {},
         ("PUT", "/api/account/notifications"): {"inbox": False},
+        ("PUT", "/api/settings/security"): {"require_2fa": False, "trusted_days": 7},
         ("PUT", "/api/settings/sync"): {"enabled": True},
         ("POST", "/api/sync/pairing"): {"code": "ABCD"},
         ("POST", "/api/sync/station/pair"): {"device_id": station_id(w["name"]), "name": "intrus"},
@@ -370,6 +371,7 @@ def snapshot(app, world: dict) -> dict:
             'SELECT id FROM auth_session WHERE user_id IN (SELECT id FROM "user" WHERE instance_id = ?) ORDER BY id',
             (name,),
         ).fetchall()
+        users += c.execute("SELECT * FROM instance WHERE id = ?", (name,)).fetchall()  # et ses réglages
         mails = c.execute("SELECT * FROM mail WHERE instance_id = ? ORDER BY id", (name,)).fetchall()
         sync = [
             c.execute(f"SELECT * FROM {table} WHERE instance_id = ? ORDER BY 1", (name,)).fetchall()
@@ -427,7 +429,11 @@ def test_no_write_reaches_another_instance(twins, ids_of):
             ("DELETE", "/api/atelier/groups/{gid}"),
             ("POST", "/api/shared/{share_id}/import"),
             # le moteur local n'a pas de double authentification (homelab#419)
-            *([("POST", "/api/users/{user_id}/reset-2fa")] if a["role"] == "editor" else []),
+            *(
+                [("POST", "/api/users/{user_id}/reset-2fa"), ("PUT", "/api/settings/security")]
+                if a["role"] == "editor"
+                else []
+            ),
         } & set(writes)
     else:
         assert len(done) >= (15 if a["role"] == "editor" else 8), done

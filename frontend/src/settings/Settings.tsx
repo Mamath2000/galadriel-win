@@ -5,12 +5,14 @@ import { href, type SettingsSection } from "../router";
 import { Folders } from "./Folders";
 import { InstanceSync } from "./InstanceSync";
 import { Log } from "./Log";
+import { Security } from "./Security";
 import { Server } from "./Server";
 import { Status } from "./Status";
 import "./settings.css";
 
 const SECTIONS: { name: SettingsSection; label: string; what: string; screen: () => JSX.Element }[] = [
   { name: "users", label: "Utilisateurs", what: "Comptes et rôles", screen: Accounts },
+  { name: "security", label: "Sécurité", what: "Double authentification", screen: Security },
   { name: "sync", label: "Synchro mobile", what: "Activation, téléphones", screen: InstanceSync },
   { name: "status", label: "État", what: "Photos, partages, espace", screen: Status },
   { name: "log", label: "Journal", what: "Notifications et erreurs", screen: Log },

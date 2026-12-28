@@ -216,6 +216,7 @@ class NewUser(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     email: str | None = Field(default=None, max_length=254)
     profile: str = "reader"
+    password: str | None = Field(default=None, max_length=1000)  # celui du propriétaire qui agit
 
 
 class UserPatch(BaseModel):
@@ -223,6 +224,7 @@ class UserPatch(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     email: str | None = Field(default=None, max_length=254)  # "" efface l'adresse
     profile: str | None = None
+    password: str | None = Field(default=None, max_length=1000)  # celui du propriétaire qui agit
 
 
 def current(request: Request) -> User:
@@ -426,6 +428,15 @@ def create_router(
     `reset_two_factor` : `TwoFactor.reset`."""
     router = APIRouter()
 
+    def confirm(acting: User, password: str | None) -> None:
+        """Nommer un propriétaire, ou changer l'adresse d'un propriétaire (celle où part un lien de mot de passe) :
+        mot de passe redonné si le compte qui agit a la double authentification. Sans cela, une session volée
+        suffirait à la contourner, par un second propriétaire qui la réinitialise (homelab#419)."""
+        if acting.totp_enabled_at is not None:
+            if not password:
+                raise AuthError("password_required", 403)
+            auth.confirm_password(acting, password)
+
     @router.get("/api/users")
     def list_users():
         return [user_dto(u) for u in auth.list_users()]
@@ -434,6 +445,8 @@ def create_router(
     def create_user(body: NewUser, acting: CurrentUser):
         """Invitation par e-mail si c'est possible, sinon mot de passe temporaire à transmettre."""
         try:
+            if body.profile == UserProfile.OWNER.value:
+                confirm(acting, body.password)
             user, password = auth.create_user(body.username, body.name, body.profile, body.email, invite=True)
         except AuthError as e:
             raise http_error(e) from None
@@ -445,6 +458,12 @@ def create_router(
     def update_user(user_id: int, body: UserPatch, acting: CurrentUser):
         try:
             before = auth.get_user(user_id)
+            if before.profile is UserProfile.OWNER:
+                sensitive = body.email is not None and body.email.strip().lower() != (before.email or "")
+            else:
+                sensitive = body.profile == UserProfile.OWNER.value
+            if sensitive:
+                confirm(acting, body.password)
             user = auth.update_user(
                 user_id, name=body.name, username=body.username, profile=body.profile, email=body.email, acting=acting
             )

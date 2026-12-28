@@ -196,6 +196,46 @@ class TwoFactor:
             clear(s, user)
         return user
 
+    # --- réglages de l'instance ----------------------------------------------------------------------------
+
+    @staticmethod
+    def _missing(instance: str):
+        """Les comptes activés de l'instance sans double authentification ; un invité l'activera en arrivant."""
+        return select(User).where(
+            User.instance_id == instance, User.password_hash.is_not(None), User.totp_enabled_at.is_(None)
+        )
+
+    def policy(self, instance: str) -> dict:
+        with self.db.session() as s:
+            record = s.get(InstanceRecord, instance)
+            missing = s.scalars(self._missing(instance).order_by(User.username))
+            return {
+                "available": self.available,
+                "require_2fa": bool(record and record.require_2fa),
+                "trusted_days": record.trusted_days if record else 0,
+                "missing": [{"id": u.id, "username": u.username, "name": u.name} for u in missing],
+            }
+
+    def set_policy(self, instance: str, *, require: bool, days: int) -> list[str]:
+        """Règle l'instance ; rend ce qui a changé, pour le journal. Lève `two_factor_missing` si un compte activé n'a
+        pas la double authentification : la rendre obligatoire l'enfermerait dehors s'il n'a plus son téléphone."""
+        self._need_vault()
+        with self.db.session() as s:
+            record = s.get(InstanceRecord, instance)
+            before = (record.require_2fa, record.trusted_days)
+            q = update(InstanceRecord).where(InstanceRecord.id == instance)
+            if require and not before[0]:
+                # vérifié par l'écriture elle-même : un compte a pu la désactiver à l'instant
+                q = q.where(~self._missing(instance).exists())
+            if s.execute(q.values(require_2fa=require, trusted_days=days)).rowcount != 1:
+                raise AuthError("two_factor_missing", 409)
+        changes = []
+        if require != before[0]:
+            changes.append("Double authentification " + ("rendue obligatoire" if require else "rendue facultative"))
+        if days != before[1]:
+            changes.append(f"Appareils de confiance : {days} jours au lieu de {before[1]}")
+        return changes
+
     # --- état et appareils de confiance --------------------------------------------------------------------
 
     def state(self, user: User) -> dict:

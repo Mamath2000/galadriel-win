@@ -619,6 +619,90 @@ def test_an_owner_resets_the_other_accounts_of_the_instance_only(app, alice, con
     assert "Double authentification de bob réinitialisée" in journal(app)
 
 
+def test_a_stolen_owner_session_does_not_get_around_the_second_factor(app, alice):
+    """Sans le mot de passe : ni second propriétaire (qui la réinitialiserait), ni autre adresse pour « Mot de passe
+    oublié »."""
+    owner = complete(app, alice)
+    bob = account(app, "bob", "reader")
+    new = {"username": "mallory", "profile": "owner"}
+    for method, url, body in (
+        ("POST", "/api/users", new),
+        ("PATCH", f"/api/users/{bob}", {"profile": "owner"}),
+        ("PATCH", f"/api/users/{alice.id}", {"email": "mallory@example.org"}),
+    ):
+        r = owner.request(method, url, json=body)
+        assert (r.status_code, r.json()["detail"]) == (403, "password_required"), url
+        assert owner.request(method, url, json={**body, "password": "faux"}).json()["detail"] == "invalid_credentials"
+    # le reste ne demande rien de plus, l'adresse inchangée non plus
+    body = {"name": "Alice", "email": "Alice@example.org", "profile": "owner"}
+    assert owner.patch(f"/api/users/{alice.id}", json=body).status_code == 200
+    assert owner.patch(f"/api/users/{bob}", json={"profile": "operator"}).status_code == 200
+    assert owner.post("/api/users", json={"username": "lea", "profile": "reader"}).status_code == 201
+    patience(app)
+    assert owner.post("/api/users", json={**new, "password": PASSWORD}).status_code == 201
+
+
+# --- réglages de l'instance ------------------------------------------------------------------------------------------
+
+
+def settings_of(client, **body):
+    return client.put("/api/settings/security", json={"require_2fa": False, "trusted_days": 30, **body})
+
+
+def test_two_factor_becomes_mandatory_once_everyone_has_it(app, alice, config, clock):
+    make_instance(config, OTHER)
+    bob = account(app, "bob", "reader")
+    account(app, "invitee", "reader", password_hash=None)  # pas encore activée : ne bloque pas
+    account(app, "carole", instance=OTHER)
+    owner = complete(app, alice)
+    assert owner.get("/api/settings/security").json() == {
+        "available": True,
+        "require_2fa": False,
+        "trusted_days": 30,
+        "missing": [{"id": bob, "username": "bob", "name": None}],
+    }
+    r = settings_of(owner, require_2fa=True, trusted_days=7)
+    assert r.status_code == 409 and r.json()["detail"] == "two_factor_missing"
+    assert [u["username"] for u in r.json()["missing"]] == ["bob"]
+    assert owner.get("/api/settings/security").json()["trusted_days"] == 30  # rien d'écrit à moitié
+    bobs, _ = login(app, "bob")
+    assert bobs.get("/api/settings/security").status_code == 403
+    assert settings_of(bobs).status_code == 403
+    activate(bobs, clock)
+    r = settings_of(owner, require_2fa=True, trusted_days=7)
+    assert r.status_code == 200 and r.json()["require_2fa"] is True and r.json()["trusted_days"] == 7
+    lines = journal(app)
+    assert "Double authentification rendue obligatoire" in lines
+    assert "Appareils de confiance : 7 jours au lieu de 30" in lines
+    r = bobs.post("/api/account/totp/disable", json={"password": PASSWORD})
+    assert (r.status_code, r.json()["detail"]) == (409, "two_factor_required")
+    # un nouveau compte, ou un compte réinitialisé, l'active en entrant ; l'autre instance n'est pas concernée
+    password = owner.post("/api/users", json={"username": "lea", "profile": "reader"}).json()["temporary_password"]
+    assert login(app, "lea", password)[1].json() == {"step": "enroll"}
+    assert owner.post(f"/api/users/{bob}/reset-2fa", json={"password": PASSWORD}).status_code == 200
+    assert login(app, "bob")[1].json() == {"step": "enroll"}
+    assert login(app, "carole")[1].json()["step"] == "full"
+    # les autres réglages restent modifiables, et l'obligation peut être levée
+    assert settings_of(owner, require_2fa=True, trusted_days=10).status_code == 200
+    assert settings_of(owner).status_code == 200
+    assert login(app, "bob")[1].json()["step"] == "full"
+
+
+def test_trusted_days_stay_between_1_and_90(app, alice):
+    owner = complete(app, alice)
+    assert [settings_of(owner, trusted_days=d).status_code for d in (0, 1, 90, 91)] == [422, 200, 200, 422]
+
+
+def test_no_mandatory_two_factor_without_the_key_nor_in_galwin(tmp_path, settings):
+    config = Settings(data=tmp_path / "sans-cle")
+    make_instance(config)
+    app = create_app(config)
+    account(app)
+    for owner in (login(app)[0], authed(create_app(settings))):
+        assert owner.get("/api/settings/security").json()["available"] is False
+        assert settings_of(owner, require_2fa=True).status_code == 409
+
+
 def test_the_console_resets_owners_and_the_command_any_account(app, alice, config, monkeypatch, capsys):
     client = complete(app, alice)
     web = create_console(Settings(data=config.data))  # sans la clé

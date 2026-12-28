@@ -171,13 +171,21 @@ export function Accounts() {
   );
 }
 
+/** Avec la double authentification, le mot de passe est redemandé pour ce qui donnerait la photothèque à quelqu'un d'autre
+ * (homelab#419) : nommer un propriétaire, changer l'adresse d'un propriétaire. Le serveur le vérifie. */
+function OwnPassword({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <input type="password" aria-label="Votre mot de passe" placeholder="Votre mot de passe" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="current-password" required />;
+}
+
 /** Fenêtre d'ajout : invitation par e-mail si c'est possible, sinon mot de passe temporaire. */
-function NewUser({ busy, mail, problem, onClose, onCreate }: { busy: boolean; mail: boolean; problem: React.ReactNode; onClose: () => void; onCreate: (b: { username: string; name?: string; email?: string; profile: Profile }) => Promise<boolean> }) {
+function NewUser({ busy, mail, problem, onClose, onCreate }: { busy: boolean; mail: boolean; problem: React.ReactNode; onClose: () => void; onCreate: (b: { username: string; name?: string; email?: string; profile: Profile; password?: string }) => Promise<boolean> }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [typed, setTyped] = useState<string | null>(null); // identifiant choisi à la main ; sinon, d'après l'adresse
   const [profile, setProfile] = useState<Profile>("reader");
   const username = typed ?? usernameOf(email);
+  const guarded = !!useAuth().user.two_factor && profile === "owner";
+  const [password, setPassword] = useState("");
   const invite = mail && !!email.trim();
   const first = useRef<HTMLInputElement>(null);
   const close = useRef(onClose);
@@ -197,7 +205,7 @@ function NewUser({ busy, mail, problem, onClose, onCreate }: { busy: boolean; ma
       aria-labelledby="new-user"
       onSubmit={(e) => {
         e.preventDefault();
-        void onCreate({ username, name: name || undefined, email: email || undefined, profile });
+        void onCreate({ username, name: name || undefined, email: email || undefined, profile, password: guarded ? password : undefined });
       }}
     >
       <h2 id="new-user">Ajouter un utilisateur</h2>
@@ -220,21 +228,25 @@ function NewUser({ busy, mail, problem, onClose, onCreate }: { busy: boolean; ma
         Un compte n'appartient qu'à une photothèque. Quelqu'un qui en a déjà un ailleurs sur ce serveur verra vos photos par un
         partage plutôt que comme utilisateur.
       </p>
+      {guarded && <label className="f">Votre mot de passe, pour nommer un propriétaire<OwnPassword value={password} onChange={setPassword} /></label>}
       {problem}
       <div className="dialog-actions">
         <button className="btn" type="button" disabled={busy} onClick={onClose}>Annuler</button>
-        <button className="btn primary" type="submit" disabled={busy || !username}>{invite ? "Envoyer l'invitation" : "Créer le compte"}</button>
+        <button className="btn primary" type="submit" disabled={busy || !username || (guarded && !password)}>{invite ? "Envoyer l'invitation" : "Créer le compte"}</button>
       </div>
     </form>
     </div>
   );
 }
 
-function EditRow({ user, busy, onSave, onCancel }: { user: InstanceAccount; busy: boolean; onSave: (b: { username: string; name: string; email: string; profile: Profile }) => void; onCancel: () => void }) {
+function EditRow({ user, busy, onSave, onCancel }: { user: InstanceAccount; busy: boolean; onSave: (b: { username: string; name: string; email: string; profile: Profile; password?: string }) => void; onCancel: () => void }) {
   const [username, setUsername] = useState(user.username);
   const [name, setName] = useState(user.name ?? "");
   const [email, setEmail] = useState(user.email ?? "");
   const [profile, setProfile] = useState<Profile>(user.profile);
+  const [password, setPassword] = useState("");
+  const guarded = !!useAuth().user.two_factor
+    && (user.profile === "owner" ? email.trim().toLowerCase() !== (user.email ?? "") : profile === "owner");
   return (
     <tr className="editing">
       <td>
@@ -248,9 +260,9 @@ function EditRow({ user, busy, onSave, onCancel }: { user: InstanceAccount; busy
         </select>
         {profile !== user.profile && <div className="hint">Changer de rôle déconnecte ce compte.</div>}
       </td>
-      <td colSpan={2} />
+      <td colSpan={2}>{guarded && <OwnPassword value={password} onChange={setPassword} />}</td>
       <td className="acts">
-        <button className="btn small primary" disabled={busy} onClick={() => onSave({ username, name, email, profile })}>Enregistrer</button>
+        <button className="btn small primary" disabled={busy || (guarded && !password)} onClick={() => onSave({ username, name, email, profile, password: guarded ? password : undefined })}>Enregistrer</button>
         <button className="btn small" onClick={onCancel}>Annuler</button>
       </td>
     </tr>

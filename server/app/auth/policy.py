@@ -128,6 +128,7 @@ _add("owner", "PATCH", "/api/sync/station")
 
 # Paramètres de l'instance : synchro de tous les téléphones, état et journal.
 _add("owner", "GET,PUT", "/api/settings/sync")
+_add("owner", "GET,PUT", "/api/settings/security")  # double authentification obligatoire (homelab#419)
 _add("owner", "GET", "/api/settings/status", "/api/settings/log")
 
 _add("owner", "GET,POST", "/api/users")

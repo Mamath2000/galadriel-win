@@ -5,7 +5,10 @@ et ne dit rien du compte avant la dernière."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..config import Settings
@@ -189,4 +192,33 @@ def create_passkey_router(passkeys: Passkeys, sign_in: SignIn, settings: Setting
     return router
 
 
-__all__ = ["create_passkey_router", "SignIn", "create_account_router", "create_step_router"]
+class Policy(BaseModel):
+    require_2fa: bool
+    trusted_days: int = Field(ge=1, le=90)
+
+
+def create_policy_router(two_factor: TwoFactor, instance: str, audit: Callable[[str, str], None]) -> APIRouter:
+    """Paramètres › Sécurité, pour le propriétaire de l'instance."""
+    router = APIRouter()
+
+    @router.get("/api/settings/security")
+    def policy():
+        return two_factor.policy(instance)
+
+    @router.put("/api/settings/security")
+    def set_policy(body: Policy, acting: CurrentUser):
+        try:
+            changes = two_factor.set_policy(instance, require=body.require_2fa, days=body.trusted_days)
+        except AuthError as e:
+            if e.code != "two_factor_missing":
+                raise
+            missing = two_factor.policy(instance)["missing"]
+            return JSONResponse({"detail": e.code, "missing": missing}, status_code=e.status)
+        for change in changes:
+            audit(acting.username, change)
+        return two_factor.policy(instance)
+
+    return router
+
+
+__all__ = ["create_passkey_router", "SignIn", "create_account_router", "create_policy_router", "create_step_router"]
