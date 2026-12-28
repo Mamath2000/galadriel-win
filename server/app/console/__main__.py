@@ -6,7 +6,9 @@
 - `create-instance <id> --owner <compte>` : inscrit l'instance, crée son arborescence, sa base et son propriétaire ;
 - `list` : les instances du registre et leurs comptes ;
 - `reset-password <compte>` : nouveau mot de passe temporaire d'un compte d'instance (secours sans e-mail), sessions
-  fermées.
+  fermées ;
+- `reset-2fa <compte>` : retire la double authentification d'un compte d'instance (téléphone et codes de secours
+  perdus), sessions fermées ; son mot de passe ne change pas (homelab#419).
 
 Sauvegarde PBS, pilotée par Homelab Manager (homelab#462, `app/backup.py`) :
 
@@ -80,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="instances du registre")
     r = sub.add_parser("reset-password", help="nouveau mot de passe temporaire pour un compte")
     r.add_argument("username")
+    r2 = sub.add_parser("reset-2fa", help="retire la double authentification d'un compte")
+    r2.add_argument("username")
     m = sub.add_parser("create-manager", help="crée un gestionnaire de la console web")
     m.add_argument("username")
     m.add_argument("--name", help="nom du gestionnaire")
@@ -131,11 +135,22 @@ def main(argv: list[str] | None = None) -> int:
                     counts = dict(s.execute(select(User.instance_id, func.count()).group_by(User.instance_id)).all())
                 for inst in registry.list():
                     print(f"{inst.id}\t{inst.name}\t{counts.get(inst.id, 0)} compte(s)\t{inst.created_at:%Y-%m-%d}")
-            case "reset-password":
+            case "reset-password" | "reset-2fa":
                 with core.session() as s:
                     user = s.scalar(select(User).where(User.username == args.username.strip().lower()))
                 if user is None:
                     raise AuthError("user_not_found", 404)
+                if args.cmd == "reset-2fa":
+                    hosting.reset_two_factor(user)
+                    _banner(
+                        "double authentification réinitialisée",
+                        [
+                            f"Instance :       {user.instance_id}",
+                            f"Compte :         {user.username}",
+                            "Le mot de passe ne change pas ; les sessions ouvertes du compte sont fermées.",
+                        ],
+                    )
+                    return 0
                 password = hosting.reset_account(user)
                 _banner(
                     "mot de passe temporaire",

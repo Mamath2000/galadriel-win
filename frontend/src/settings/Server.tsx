@@ -50,6 +50,8 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [askCode, setAskCode] = useState(false); // le compte a la double authentification (homelab#419)
+  const [code, setCode] = useState("");
   const [otherPc, setOtherPc] = useState(false); // le serveur connaît déjà un autre PC : proposer de le remplacer
 
   const load = useCallback(() => {
@@ -69,16 +71,28 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
     return () => window.clearInterval(t);
   }, [load]);
 
+  // écran quitté pendant l'attente du code ou du remplacement : la session du serveur ne reste pas ouverte
+  useEffect(() => () => hostServer()?.cancelPair(), []);
+
   if (!server) return <p className="hint">Cette page sert dans GalWin, sur le PC du propriétaire.</p>;
   if (!link) return <p className="hint">Chargement…</p>;
 
+  const forget = () => {
+    setAskCode(false);
+    setCode("");
+    setOtherPc(false);
+    setMessage(null);
+    server.cancelPair();
+  };
   const pair = async (replace: boolean) => {
     setBusy(true);
     setMessage(null);
-    const a = await server.pair(url, user, password, replace);
+    const a = await server.pair(url, user, password, replace, askCode ? code.trim() : "");
     setBusy(false);
-    setOtherPc(!a.ok && a.code === "station_exists");
-    setMessage({ ok: a.ok, text: a.message });
+    setOtherPc(!a.ok && (a.code === "station_exists" || (replace && a.code === "invalid_password")));
+    setAskCode(a.code === "code_required");
+    setCode("");
+    setMessage(a.message ? { ok: a.ok, text: a.message } : null);
     if (a.ok) {
       setPassword("");
       setEditing(false);
@@ -121,23 +135,35 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
           <form className="auth-form" onSubmit={submit}>
             <label>
               Adresse du serveur
-              <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://photos.exemple.org" autoComplete="url" required />
+              <input value={url} readOnly={askCode} onChange={(e) => setUrl(e.target.value)} placeholder="https://photos.exemple.org" autoComplete="url" required />
             </label>
             <label>
               Identifiant du propriétaire
-              <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" required />
+              <input value={user} readOnly={askCode} onChange={(e) => setUser(e.target.value)} autoComplete="username" required />
             </label>
             <label>
               Mot de passe
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+              <input type="password" value={password} readOnly={askCode} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
               <span className="hint">Il ne sert qu'à relier ce PC : GalWin ne le garde pas.</span>
             </label>
+            {askCode && (
+              <label>
+                Code
+                <input className="tf-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" maxLength={20} autoFocus required />
+                <span className="hint">Ce compte a la double authentification : le code de votre application, ou un code de secours.</span>
+              </label>
+            )}
             <div className="ac-actions">
-              <button className="btn primary" type="submit" disabled={busy}>
+              <button className="btn primary" type="submit" disabled={busy || (askCode && code.trim().length < 6)}>
                 {busy ? "Connexion au serveur…" : "Relier ce PC"}
               </button>
+              {askCode && !link.paired && (
+                <button className="btn" type="button" disabled={busy} onClick={forget}>
+                  Annuler
+                </button>
+              )}
               {link.paired && (
-                <button className="btn" type="button" disabled={busy} onClick={() => setEditing(false)}>
+                <button className="btn" type="button" disabled={busy} onClick={() => { forget(); setEditing(false); }}>
                   Annuler
                 </button>
               )}

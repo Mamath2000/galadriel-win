@@ -5,6 +5,7 @@ import "../settings/settings.css";
 import { auth, authMessage, ROLE_LABEL, type SessionInfo } from "./api";
 import { useAuth } from "./AuthProvider";
 import { PasswordForm } from "./PasswordForm";
+import { Security } from "./Security";
 
 const when = (iso: string) => new Date(iso + "Z").toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
@@ -13,6 +14,7 @@ export function Account() {
   const { user, staff, isOwner, instance, logout } = useAuth();
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [changed, setChanged] = useState(0); // mot de passe changé : les appareils de confiance sont révoqués
 
   const load = useCallback(() => {
     auth.sessions().then(setSessions).catch((e) => setError(authMessage(e)));
@@ -45,6 +47,7 @@ export function Account() {
       <div className="ac-grid">
         <div className="ac-col ac-wide">
           {staff && <MyPhone />}
+          <Security key={changed} onChange={load} />
           <section className="ph-card" aria-labelledby="ac-sessions">
             <h2 id="ac-sessions">Sessions ouvertes</h2>
             {error && <p className="error" role="alert">{error}</p>}
@@ -78,7 +81,10 @@ export function Account() {
           <Notifications />
           <section className="ph-card" aria-labelledby="ac-password">
             <h2 id="ac-password">Mot de passe</h2>
-            <PasswordForm onDone={load} />
+            <PasswordForm onDone={() => {
+              load();
+              setChanged((n) => n + 1);
+            }} />
           </section>
         </div>
       </div>
@@ -112,7 +118,7 @@ function Notifications() {
       {error && <p className="error" role="alert">{error}</p>}
       <p className="hint">
         {user.email
-          ? "Les partages reçus et les alertes de sécurité (nouvelle connexion, mot de passe changé) sont toujours envoyés."
+          ? "Les partages reçus et les alertes de sécurité (nouvelle connexion, mot de passe, double authentification) sont toujours envoyés."
           : "Aucune adresse e-mail sur ce compte : aucun e-mail ne peut partir."}
       </p>
     </section>

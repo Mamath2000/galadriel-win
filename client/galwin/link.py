@@ -2,8 +2,10 @@
 sans `config.json` ni ligne de commande à écrire.
 
 L'adresse du serveur et l'identifiant sont enregistrés dans `config.json` une fois l'appairage réussi ; le mot de
-passe sert le temps de l'appel et n'est jamais gardé (comme `station.py pair`). Syncthing est lancé s'il ne l'était
-pas (PC encore jamais appairé), puis le serveur et ses dossiers y sont déclarés, la bibliothèque en pause.
+passe sert le temps de l'appel et n'est jamais gardé (comme `station.py pair`). Avec la double authentification
+(homelab#419), la fenêtre demande ensuite le code : la session du propriétaire l'attend en mémoire, 10 minutes au plus
+(`station.OwnerSession`). Syncthing est lancé s'il ne l'était pas (PC encore jamais appairé), puis le serveur et ses
+dossiers y sont déclarés, la bibliothèque en pause.
 
 **Délier** (homelab#518) : l'inverse, sans relancer GalWin ni supprimer une photo. `unlink_check` dit si tout est
 synchronisé ; `unlink` refuse sinon. Quand le serveur ne répond pas, rien ne peut être vérifié : c'est possible quand
@@ -55,6 +57,9 @@ class Link:
         self.on_started = on_started
         self.publisher, self.engine, self.services = publisher, engine, services
         self.lock = threading.Lock()
+        # session du propriétaire qui attend son code, ou la décision de remplacer un PC (homelab#419)
+        self._session: station_mod.OwnerSession | None = None
+        self._expiry: threading.Timer | None = None
         self._problem, self._probed, self._probing = "", 0.0, threading.Lock()
 
     # --- état --------------------------------------------------------------------------------------------------------
@@ -112,8 +117,10 @@ class Link:
         """L'écran Partages (homelab#519) : les partages sont ceux du serveur (`station.shares_call`)."""
         return station_mod.shares_call(self.home, self.cfg, str(method).upper(), str(path), body)
 
-    def pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
-        """`{"ok", "message", "code"}`, sans exception ; `code` `station_exists` : un autre PC est déjà relié."""
+    def pair(self, url: str, user: str, password: str, replace: bool = False, code: str = "") -> dict:
+        """`{"ok", "message", "code"}`, sans exception ; `code` rendu : `station_exists` (un autre PC est déjà relié) ou
+        `code_required` (rappeler avec le code de la double authentification, homelab#419). La même demande, faite dans
+        les 10 minutes, reprend la même session : un code ne sert qu'une fois."""
         base = clean_url(url)
         user = (user or "").strip()
         if base is None:
@@ -124,13 +131,102 @@ class Link:
             return answer(False, "Un appairage est déjà en cours.")
         self._problem, self._probed = "", 0.0
         try:
-            return self._pair(base, user, password, replace)
+            return self._pair(base, user, password, replace, (code or "").strip())
         finally:
-            password = ""
+            password = code = ""
             self.lock.release()
 
-    def _pair(self, base: str, user: str, password: str, replace: bool) -> dict:
+    def cancel_pair(self) -> dict:
+        """La fenêtre renonce au code ou au remplacement : la session est fermée."""
+        if not self.lock.acquire(blocking=False):
+            return answer(False, "Un appairage est en cours.")
+        try:
+            self._drop_session()
+        finally:
+            self.lock.release()
+        return answer(True, "")
+
+    def _keep(self, session: station_mod.OwnerSession) -> None:
+        """Garde la session jusqu'à la réponse de la fenêtre ; elle se ferme seule à son terme."""
+        if self._session is not session:
+            self._drop_session()
+        if self._expiry is not None:
+            self._expiry.cancel()
+        self._session = session
+        self._expiry = threading.Timer(max(0.0, session.ends - time.monotonic()), self._expire, args=(session,))
+        self._expiry.daemon = True
+        self._expiry.start()
+
+    def _expire(self, session: station_mod.OwnerSession) -> None:
+        with self.lock:
+            if self._session is not session or not session.expired:
+                return
+            self._session = self._expiry = None
+        session.close()
+
+    def _drop_session(self) -> None:
+        session, self._session = self._session, None
+        if self._expiry is not None:
+            self._expiry.cancel()
+            self._expiry = None
+        if session is not None:
+            session.close()
+
+    def _sign_in(self, trial: Config, password: str, code: str) -> station_mod.OwnerSession | dict:
+        """La session du propriétaire, code compris ; ou la réponse à montrer si le code manque ou est faux. Rien n'est
+        lancé sur ce PC pendant qu'on l'attend."""
+        session = self._session
+        if session is not None and (
+            session.expired
+            or (session.base, session.user) != (trial.remote_url, trial.remote_user)
+            or (session.step == "totp" and not code)  # recommencé depuis le mot de passe
+        ):
+            self._drop_session()
+            session = None
+        if session is None:
+            if code:
+                raise station_mod.Refused(401, "login_expired")
+            session = station_mod.OwnerSession(trial, password)
+        if session.step == "totp" and code:
+            try:
+                session.code(code)
+            except station_mod.Refused as e:
+                if e.code not in ("invalid_code", "too_many_attempts", "two_factor_unreadable"):
+                    self._drop_session()
+                    raise
+                return answer(False, f"Refusé : {station_mod.PAIR_HINTS[e.code]}.", "code_required")
+        if session.step == "totp":
+            self._keep(session)
+            return answer(False, "", "code_required")
+        return session
+
+    def _pair(self, base: str, user: str, password: str, replace: bool, code: str) -> dict:
         trial = dataclasses.replace(self.cfg, remote_url=base, remote_user=user)
+        try:
+            session = self._sign_in(trial, password, code)
+        except (station_mod.Refused, station_mod.Unreachable, OSError, TypeError, ValueError) as e:
+            return self._refused(e)
+        if isinstance(session, dict):
+            return session
+        done = self._pair_with(session, trial, password, replace)
+        if session.factor and not session.expired and done["code"] in ("station_exists", "invalid_password"):
+            self._keep(session)
+        else:
+            self._drop_session()
+            session.close()  # déjà fait par l'appairage s'il a réussi
+        return done
+
+    @staticmethod
+    def _refused(e: Exception) -> dict:
+        if isinstance(e, station_mod.Refused):
+            return answer(False, f"Appairage refusé : {station_mod.PAIR_HINTS.get(e.code) or e}.", e.code)
+        if isinstance(e, station_mod.Unreachable):
+            if "backup_in_progress" in str(e):
+                return answer(False, f"Appairage refusé : {station_mod.PAIR_HINTS['backup_in_progress']}.")
+            return answer(False, f"Serveur injoignable : vérifier l'adresse ({e}).")
+        return answer(False, f"Liaison interrompue ({type(e).__name__} : {e}). Réessayer.")
+
+    def _pair_with(self, session: station_mod.OwnerSession, trial: Config, password: str, replace: bool) -> dict:
         st, started = self.st, False
         if st is None or not st.running:
             if not find_syncthing():
@@ -154,25 +250,22 @@ class Link:
                 name=station_mod.station_name(trial),
                 replace=replace,
                 password=password,
+                session=session,
                 resume=relink.resume,
             )
             station_mod.configure(st, self.home, trial, p)
-        except station_mod.Refused as e:
+        except (
+            station_mod.Refused,
+            station_mod.Unreachable,
+            OSError,  # Syncthing, disque, réponse inattendue
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as e:
             if started:
                 st.stop()
-            hint = station_mod.PAIR_HINTS.get(e.code)
-            return answer(False, f"Appairage refusé : {hint or e}.", e.code)
-        except station_mod.Unreachable as e:
-            if started:
-                st.stop()
-            if "backup_in_progress" in str(e):
-                return answer(False, f"Appairage refusé : {station_mod.PAIR_HINTS['backup_in_progress']}.")
-            return answer(False, f"Serveur injoignable : vérifier l'adresse ({e}).")
-        except (OSError, KeyError, TypeError, ValueError) as e:  # Syncthing, disque, réponse inattendue
-            if started:
-                st.stop()
-            return answer(False, f"Liaison interrompue ({type(e).__name__} : {e}). Réessayer.")
-        self.cfg.remote_url, self.cfg.remote_user = base, user
+            return self._refused(e)
+        self.cfg.remote_url, self.cfg.remote_user = trial.remote_url, trial.remote_user
         self.cfg.save(self.home)
         station_mod.forget_old_secret(self.home)
         if started:
@@ -432,6 +525,7 @@ class Link:
         return pairing
 
     def stop(self) -> None:
+        self._drop_session()
         if self.st is not None:
             self.st.stop()
 

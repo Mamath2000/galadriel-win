@@ -20,11 +20,35 @@ export interface Me {
   activated?: boolean; // faux : invité, n'a pas encore choisi son mot de passe
   created_at: string;
   last_login_at: string | null;
+  two_factor?: boolean; // double authentification activée (homelab#419) ; absent pour un gestionnaire
   notify_inbox?: boolean; // e-mail quotidien des photos en attente (propriétaire, homelab#472)
 }
 
 /** Un compte de l'instance, tel que le voit son propriétaire. */
 export type InstanceAccount = Me & { profile: Profile; activated: boolean };
+
+/** Étape d'une connexion (homelab#419) : complète, en attente du code, ou de l'activation obligatoire. */
+export type Step = "full" | "totp" | "enroll";
+export type SignedIn = Me & { step: "full" };
+/** Réponse à un mot de passe juste ; la console, sans double authentification, ne donne pas d'étape. */
+export type SignIn = SignedIn | { step: "totp" | "enroll" } | (Me & { step?: undefined });
+
+/** Secret à enregistrer dans l'application d'authentification, montré une seule fois. */
+export interface TotpSetup {
+  secret: string;
+  uri: string; // otpauth://, pour le QR code
+}
+
+/** Double authentification et appareils de confiance du compte connecté. */
+export interface Security {
+  available: boolean; // faux : pas de clé sur le serveur, ou GalWin
+  enabled: boolean;
+  enabled_at: string | null;
+  required: boolean; // imposée par la photothèque
+  recovery_codes: number; // restants
+  trusted_days: number;
+  devices: { id: string; created_at: string; last_used_at: string; expires_at: string; ip: string | null; user_agent: string | null }[];
+}
 
 /** Ce que montre la page d'un lien reçu par e-mail. */
 export interface LinkInfo {
@@ -37,6 +61,7 @@ export interface LinkInfo {
 
 export interface AuthStatus {
   authenticated: boolean;
+  step?: Step | null; // étape en cours ; absente dans la console
   user: Me | null;
   instance: string | null; // nom de l'instance du compte connecté
   no_accounts: boolean;
@@ -80,13 +105,23 @@ export async function coded<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const auth = {
   status: () => call<AuthStatus>("/api/auth/status"),
-  login: (username: string, password: string) => coded<Me>("/api/auth/login", json("POST", { username, password })),
+  login: (username: string, password: string) => coded<SignIn>("/api/auth/login", json("POST", { username, password })),
   logout: () => coded<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   changePassword: (newPassword: string, currentPassword?: string) =>
     coded<{ ok: true }>("/api/account/password", json("POST", { new_password: newPassword, current_password: currentPassword })),
   forgot: (email: string) => coded<{ ok: true }>("/api/auth/forgot", json("POST", { email })),
   linkInfo: (token: string) => coded<LinkInfo>("/api/auth/link", json("POST", { token })),
-  useLink: (token: string, password: string) => coded<Me>("/api/auth/link/password", json("POST", { token, password })),
+  useLink: (token: string, password: string) => coded<SignIn>("/api/auth/link/password", json("POST", { token, password })),
+  totp: (code: string) => coded<SignedIn>("/api/auth/totp", json("POST", { code })),
+  enrollSetup: () => coded<TotpSetup>("/api/auth/enroll/setup", { method: "POST" }),
+  enrollEnable: (code: string) => coded<SignedIn & { recovery_codes: string[] }>("/api/auth/enroll/enable", json("POST", { code })),
+  trust: () => coded<{ days: number }>("/api/auth/trust", { method: "POST" }),
+  security: () => call<Security>("/api/account/security"),
+  totpSetup: (password: string) => coded<TotpSetup>("/api/account/totp/setup", json("POST", { password })),
+  totpEnable: (code: string) => coded<{ recovery_codes: string[] }>("/api/account/totp/enable", json("POST", { code })),
+  totpDisable: (password: string) => coded<{ ok: true }>("/api/account/totp/disable", json("POST", { password })),
+  recoveryCodes: (password: string) => coded<{ recovery_codes: string[] }>("/api/account/recovery-codes", json("POST", { password })),
+  forgetDevice: (id: string) => coded<{ ok: true }>(`/api/account/devices/${id}`, { method: "DELETE" }),
   sessions: () => call<SessionInfo[]>("/api/account/sessions"),
   closeSession: (id: string) => coded<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   notifications: (inbox: boolean) => coded<{ inbox: boolean }>("/api/account/notifications", json("PUT", { inbox })),
@@ -98,11 +133,22 @@ export const auth = {
       coded<Me>(`/api/users/${id}`, json("PATCH", body)),
     remove: (id: number) => coded<{ ok: true }>(`/api/users/${id}`, { method: "DELETE" }),
     sendLink: (id: number) => coded<Me>(`/api/users/${id}/send-link`, { method: "POST" }),
+    resetTwoFactor: (id: number, password: string) => coded<Me>(`/api/users/${id}/reset-2fa`, json("POST", { password })),
   },
 };
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "Identifiant ou mot de passe incorrect.",
+  invalid_code: "Code incorrect ou déjà utilisé : attendez le suivant.",
+  second_factor_required: "Un code récent est nécessaire : reconnectez-vous.",
+  two_factor_unavailable: "La double authentification n'est pas disponible sur ce serveur.",
+  two_factor_already_on: "La double authentification est déjà activée.",
+  two_factor_off: "La double authentification n'est pas activée.",
+  two_factor_not_started: "Activation à recommencer : le QR code n'est plus valable.",
+  two_factor_required: "Cette photothèque rend la double authentification obligatoire.",
+  two_factor_unreadable: "Votre double authentification est illisible sur le serveur : utilisez un code de secours, ou faites-la réinitialiser.",
+  cannot_reset_self: "Pour votre propre compte, passez par Mon compte.",
+  device_not_found: "Appareil introuvable.",
   too_many_attempts: "Trop de tentatives.",
   password_too_short: "Le mot de passe doit faire au moins 12 caractères.",
   password_too_common: "Ce mot de passe figure dans une liste de mots de passe divulgués : choisissez-en un autre.",
@@ -136,10 +182,12 @@ const MESSAGES: Record<string, string> = {
   cross_site: "Requête refusée (autre site).",
 };
 
+const delay = (s: number) => (s < 120 ? `${s} s` : `${Math.ceil(s / 60)} min`);
+
 /** Message lisible d'une erreur d'authentification ; pour 429, précise le délai. */
 export function authMessage(e: unknown): string {
   if (e instanceof AuthError) {
-    if (e.code === "too_many_attempts") return `Trop de tentatives : réessayez dans ${e.retryAfter ?? 60} s.`;
+    if (e.code === "too_many_attempts") return `Trop de tentatives : réessayez dans ${delay(e.retryAfter ?? 60)}.`;
     return MESSAGES[e.code] ?? e.code;
   }
   return (e as Error).message;

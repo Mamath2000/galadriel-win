@@ -7,9 +7,10 @@
 **Appairage** (une fois, et après une réinstallation du PC) : le mot de passe du propriétaire est demandé, sert à se
 connecter au serveur le temps d'un appel, puis est oublié ; il n'est **jamais** écrit. Le PC envoie l'identifiant de son
 Syncthing et un nom ; le serveur répond avec le sien, le dossier atelier à partager et un **jeton de poste**, gardé
-chiffré (DPAPI, `station.token`). Ce jeton n'ouvre que l'archive, le transfert, l'appairage, le scan après publication
-et la gestion des partages (homelab#519) ; il est révoqué quand le poste est retiré ou remplacé. Un PC réinstallé a un
-nouvel identifiant Syncthing : `--replace` (mot de passe redonné).
+chiffré (DPAPI, `station.token`). Avec la double authentification (homelab#419), le code est demandé après le mot de
+passe, sur la même session (`OwnerSession`), qui reste en mémoire 10 minutes au plus. Ce jeton n'ouvre que l'archive,
+le transfert, l'appairage, le scan après publication et la gestion des partages (homelab#519) ; il est révoqué quand le
+poste est retiré ou remplacé. Un PC réinstallé a un nouvel identifiant Syncthing : `--replace` (mot de passe redonné).
 
 **Dossier atelier** : le Syncthing du PC le partage avec le serveur, en envoi-réception ; c'est l'atelier du moteur
 local (`GALADRIEL_ATELIER_GALWIN`). Ce qu'il faut pour le refaire à chaque lancement est dans `station.json` (rien de
@@ -30,6 +31,7 @@ import re
 import socket
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -73,6 +75,14 @@ PAIR_HINTS = {
     "sync_disabled": "activer d'abord la synchro dans les Paramètres du serveur",
     "sync_unavailable": "la console du serveur n'a pas encore joint Syncthing",
     "backup_in_progress": "le serveur fait sa sauvegarde, réessayer dans quelques minutes",
+    # homelab#419
+    "invalid_code": "code incorrect ou déjà utilisé, attendre le suivant",
+    "too_many_attempts": "trop d'essais, réessayer plus tard",
+    "two_factor_unreadable": "utiliser un code de secours, ou faire réinitialiser la double authentification",
+    "enroll_first": "ce serveur demande la double authentification : l'activer d'abord sur le site, en s'y connectant "
+    "avec ce compte, puis relier ce PC",
+    "second_factor_required": "le code a été donné il y a trop longtemps, recommencer",
+    "login_expired": "la connexion a expiré, recommencer",
     # homelab#518
     "other_server": "ce PC est déjà relié à un autre serveur, ou le serveur a été réinstallé : le délier d'abord",
     "unlink_first": "le serveur ne connaît plus ce PC : le délier d'abord, puis le relier",
@@ -281,6 +291,61 @@ def configure(
         st.add_folder(p.library_id, p.library_label, library, "sendonly", [p.server_device_id], paused=paused)
 
 
+class OwnerSession:
+    """La session du propriétaire, le temps de relier ce PC : en mémoire seulement, 10 minutes au plus, puis fermée.
+    Le mot de passe n'y est pas gardé.
+
+    `step` : `full`, ou `totp` tant que le code de la double authentification n'est pas donné. `factor` : un code a été
+    validé ; il ne sert qu'une fois, donc la session est gardée pour « Remplacer l'ancien PC »."""
+
+    LIFETIME = 600.0  # secondes ; le serveur a la même limite
+
+    def __init__(self, cfg: Config, password: str) -> None:
+        """Lève `Refused` (mot de passe, `enroll_first`) ou `Unreachable`."""
+        if not cfg.remote_url or not cfg.remote_user:
+            raise SystemExit("Renseigner `remote_url` et `remote_user` dans config.json d'abord.")
+        self.base, self.user = cfg.remote_url.rstrip("/"), cfg.remote_user
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.factor = self.closed = False
+        body = self._enter("/api/auth/login", {"username": self.user, "password": password})
+        self.step = str(body.get("step") or "full")  # serveur d'avant homelab#419 : pas d'étape
+        if self.step not in ("full", "totp"):
+            self.close()
+            raise Refused(403, "enroll_first")
+
+    def _enter(self, path: str, body: dict) -> dict:
+        status, out = self.call("POST", path, body)
+        if status != 200:
+            raise Refused(status, str(out.get("detail", "")))
+        self.ends = time.monotonic() + self.LIFETIME
+        return out
+
+    def call(self, method: str, path: str, body: object | None = None) -> tuple[int, dict]:
+        return call(self.opener, json_request(self.base + path, body, method))
+
+    @property
+    def expired(self) -> bool:
+        return time.monotonic() >= self.ends
+
+    def code(self, code: str) -> None:
+        """Code de l'application d'authentification, ou de secours ; lève `Refused` s'il est faux."""
+        try:
+            self._enter("/api/auth/totp", {"code": code})
+        except Refused as e:
+            raise Refused(e.status, "login_expired" if e.status == 401 else e.code) from None
+        self.step, self.factor = "full", True
+
+    def close(self) -> None:
+        """Ferme la session sur le serveur (rejouable) ; injoignable, elle y expire seule."""
+        if self.closed:
+            return
+        self.closed, self.ends = True, 0.0
+        try:
+            call(self.opener, json_request(self.base + "/api/auth/logout", {}), timeout=10)
+        except Unreachable:
+            pass
+
+
 def pair(
     home: Path,
     cfg: Config,
@@ -289,25 +354,23 @@ def pair(
     name: str,
     replace: bool,
     password: str,
+    session: OwnerSession | None = None,
     resume: Callable[[Path, Config, StationApi, Pairing], None] | None = None,
 ) -> Pairing:
     """Appairage : connexion du propriétaire le temps de l'appel, puis jeton gardé chiffré. `password` n'est ni gardé
     ni écrit ; il n'est envoyé une seconde fois que pour un remplacement (`replace`). Lève `Refused`, `Unreachable`.
 
+    `session` : déjà ouverte, code compris (homelab#419) ; fermée au succès, laissée à l'appelant en cas de refus.
+
     `resume` (`relink.resume`) : la reprise d'un PC qui n'était pas relié, faite **avant** d'écrire l'appairage ; si
     elle échoue, le PC reste non relié et Syncthing ne reçoit aucun dossier."""
-    if not cfg.remote_url or not cfg.remote_user:
-        raise SystemExit("Renseigner `remote_url` et `remote_user` dans config.json d'abord.")
-    base = cfg.remote_url.rstrip("/")
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    login = {"username": cfg.remote_user, "password": password}
-    status, body = call(opener, json_request(base + "/api/auth/login", login))
-    if status != 200:
-        raise Refused(status, str(body.get("detail", "")))
-    current = Pairing.load(home)
+    own, session = session is None, session or OwnerSession(cfg, password)
+    current, done = Pairing.load(home), False
     try:
+        if session.step != "full":
+            raise Refused(403, "code_required")
         if current is not None:  # déjà relié : au même serveur seulement
-            status, seen = call(opener, json_request(base + "/api/sync/station"))
+            status, seen = session.call("GET", "/api/sync/station")
             if status == 200 and current.elsewhere(
                 str(seen.get("server_device_id") or ""), str(seen.get("server_id") or "")
             ):
@@ -318,14 +381,16 @@ def pair(
         payload = {"device_id": device_id, "name": name, "replace": replace}
         if replace:
             payload["password"] = password
-        status, body = call(opener, json_request(base + "/api/sync/station/pair", payload))
+        status, body = session.call("POST", "/api/sync/station/pair", payload)
         if status != 200:
             raise Refused(status, str(body.get("detail", "")))
+        done = True
     finally:
-        call(opener, json_request(base + "/api/auth/logout", {}))  # la session ne sert qu'à cet appel
+        if own or done:
+            session.close()  # la session ne sert qu'à cet appel
     p = from_answer(body)
     if current is None and resume is not None:
-        resume(home, cfg, StationApi(base, body["token"]), p)
+        resume(home, cfg, StationApi(session.base, body["token"]), p)
     with STATE_LOCK:
         save_secret(home / TOKEN_FILE, body["token"])
         p.save(home)
@@ -475,6 +540,25 @@ def station_name(cfg: Config) -> str:
     return (cfg.station_name or socket.gethostname() or "PC")[:60]
 
 
+def _sign_in(cfg: Config, password: str) -> OwnerSession:
+    """Ligne de commande : ouvre la session du propriétaire, en demandant le code s'il le faut (trois essais)."""
+    session = OwnerSession(cfg, password)
+    for left in (2, 1, 0):
+        if session.step == "full":
+            break
+        try:
+            session.code(input("Code de l'application d'authentification, ou code de secours : "))
+        except Refused as e:
+            if e.code != "invalid_code" or not left:
+                session.close()
+                raise
+            print("Code incorrect ou déjà utilisé : attendre le suivant.")
+        except BaseException:  # Ctrl+C, serveur injoignable
+            session.close()
+            raise
+    return session
+
+
 def main() -> int:
     utf8_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -493,29 +577,47 @@ def main() -> int:
             # l'atelier est dans la boîte d'arrivée de l'instance : créé avant elle, il ferait refuser sa création
             raise SystemExit(f"Lancer GalWin une première fois (launcher.py --home {home}), puis l'appairage.")
 
-        with Syncthing(home) as st:
-            device = st.my_id()
-            password = getpass.getpass(f"Mot de passe de « {cfg.remote_user} » sur {cfg.remote_url} (non gardé) : ")
-            try:
+        session = None
+        password = getpass.getpass(f"Mot de passe de « {cfg.remote_user} » sur {cfg.remote_url} (non gardé) : ")
+        try:
+            session = _sign_in(cfg, password)
+            with Syncthing(home) as st:  # après le code : rien ne tourne pendant qu'on l'attend
                 if Pairing.load(home) is None:
                     relink.clean(st)
-                p = pair(
-                    home,
-                    cfg,
-                    device,
-                    name=a.name or station_name(cfg),
-                    replace=a.replace,
-                    password=password,
-                    resume=relink.resume,
-                )
-            except Refused as e:
-                hint = PAIR_HINTS.get(e.code, "")
-                if e.code == "station_exists":
-                    hint += " : relancer avec --replace (PC réinstallé)"
-                raise SystemExit(f"Appairage refusé : {e}" + (f" ({hint})" if hint else "")) from None
-            finally:
-                password = ""
-            configure(st, home, cfg, p)
+                replace = a.replace
+                while True:
+                    try:
+                        p = pair(
+                            home,
+                            cfg,
+                            st.my_id(),
+                            name=a.name or station_name(cfg),
+                            replace=replace,
+                            password=password,
+                            session=session,
+                            resume=relink.resume,
+                        )
+                        break
+                    except Refused as e:
+                        # un code ne sert qu'une fois : le remplacement se décide sur la même session
+                        if e.code != "station_exists" or replace or not session.factor:
+                            raise
+                        asked = input("Un autre PC est déjà relié. Ce PC le remplace-t-il (PC réinstallé) ? [o/N] ")
+                        if asked.strip().lower() not in ("o", "oui"):
+                            raise
+                        replace = True
+                configure(st, home, cfg, p)
+        except Refused as e:
+            hint = PAIR_HINTS.get(e.code, "")
+            if e.code == "station_exists":
+                hint += " : relancer avec --replace (PC réinstallé)"
+            raise SystemExit(f"Appairage refusé : {e}" + (f" ({hint})" if hint else "")) from None
+        except Unreachable as e:
+            raise SystemExit(f"Serveur : {e}") from None
+        finally:
+            password = ""
+            if session is not None:
+                session.close()
         print(f"Appairé : serveur {p.server_device_id[:7]}…, dossier {p.folder_id} -> {atelier_path(home, cfg)}")
         if forget_old_secret(home):
             print("remote.secret, qui ne sert plus, est supprimé.")

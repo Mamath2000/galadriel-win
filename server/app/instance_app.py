@@ -19,6 +19,7 @@ from .auth.api import CurrentUser, guard
 from .auth.api import create_router as users_router
 from .auth.policy import EDITOR_ONLY
 from .auth.service import AuthService
+from .auth.twofactor import TwoFactor
 from .config import Settings
 from .db import Database
 from .db.core import User
@@ -43,11 +44,16 @@ class Notifications(BaseModel):
 
 
 def create_instance_app(
-    instance: Instance, auth: AuthService, shares: Shares, geo: Database, settings: Settings
+    instance: Instance,
+    auth: AuthService,
+    shares: Shares,
+    geo: Database,
+    settings: Settings,
+    two_factor: TwoFactor,
 ) -> FastAPI:
     # Garde globale : chaque route de l'API est classée dans auth/policy.py, tout le reste est refusé. Le jeton du
     # poste GalWin (niveau `station`, homelab#507) est vérifié dans la base commune, pour cette instance seulement.
-    sync = SyncSettings(auth.db, instance.id)
+    sync = SyncSettings(auth.db, instance.id, confirm=auth.confirm_password)
     app = FastAPI(
         title=f"Galadriel, instance {instance.id}",
         dependencies=[Depends(guard(auth, settings, sync.station_user))],
@@ -79,7 +85,7 @@ def create_instance_app(
             _drop(router.routes)
         app.include_router(router, **kwargs)
 
-    include(users_router(auth, lambda by, summary: record(db, by, "account", summary)))
+    include(users_router(auth, lambda by, summary: record(db, by, "account", summary), two_factor.reset))
     include(
         library_router(
             db,
@@ -136,7 +142,7 @@ def create_instance_app(
 
     # Synchro du téléphone (homelab#471) : état voulu et demandes dans la base commune, appliqués par la console.
     # Le PC GalWin (homelab#507) : appairage, et transfert de la boîte d'arrivée vers l'atelier qu'il partage.
-    include(sync_router(sync, instance.transfer, lambda: instance.frozen, paths))
+    include(sync_router(sync, instance.transfer, lambda: instance.frozen, paths, auth.factor_is_recent))
 
     # État et journal de l'instance, pour son propriétaire.
     include(overview_router(Overview(instance, auth.db)))

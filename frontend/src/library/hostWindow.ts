@@ -10,7 +10,8 @@ interface HostApi {
   publish?: () => Promise<PublishStatus>;
   publish_status?: () => Promise<PublishStatus>;
   server_status?: () => Promise<ServerLink>;
-  server_pair?: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  server_pair?: (url: string, user: string, password: string, replace: boolean, code: string) => Promise<PairAnswer>;
+  server_pair_cancel?: () => Promise<PairAnswer>;
   server_unlink_check?: () => Promise<UnlinkCheck>;
   server_unlink?: (force: boolean) => Promise<PairAnswer>;
   server_shares?: (method: string, path: string, body: unknown) => Promise<ServerAnswer>;
@@ -106,7 +107,8 @@ export interface ServerInbox {
   problem?: string; // le serveur ne répond pas : pourquoi
 }
 
-/** Réponse à un appairage ; `code` = `station_exists` : un autre PC est relié, on peut le remplacer. */
+/** Réponse à un appairage ; `code` = `station_exists` : un autre PC est relié, on peut le remplacer ; `code_required` :
+ * le compte a la double authentification (homelab#419), refaire la demande avec le code. */
 export interface PairAnswer {
   ok: boolean;
   message: string;
@@ -272,7 +274,9 @@ const linkChanged = () => void window.dispatchEvent(new Event(LINK_CHANGED));
  * garde pas. Null hors de GalWin. */
 export function hostServer(): {
   status: () => Promise<ServerLink>;
-  pair: (url: string, user: string, password: string, replace: boolean) => Promise<PairAnswer>;
+  pair: (url: string, user: string, password: string, replace: boolean, code: string) => Promise<PairAnswer>;
+  /** Renoncer au code ou au remplacement : GalWin ferme la session du serveur. */
+  cancelPair: () => void;
   /** « Délier ce PC » (homelab#518) ; absent d'un GalWin plus ancien que la page. */
   unlinkCheck: (() => Promise<UnlinkCheck>) | null;
   unlink: (force: boolean) => Promise<PairAnswer>;
@@ -281,8 +285,9 @@ export function hostServer(): {
   if (!api || typeof api.server_status !== "function" || typeof api.server_pair !== "function") return null;
   return {
     status: () => api.server_status!(),
-    pair: (url, user, password, replace) =>
-      api.server_pair!(url, user, password, replace).catch(failed).finally(linkChanged),
+    cancelPair: () => void api.server_pair_cancel?.().catch(() => undefined),
+    pair: (url, user, password, replace, code) =>
+      api.server_pair!(url, user, password, replace, code).catch(failed).finally(linkChanged),
     unlinkCheck: api.server_unlink_check && api.server_unlink ? () => api.server_unlink_check!() : null,
     unlink: (force) => api.server_unlink!(force).catch(failed).finally(linkChanged),
   };

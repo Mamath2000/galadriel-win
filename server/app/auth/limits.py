@@ -9,6 +9,7 @@ En mémoire exprès : un seul processus, et un redémarrage (la sortie d'un bloc
 from __future__ import annotations
 
 import ipaddress
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -128,10 +129,30 @@ class LoginLimits:
     def wait(self, account: str, ip: str) -> float:
         return max(self.pair.check(self.pair_key(account, ip)), self.ip.check(ip), self.account.check(account))
 
-    def failed(self, account: str, ip: str) -> None:
-        self.pair.fail(self.pair_key(account, ip))
-        self.ip.fail(ip)
-        self.account.fail(account)
+    def failed(self, account: str, ip: str) -> float:
+        """Enregistre un échec ; renvoie l'attente qu'il déclenche, 0 si l'essai suivant peut passer."""
+        return max(self.pair.fail(self.pair_key(account, ip)), self.ip.fail(ip), self.account.fail(account))
 
     def succeeded(self, account: str, ip: str) -> None:
         self.pair.reset(self.pair_key(account, ip))
+
+
+class Attempts:
+    """Essais d'un secret redemandé à un compte déjà identifié : code, ou mot de passe à confirmer (homelab#419).
+
+    Chaque essai est compté **avant** la vérification : des requêtes parallèles ne passent pas à plusieurs sous la
+    limite. Fenêtre longue : attendre un peu ne redonne pas d'essais gratuits à qui a déjà le mot de passe."""
+
+    def __init__(self, now: Callable[[], float] = time.monotonic):
+        self._limiter = FailureLimiter(free=5, base_delay=2, max_delay=60 * MIN, window=24 * 60 * MIN, now=now)
+        self._lock = threading.Lock()
+
+    def take(self, key: str) -> tuple[float, float]:
+        """(attente avant de réessayer, 0 si l'essai est permis ; attente que cet essai coûtera s'il échoue)."""
+        with self._lock:
+            wait = self._limiter.check(key)
+            return (wait, 0.0) if wait > 0 else (0.0, self._limiter.fail(key))
+
+    def succeeded(self, key: str) -> None:
+        with self._lock:
+            self._limiter.reset(key)

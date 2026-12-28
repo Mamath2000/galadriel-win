@@ -24,6 +24,7 @@ import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -37,11 +38,15 @@ from . import server_settings
 from .atelier.transfer import TransferLoop
 from .audit import record
 from .auth.api import bearer, read_session
+from .auth.limits import Attempts
 from .auth.passwords import random_token
 from .auth.service import Accounts, AuthService
+from .auth.twofactor import TwoFactor
+from .auth.vault import Vault
 from .backup import FreezeWatcher
 from .config import Settings
 from .db import Database
+from .db.core import User
 from .inbox_notice import InboxNotifier
 from .instance import Instance
 from .instance_app import create_instance_app
@@ -69,8 +74,18 @@ class Served:
 
 
 class Hub:
-    def __init__(self, core: Database, geo: Database, settings: Settings):
-        self.core, self.geo, self.settings = core, geo, settings
+    def __init__(self, core: Database, geo: Database, settings: Settings, vault: Vault | None = None):
+        self.core, self.geo, self.settings, self.vault = core, geo, settings, vault
+        # Communs aux services de comptes, celui de la connexion et celui de chaque instance : un essai de mot de passe
+        # ou de code compte partout (homelab#419).
+        self.account_options = {
+            "idle_hours": settings.session_idle_hours,
+            "max_days": settings.session_max_days,
+            "local": settings.editor,
+            "attempts": Attempts(),
+            "journal": self.journal,
+        }
+        self._journal_later = ThreadPoolExecutor(1, thread_name_prefix="journal")
         self.registry = Registry(core, settings.roots)
         self.scan_slots = ScanSlots(
             lambda: server_settings.read(core).max_scans
@@ -90,6 +105,20 @@ class Hub:
         self.transfers = TransferLoop(
             core, lambda: [s.instance for i, s in list(self._served.items()) if self.registry.is_open(i)]
         )
+
+    def journal(self, user: User, summary: str, later: bool = False) -> None:
+        """Événement de connexion d'un compte, au journal de son instance. Jamais de code, de jeton ni d'identifiant
+        inconnu dans `summary`."""
+
+        def write() -> None:
+            served = self.get(user.instance_id)
+            if served is not None:
+                record(served.instance.db, user.username, "account", summary)
+
+        if later:
+            self._journal_later.submit(write)
+        else:
+            write()
 
     def open_all(self) -> None:
         """Au démarrage : bases migrées et opérations interrompues défaites. Une instance en panne n'empêche pas les
@@ -152,11 +181,11 @@ class Hub:
                 instance_id,
                 # un compte supprimé disparaît des partages de toutes les instances, et de la synchro du téléphone
                 forget=lambda user_id, i=instance_id: self.forget_user(user_id, i),
-                idle_hours=self.settings.session_idle_hours,
-                max_days=self.settings.session_max_days,
+                **self.account_options,
             )
             shares = Shares(instance.db, auth, self.settings, Bridge(self, instance_id))
-            app = create_instance_app(instance, auth, shares, self.geo, self.settings)
+            two_factor = TwoFactor(auth, self.vault)
+            app = create_instance_app(instance, auth, shares, self.geo, self.settings, two_factor)
         except BaseException:
             instance.close()
             raise
@@ -193,6 +222,7 @@ class Hub:
         self.freezer.stop()
         self.notifier.stop()
         self.transfers.stop()
+        self._journal_later.shutdown(wait=True)
         for served in self._served.values():
             served.instance.close()
         self._served.clear()

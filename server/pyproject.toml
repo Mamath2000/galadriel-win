@@ -23,7 +23,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-xdist>=3.6", "httpx2>=2", "ruff>=0.6", "pip-audit>=2.7"]
+# Double authentification et clés d'accès (homelab#419) : le serveur seulement. Le moteur local de GalWin démarre sans.
+server = ["cryptography>=42", "webauthn>=3.1,<4"]
+dev = ["galadriel[server]", "pytest>=8", "pytest-xdist>=3.6", "httpx2>=2", "ruff>=0.6", "pip-audit>=2.7"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,6 +6,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .auth.sessions import AuthError
+
 _MESSAGES = {
     "extra_forbidden": "champ inconnu",
     "missing": "valeur requise",
@@ -32,7 +34,13 @@ def first_error(e: ValueError) -> str:
 
 
 def install_validation_handler(app: FastAPI) -> None:
-    """Requête invalide : 422 avec un message lisible (champ et raison), et la liste brute dans `errors`."""
+    """Requête invalide : 422 avec un message lisible (champ et raison), et la liste brute dans `errors`. Un refus des
+    comptes (`AuthError`) qu'une route laisse passer donne son statut et son code."""
+
+    @app.exception_handler(AuthError)
+    async def refused(_: Request, exc: AuthError):
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+        return JSONResponse({"detail": exc.code}, status_code=exc.status, headers=headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError):

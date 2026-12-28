@@ -110,6 +110,12 @@ export function Instances() {
                     onEdit={() => setPanel({ kind: "edit", id: i.id })}
                     onDelete={() => setPanel({ kind: "delete", id: i.id })}
                     onDisable={(disabled) => act(async () => void (await hosting.update(i.id, { disabled })))}
+                    onReset={(o) =>
+                      act(async () => {
+                        await hosting.resetTwoFactor(i.id, o.id);
+                        setTold(`Double authentification de ${o.username} réinitialisée : son mot de passe suffit de nouveau, ses sessions sont fermées.`);
+                      })
+                    }
                     onLink={(o) =>
                       act(async () => {
                         await hosting.sendLink(i.id, o.id);
@@ -160,19 +166,22 @@ interface RowProps {
   total: number;
   mail: boolean;
   onLink: (owner: Owner) => Promise<void>;
+  onReset: (owner: Owner) => Promise<void>;
   onEdit: () => void;
   onDisable: (disabled: boolean) => Promise<void>;
   onDelete: () => void;
 }
 
-function Row({ instance: i, total, mail, onLink, onEdit, onDisable, onDelete }: RowProps) {
+function Row({ instance: i, total, mail, onLink, onReset, onEdit, onDisable, onDelete }: RowProps) {
   const [confirming, setConfirming] = useState(false); // désactivation à confirmer
+  const [resetting, setResetting] = useState<Owner | null>(null); // double authentification à réinitialiser
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     await fn();
     setBusy(false);
     setConfirming(false);
+    setResetting(null);
   };
   // le propriétaire s'est-il déjà connecté ?
   const active = i.owners.some((o) => o.last_login_at);
@@ -219,7 +228,13 @@ function Row({ instance: i, total, mail, onLink, onEdit, onDisable, onDelete }: 
         )}
       </td>
       <td className="acts">
-        {confirming ? (
+        {resetting ? (
+          <>
+            <span className="hint">Retirer la double authentification de {resetting.username} ? Vérifiez que la demande vient bien de cette personne.</span>
+            <button type="button" className="btn small danger" disabled={busy} onClick={() => run(() => onReset(resetting))}>Oui</button>
+            <button type="button" className="btn small" onClick={() => setResetting(null)}>Non</button>
+          </>
+        ) : confirming ? (
           <>
             <span className="hint">Désactiver ? Ses comptes sont déconnectés ; les photos restent.</span>
             <button type="button" className="btn small danger" disabled={busy} onClick={() => run(() => onDisable(true))}>Oui</button>
@@ -237,6 +252,11 @@ function Row({ instance: i, total, mail, onLink, onEdit, onDisable, onDelete }: 
               <>
                 {i.owners.map((o) => (
                   <SendLink key={o.id} account={o} mail={mail} busy={busy} named={i.owners.length > 1} onSend={() => run(() => onLink(o))} />
+                ))}
+                {i.owners.filter((o) => o.two_factor).map((o) => (
+                  <button key={o.id} type="button" className="btn small" onClick={() => setResetting(o)}>
+                    Réinitialiser la double authentification{i.owners.length > 1 ? ` (${o.username})` : ""}
+                  </button>
                 ))}
                 <button type="button" className="btn small" onClick={() => setConfirming(true)}>Désactiver</button>
               </>

@@ -1,9 +1,9 @@
 """Essai de bout en bout de G3 (homelab#507) : le vrai serveur, sa console et deux vrais Syncthing, dans des dossiers
 temporaires (jamais la vraie bibliothèque), sans réseau.
 
-    python client/galwin/station_e2e.py [--only base|relier|vide|dossiers]
+    python client/galwin/station_e2e.py [--only base|code|relier|vide|dossiers]
 
-`relier` et `vide` (homelab#518) : le PC est délié puis relié, au même serveur (avec et sans serveur joignable) et à un
+`code` (homelab#419) : le propriétaire a la double authentification ; voir `with_a_code`. `relier` et `vide` (homelab#518) : le PC est délié puis relié, au même serveur (avec et sans serveur joignable) et à un
 serveur vide ; voir `same_server` et `empty_server`. `dossiers` (homelab#517) : les dossiers et le mode d'archive
 changent sans que le serveur perde rien ; voir `other_folders`. `base`, le reste :
 
@@ -567,6 +567,103 @@ def same_server(tmp: Path) -> None:
         server.stop()
 
 
+class Phone:
+    """L'application d'authentification du propriétaire (RFC 6238) ; ne rend jamais deux fois le même code."""
+
+    def __init__(self, secret: str) -> None:
+        self.secret, self.used = secret, 0
+
+    def code(self) -> str:
+        from app.auth.totp import PERIOD, code_at
+
+        wait("code suivant", lambda: int(time.time()) // PERIOD > self.used, 60)
+        self.used = int(time.time()) // PERIOD
+        return code_at(self.secret, self.used)
+
+
+def with_a_code(tmp: Path) -> None:
+    """Le propriétaire a la double authentification (homelab#419) : code demandé avant de lancer Syncthing, session
+    gardée pour remplacer un PC, puis fermée ; ni mot de passe ni code écrits."""
+    server = Server(tmp)
+    server.env["GALADRIEL_TOTP_KEY"] = "5a" * 32
+    links: list[Link] = []
+    try:
+        server.start()
+        owner = server.owner
+        sessions = len(owner.ok("GET", "/api/account/sessions"))
+        phone = Phone(owner.ok("POST", "/api/account/totp/setup", {"password": PASSWORD})["secret"])
+        recovery = owner.ok("POST", "/api/account/totp/enable", {"code": phone.code()})["recovery_codes"]
+
+        def new_pc(name: str) -> Link:
+            home = tmp / name
+            home.mkdir()
+            (home / "config.json").write_text(json.dumps(pc_config(server)), encoding="utf-8")
+            seed = Syncthing(home)  # sans réseau
+            seed.start()
+            seed.isolate(free_tcp())
+            seed.stop()
+            links.append(Link(home, Config.load(home), None))
+            return links[-1]
+
+        def opened() -> int:
+            return len(owner.ok("GET", "/api/account/sessions"))
+
+        pc = new_pc("pc")
+        asked = pc.pair(server.base, "proprietaire", PASSWORD)
+        assert (asked["ok"], asked["code"]) == (False, "code_required"), asked
+        assert pc.st is None and not station.Pairing.load(pc.home), "rien ne tourne pendant l'attente du code"
+        wrong = pc.pair(server.base, "proprietaire", PASSWORD, False, "000000")
+        assert wrong["code"] == "code_required" and "incorrect" in wrong["message"], wrong
+        done = pc.pair(server.base, "proprietaire", PASSWORD, False, phone.code())
+        assert done["ok"] and pc.status()["paired"], done
+        assert pc._session is None and opened() == sessions, "session fermée au succès"
+        print("OK appairage avec un code : demandé avant de lancer Syncthing, code faux dit, session fermée ensuite")
+
+        token = station.load_token(pc.home)
+        assert station.refresh(pc.home, pc.cfg, pc.st.my_id()) is not None, "le jeton de poste ne demande aucun code"
+
+        other = new_pc("pc2")
+        other.pair(server.base, "proprietaire", PASSWORD)
+        exists = other.pair(server.base, "proprietaire", PASSWORD, False, recovery[0])  # un code de secours
+        assert exists["code"] == "station_exists" and other._session is not None, exists
+        bad = other.pair(server.base, "proprietaire", "mauvais mot de passe", True)
+        assert bad["code"] == "invalid_password", bad
+        done = other.pair(server.base, "proprietaire", PASSWORD, True)
+        assert done["ok"] and other._session is None and opened() == sessions, done
+        assert station.load_token(pc.home) == token
+        try:
+            station.refresh(pc.home, pc.cfg, pc.st.my_id())
+            raise AssertionError("l'ancien jeton doit être révoqué")
+        except station.Revoked:
+            pass
+        print("OK remplacement d'un PC sur la même session : mot de passe redonné, aucun second code")
+
+        # abandon, puis expiration de la session en attente
+        last = new_pc("pc3")
+        last.pair(server.base, "proprietaire", PASSWORD, True)
+        waiting = last._session
+        assert last.cancel_pair()["ok"] and last._session is None
+        assert waiting.call("POST", "/api/auth/totp", {"code": recovery[1]})[0] == 401, "fermée sur le serveur aussi"
+        real, station.OwnerSession.LIFETIME = station.OwnerSession.LIFETIME, 1.0
+        try:
+            last.pair(server.base, "proprietaire", PASSWORD)
+            wait("session en attente expirée", lambda: last._session is None, 20)
+        finally:
+            station.OwnerSession.LIFETIME = real
+        late = last.pair(server.base, "proprietaire", PASSWORD, False, recovery[1])
+        assert late["code"] == "login_expired" and not late["ok"], late
+        for link in links:
+            no_password_on_disk(link.home)
+        print("OK session en attente fermée à l'abandon et à l'expiration ; mot de passe écrit nulle part")
+    except BaseException:
+        print("--- journal du serveur ---\n" + server.tail())
+        raise
+    finally:
+        for link in links:
+            link.stop()
+        server.stop()
+
+
 def empty_server(tmp: Path) -> None:
     """Le serveur est perdu : on délie quand même, puis on relie le PC à un serveur vide (homelab#518)."""
     (tmp / "ancien").mkdir()
@@ -922,7 +1019,7 @@ def first_link(tmp: Path) -> None:
         server.stop()
 
 
-SCENARIOS = {"base": first_link, "relier": same_server, "vide": empty_server, "dossiers": other_folders}
+SCENARIOS = {"base": first_link, "code": with_a_code, "relier": same_server, "vide": empty_server, "dossiers": other_folders}
 
 
 if __name__ == "__main__":

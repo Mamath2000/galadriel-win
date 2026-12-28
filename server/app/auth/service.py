@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -19,12 +20,14 @@ from ..db.core import AuthSession, InstanceRecord, KnownBrowser, User, UserProfi
 from ..mail import links
 from ..mail.queue import enqueue
 from ..mail.templates import INVITE, NEW_LOGIN, PASSWORD_CHANGED, RESET, browser_name, when_text
+from . import devices
 from .limits import FailureLimiter
 from .passwords import hash_password, password_problem, random_token, temporary_password
-from .sessions import AuthError, SessionService, _sha256, utcnow
+from .sessions import ENROLL, FULL, TOTP, AuthError, SessionService, _sha256, utcnow
 
 __all__ = ["Accounts", "AuthError", "AuthService", "utcnow"]
 
+FACTOR_RECENT = timedelta(minutes=10)
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
 
 
@@ -44,8 +47,18 @@ class Accounts(SessionService):
     Account = User
     Session = AuthSession
 
-    def __init__(self, db: Database, **options):
+    def __init__(
+        self,
+        db: Database,
+        *,
+        local: bool = False,
+        journal: Callable[[User, str, bool], None] | None = None,
+        **options,
+    ):
+        """`local` : moteur local de GalWin, qui se connecte tout seul ; la double authentification n'y existe pas.
+        `journal(compte, texte, plus_tard)` : inscrit au journal de l'instance du compte."""
         super().__init__(db, **options)
+        self.local, self._journal = local, journal
         # « Mot de passe oublié » : 3 demandes par adresse e-mail, puis une par heure au plus. En silence : le dire
         # révélerait que l'adresse est connue.
         self._asked = FailureLimiter(free=3, base_delay=3600, max_delay=3600, window=3600)
@@ -60,8 +73,39 @@ class Accounts(SessionService):
             if self._disabled(s, user.instance_id):
                 raise AuthError("instance_disabled", 403)
 
+    def journal(self, user: User, summary: str, *, later: bool = False) -> None:
+        if self._journal is not None and not self.local:
+            self._journal(user, summary, later)
+
+    def _next_stage(self, user: User, *, factor: bool, trusted: str | None) -> str:
+        if self.local:
+            return FULL
+        with self.db.session() as s:  # relu : la 2FA a pu être activée depuis
+            enrolled = s.scalar(select(User.totp_enabled_at).where(User.id == user.id)) is not None
+            instance = s.get(InstanceRecord, user.instance_id)
+            if enrolled:
+                days = instance.trusted_days if instance else 0
+                return FULL if factor or devices.recognise(s, user.id, trusted, days, self.now()) else TOTP
+            return ENROLL if instance is not None and instance.require_2fa else FULL
+
+    def factor_is_recent(self, user: User, session_id: str | None) -> bool:
+        """Un second facteur a-t-il été validé dans cette session il y a moins de 10 minutes ?"""
+        with self.db.session() as s:
+            row = s.get(AuthSession, session_id) if session_id else None
+            return (
+                row is not None
+                and row.user_id == user.id
+                and row.stage == FULL
+                and row.factor_at is not None
+                and self.now() - row.factor_at < FACTOR_RECENT
+            )
+
     def _password_set(self, s, user: User, *, announce: bool) -> None:
+        """Par tous les chemins : les liens reçus et les appareils de confiance ne valent plus (homelab#419)."""
         links.revoke(s, user.id)
+        devices.forget(s, user.id)
+        if user.totp_enabled_at is None:
+            user.totp_secret = None  # activation commencée avec l'ancien mot de passe
         if announce:
             enqueue(s, PASSWORD_CHANGED, user, {"when": when_text()})
 
@@ -149,7 +193,7 @@ class Accounts(SessionService):
             if user is None or not links.take(s, token, now):
                 raise AuthError("invalid_link", 403)
             self._password_set(s, user, announce=user.password_hash is not None)
-            user.password_hash, user.must_change_password, user.last_login_at = digest, False, now
+            user.password_hash, user.must_change_password = digest, False
             s.query(AuthSession).filter(AuthSession.user_id == user.id).delete()
             return user
 

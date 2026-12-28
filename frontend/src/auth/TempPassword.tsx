@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { copyText } from "./clipboard";
 
 /** Mot de passe temporaire, affiché une seule fois. */
 export function TempPassword({ username, password, onClose }: { username: string; password: string; onClose: () => void }) {
@@ -7,20 +8,7 @@ export function TempPassword({ username, password, onClose }: { username: string
   useEffect(() => setCopied(null), [username, password]);
   const copy = async () => {
     try {
-      // navigator.clipboard n'existe qu'en contexte sécurisé (https, localhost) : repli sur execCommand en http.
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(password);
-      } else {
-        const area = document.createElement("textarea");
-        area.value = password;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        const ok = document.execCommand("copy");
-        area.remove();
-        if (!ok) throw new Error("copy refused");
-      }
+      await copyText(password);
       setCopied("ok");
     } catch {
       setCopied("failed"); // le mot de passe reste affiché, à recopier

@@ -508,12 +508,17 @@ def open_window(
             """Paramètres › Serveur : ce PC est-il relié au serveur ?"""
             return link.status()
 
-        def server_pair(self, url: str, user: str, password: str, replace: bool = False) -> dict:
-            """Paramètres › Serveur : appairage par un bouton (le mot de passe n'est pas gardé)."""
-            answer = link.pair(url, user, password, bool(replace))
+        def server_pair(self, url: str, user: str, password: str, replace: bool = False, code: str = "") -> dict:
+            """Paramètres › Serveur : appairage par un bouton (le mot de passe n'est pas gardé). `code` : double
+            authentification du serveur, quand la réponse précédente l'a demandé (`code_required`, homelab#419)."""
+            answer = link.pair(url, user, password, bool(replace), str(code or ""))
             if answer.get("ok"):
                 services.start_archive()
             return answer
+
+        def server_pair_cancel(self) -> dict:
+            """La fenêtre renonce à relier ce PC : la session en attente est fermée."""
+            return link.cancel_pair()
 
         def server_unlink_check(self) -> dict:
             """« Délier ce PC » (homelab#518) : est-ce possible, et que faut-il savoir avant ?"""
@@ -627,6 +632,8 @@ def main() -> int:
         if link is not None and link.services is not None:
             link.services.stop_archive()
         engine.stop()
+        if link is not None:
+            link.cancel_pair()  # une session du serveur attendait peut-être son code
         if link is not None and link.st is not None and link.st is not st:
             link.st.stop()
         if st is not None:

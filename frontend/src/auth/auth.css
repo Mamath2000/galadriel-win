@@ -78,3 +78,18 @@
 .acc-roles label:has(input:checked) { border-color: var(--accent); background: var(--field); }
 .acc-roles input { margin-top: 3px; accent-color: var(--accent); }
 .acc-roles strong { display: block; font-size: 14px; font-weight: 600; }
+
+/* Double authentification (homelab#419) */
+.auth-form input.tf-code { font-size: 18px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.tf-enroll { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.tf-qr { width: 200px; flex: none; }
+.tf-steps { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 12px; }
+.tf-steps .hint { margin: 0; }
+.tf-secret { overflow-wrap: anywhere; user-select: all; }
+.auth-card .tf-enroll { flex-direction: column; align-items: center; }
+.auth-card .tf-steps { min-width: 0; width: 100%; }
+.tf-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.temp-pw .tf-codes code { margin: 0; }
+.acc-list .acc-table .acts { white-space: normal; }
+.acc-list .acc-table .acts .btn { margin: 3px 0 3px 6px; }
+.tf-sub { margin: 6px 0 0; font-size: 14px; }

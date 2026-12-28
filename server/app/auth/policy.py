@@ -6,6 +6,9 @@ explicite, et `tests/test_auth_policy.py` échoue tant qu'une route de l'API n'e
 
 Niveaux :
   public    sans session : santé, connexion, état de l'authentification, lien reçu par e-mail, lien de partage
+  totp, enroll  une connexion en attente (homelab#419) : du code, ou de l'activation de la double authentification. Une
+            session en attente n'ouvre que la route de son étape, et une session complète n'ouvre pas celles-ci
+  leaving   se déconnecter : une session, complète ou en attente
   session   tout compte connecté : son compte, son mot de passe, ses sessions
   shared    un partage : la garde du partage décide (compte nommé, propriétaire ou cookie d'un lien secret)
   station   le PC GalWin (homelab#507) : son jeton de poste (`Authorization: Bearer`), ou la session du propriétaire ;
@@ -29,7 +32,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-Level = Literal["public", "session", "shared", "station", "reader", "operator", "owner"]
+Level = Literal["public", "totp", "enroll", "leaving", "session", "shared", "station", "reader", "operator", "owner"]
 
 # Rôles (`UserProfile`), du moins au plus de droits ; un rôle inconnu n'en a aucun.
 ROLES = ("reader", "operator", "owner")
@@ -49,9 +52,16 @@ _add("public", "POST", "/api/auth/login")
 # Mot de passe oublié et liens reçus par e-mail (homelab#458) : le jeton du lien fait foi, essais limités par adresse.
 _add("public", "POST", "/api/auth/forgot", "/api/auth/link", "/api/auth/link/password")
 
-_add("session", "POST", "/api/auth/logout", "/api/account/password")
-_add("session", "GET", "/api/auth/me", "/api/account/sessions")
-_add("session", "DELETE", "/api/account/sessions/{session_id}")
+# Double authentification (homelab#419) : étapes de connexion, puis « Mon compte ».
+_add("totp", "POST", "/api/auth/totp")
+_add("enroll", "POST", "/api/auth/enroll/setup", "/api/auth/enroll/enable")
+
+_add("leaving", "POST", "/api/auth/logout")
+_add("session", "POST", "/api/account/password")
+_add("session", "GET", "/api/auth/me", "/api/account/sessions", "/api/account/security")
+_add("session", "DELETE", "/api/account/sessions/{session_id}", "/api/account/devices/{trusted_id}")
+_add("session", "POST", "/api/auth/trust", "/api/account/recovery-codes")
+_add("session", "POST", "/api/account/totp/setup", "/api/account/totp/enable", "/api/account/totp/disable")
 
 # Partages (homelab#426, #427). L'ouverture d'un lien secret est publique : le jeton est dans le corps, le mot de passe
 # et la limitation des essais sont contrôlés par la route. Les routes `/api/shared/{id}/*` laissent la garde du
@@ -115,7 +125,7 @@ _add("owner", "GET,PUT", "/api/settings/sync")
 _add("owner", "GET", "/api/settings/status", "/api/settings/log")
 
 _add("owner", "GET,POST", "/api/users")
-_add("owner", "POST", "/api/users/{user_id}/send-link")
+_add("owner", "POST", "/api/users/{user_id}/send-link", "/api/users/{user_id}/reset-2fa")
 _add("owner", "PATCH,DELETE", "/api/users/{user_id}")
 
 # Archive envoyée par GalWin (homelab#507) : originaux et RAW du PC du propriétaire, en ajout seulement.
@@ -277,7 +287,6 @@ EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
 
 # Ce qu'un compte au mot de passe temporaire peut faire avant de le remplacer.
 ALLOWED_BEFORE_PASSWORD_CHANGE = {
-    ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"),
     ("POST", "/api/account/password"),
 }
@@ -293,7 +302,7 @@ def authorize(profile: str, method: str, route: str) -> bool:
     level = level_of(method, route)
     if level is None:
         return False
-    if level in ("public", "session", "shared"):
+    if level in ("public", "leaving", "session", "shared"):
         return True
     if level == "station":  # une session : celle du propriétaire seulement (le jeton est vérifié par la garde)
         return profile == "owner"

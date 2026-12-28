@@ -42,6 +42,9 @@ MAILS = {
     "inbox_waiting": "Photos en attente",
     "sync_device": "Nouveau téléphone",
     "sync_station": "Nouveau PC GalWin",
+    "two_factor_on": "Double authentification activée",
+    "two_factor_off": "Double authentification désactivée",
+    "two_factor_reset": "Double authentification réinitialisée",
 }
 
 

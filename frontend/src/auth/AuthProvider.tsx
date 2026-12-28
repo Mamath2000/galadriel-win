@@ -5,6 +5,7 @@ import { Brand } from "./Brand";
 import { PASSWORD_CHANGE, UNAUTHORIZED } from "./http";
 import { Login } from "./Login";
 import { PasswordForm } from "./PasswordForm";
+import { EnrollStep, TotpStep, TrustQuestion } from "./TwoFactor";
 import "./auth.css";
 
 interface Ctx {
@@ -46,6 +47,7 @@ export function useStaff(): boolean {
 type Phase =
   | { name: "loading" }
   | { name: "stuck" } // GalWin n'a pas pu ouvrir la session de son propriétaire local
+  | { name: "step"; step: "totp" | "enroll" } // mot de passe donné, second facteur attendu (homelab#419)
   | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean };
 
 const NO_ACCOUNTS =
@@ -63,6 +65,8 @@ interface GateProps {
  * l'application selon le rôle. */
 export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: GateProps) {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
+  // connexion par code à l'instant : proposer de faire confiance à l'appareil, une fois le mot de passe temporaire remplacé
+  const [trust, setTrust] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -78,6 +82,10 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
           setPhase({ name: "stuck" });
           return;
         }
+      }
+      if (s.step === "totp" || s.step === "enroll") {
+        setPhase({ name: "step", step: s.step });
+        return;
       }
       setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail, editor: !!s.editor } : { name: "out", status: s });
     } catch {
@@ -101,6 +109,7 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
   const logout = useCallback(async () => {
     await auth.logout().catch(() => undefined);
     location.hash = "";
+    setTrust(false);
     await refresh();
   }, [refresh]);
 
@@ -125,7 +134,15 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
     );
   if (phase.name === "out" && setup && phase.status?.no_accounts) return <>{setup(refresh)}</>;
   if (phase.name === "out") return <Login status={phase.status} onLogin={refresh} badge={badge} noAccounts={noAccounts} />;
+  if (phase.name === "step") {
+    const Step = phase.step === "totp" ? TotpStep : EnrollStep;
+    return <Step onCancel={() => void logout()} onDone={() => {
+      setTrust(true);
+      void refresh();
+    }} />;
+  }
   const user = phase.user;
+  if (trust && !user.must_change_password) return <TrustQuestion onDone={() => setTrust(false)} />;
   return (
     <AuthContext.Provider value={value}>
       {user.must_change_password ? (

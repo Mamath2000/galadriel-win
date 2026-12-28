@@ -13,18 +13,28 @@ import hashlib
 import re
 import sqlite3
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import authed, front_operations, instance_operations, make_instance, open_lot, operations, served
+from conftest import (
+    PASSWORD,
+    authed,
+    front_operations,
+    instance_operations,
+    make_instance,
+    open_lot,
+    operations,
+    served,
+)
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.auth.policy import EDITOR_ONLY, ROUTES
 from app.auth.sessions import utcnow
 from app.config import Settings
-from app.db.core import SyncDevice, SyncFolder, SyncState, User
+from app.db.core import SyncDevice, SyncFolder, SyncState, TrustedDevice, User
 from app.mail.queue import set_enabled
 from app.main import create_app
 from app.people import engine
@@ -44,6 +54,15 @@ SKIP = {
     ("POST", "/api/auth/link"),
     ("POST", "/api/auth/link/password"),
     ("POST", "/api/shared/open"),
+    # Double authentification (homelab#419) : la connexion et son propre compte, avec un code ; tests/test_twofactor.py.
+    ("POST", "/api/auth/totp"),
+    ("POST", "/api/auth/enroll/setup"),
+    ("POST", "/api/auth/enroll/enable"),
+    ("POST", "/api/auth/trust"),
+    ("POST", "/api/account/totp/setup"),
+    ("POST", "/api/account/totp/enable"),
+    ("POST", "/api/account/totp/disable"),
+    ("POST", "/api/account/recovery-codes"),
 }
 
 
@@ -139,6 +158,9 @@ def fill(app, name: str) -> dict:
     phone = from_bytes(hashlib.sha256(f"tel-{name}".encode()).digest())
     authed(app, "operator", f"op-{name}", instance=name)
     with app.state.core.session() as s:
+        admin_id = s.query(User.id).filter(User.username == f"admin-{name}").scalar()
+        dates = {"created_at": utcnow(), "last_used_at": utcnow(), "expires_at": utcnow() + timedelta(days=30)}
+        s.add(TrustedDevice(id=f"appareil-{name}", user_id=admin_id, **dates))
         op_id = s.query(User.id).filter(User.username == f"op-{name}").scalar()
         s.add(SyncDevice(device_id=phone, instance_id=name, user_id=op_id, name=mark, added_at=utcnow()))
         s.flush()
@@ -174,6 +196,7 @@ def fill(app, name: str) -> dict:
             "gid": group["id"],
             "session_id": admin.get("/api/account/sessions").json()[0]["id"],
             "device_id": phone,
+            "trusted_id": f"appareil-{name}",
             "person_id": person["id"],
             "group_id": lone[0]["id"],
             "face_id": lone[0]["faces"][0]["id"],
@@ -213,7 +236,7 @@ def twins(tmp_path, request, monkeypatch):
     a["role"] = b["role"] = request.param
     if request.param == "viewer":  # le serveur rouvre les mêmes données : mêmes comptes, mêmes sessions
         app.state.hub.dispose()
-        app = create_app(Settings(data=settings.data, role="viewer"))
+        app = create_app(Settings(data=settings.data, role="viewer", totp_key="ab" * 32))
         for world in (a, b):
             world["instance"] = served(app, world["name"]).instance
             for who in ("admin", "reader"):
@@ -297,6 +320,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/shared/{share_id}/import"): {"uids": [uid]},
         ("POST", "/api/users"): {"username": "intrus", "profile": "reader"},
         ("PATCH", "/api/users/{user_id}"): {"name": "intrus"},
+        ("POST", "/api/users/{user_id}/reset-2fa"): {"password": PASSWORD},
         ("POST", "/api/atelier/execute"): {"groups": None},
         ("POST", "/api/atelier/groups"): {"date": "1990", "label": "intrus"},
         ("PATCH", "/api/atelier/groups/{gid}"): {"label": "intrus"},
@@ -343,6 +367,10 @@ def snapshot(app, world: dict) -> dict:
             c.execute(f"SELECT * FROM {table} WHERE instance_id = ? ORDER BY 1", (name,)).fetchall()
             for table in ("sync_instance", "sync_pairing", "sync_device", "sync_folder", "sync_station")
         ]
+        trusted = c.execute(
+            'SELECT id FROM trusted_device WHERE user_id IN (SELECT id FROM "user" WHERE instance_id = ?)', (name,)
+        ).fetchall()
+    sessions += trusted
     return {"files": files, "rows": rows, "users": users, "sessions": sessions, "mails": mails, "sync": sync}
 
 
@@ -391,6 +419,8 @@ def test_no_write_reaches_another_instance(twins, ids_of):
         assert set(writes) - set(done) == {
             ("DELETE", "/api/atelier/groups/{gid}"),
             ("POST", "/api/shared/{share_id}/import"),
+            # le moteur local n'a pas de double authentification (homelab#419)
+            *([("POST", "/api/users/{user_id}/reset-2fa")] if a["role"] == "editor" else []),
         } & set(writes)
     else:
         assert len(done) >= (15 if a["role"] == "editor" else 8), done

@@ -38,6 +38,10 @@ class InstanceRecord(CoreBase):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp())
     # Désactivée par la console (UTC) : ni connexion, ni partages, ni synchro ; ses fichiers ne bougent pas.
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Double authentification (homelab#419), réglée par le propriétaire : obligatoire ou non, et durée (jours) d'un
+    # appareil de confiance.
+    require_2fa: Mapped[bool] = mapped_column(default=False, server_default=false())
+    trusted_days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
 
 
 class UserProfile(enum.StrEnum):
@@ -71,6 +75,11 @@ class User(CoreBase):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
     # E-mail quotidien quand des photos attendent dans la boîte d'arrivée (propriétaire, homelab#472).
     notify_inbox: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Double authentification (homelab#419) : secret chiffré par `auth/vault.py`, en attente de son premier code tant
+    # que `totp_enabled_at` est vide ; dernier pas de temps utilisé, pour qu'un code ne serve qu'une fois.
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    totp_last_step: Mapped[int | None] = mapped_column(Integer)
 
     sessions: Mapped[list[AuthSession]] = relationship(back_populates="user", passive_deletes=True)
 
@@ -89,8 +98,36 @@ class AuthSession(CoreBase):
     ends_at: Mapped[datetime] = mapped_column(DateTime)
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(256))
+    # Étape de la connexion (homelab#419) : `full`, ou en attente du code (`totp`) ou de l'activation (`enroll`). Seule
+    # une session `full` ouvre l'application.
+    stage: Mapped[str] = mapped_column(String(8), default="full", server_default="full")
+    factor_at: Mapped[datetime | None] = mapped_column(DateTime)  # dernier second facteur validé
 
     user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class RecoveryCode(CoreBase):
+    """Code de secours pas encore utilisé, par son empreinte (HMAC, `auth/vault.py`)."""
+
+    __tablename__ = "recovery_code"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class TrustedDevice(CoreBase):
+    """Appareil où le code n'est plus demandé pendant un temps (cookie, par l'empreinte de son jeton) ; le mot de passe,
+    lui, l'est toujours. Rien à voir avec `KnownBrowser`, qui ne donne aucun droit."""
+
+    __tablename__ = "trusted_device"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(256))
 
 
 class Manager(CoreBase):
@@ -111,7 +148,7 @@ class Manager(CoreBase):
 
 
 class ManagerSession(CoreBase):
-    """Session d'un gestionnaire dans la console ; mêmes champs que `AuthSession`."""
+    """Session d'un gestionnaire dans la console ; comme `AuthSession`, sans double authentification."""
 
     __tablename__ = "manager_session"
 

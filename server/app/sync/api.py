@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from ..atelier.transfer import Transfer
 from ..auth.api import CurrentUser, http_error
 from ..auth.sessions import AuthError
+from ..db.core import User
 from ..instance import InstancePaths
 from ..library import writer
 from ..library.publish import snapshot
@@ -51,6 +52,7 @@ def create_router(
     transfer: Transfer | None = None,
     frozen: Callable[[], bool] = lambda: False,
     paths: InstancePaths | None = None,
+    factor_is_recent: Callable[[User, str | None], bool] = lambda user, session_id: False,
 ) -> APIRouter:
     """Chaque changement est une `SyncRequest`, que le journal de l'instance montre (`overview.py`). `frozen` : une
     sauvegarde est en cours (homelab#462) ; le PC n'en publie pas la bibliothèque pendant ce temps (homelab#508)."""
@@ -127,7 +129,12 @@ def create_router(
     @router.post("/api/sync/station/pair")
     def pair(body: Pair, request: Request, user: CurrentUser):
         """Appairage en un appel : le PC donne l'ID de son Syncthing et un nom, le serveur répond avec le sien, le
-        dossier atelier à accepter, et un jeton de poste (`token`, montré cette fois seulement)."""
+        dossier atelier à accepter, et un jeton de poste (`token`, montré cette fois seulement). Ce jeton dispense
+        ensuite de tout : avec la session d'un compte à double authentification, un code récent est exigé
+        (homelab#419)."""
+        by_station = bool(getattr(request.state, "station", False))
+        if not by_station and user.totp_enabled_at is not None and not factor_is_recent(user, request.state.session_id):
+            raise HTTPException(403, "second_factor_required")
         token = None
 
         def do() -> None:
@@ -138,7 +145,7 @@ def create_router(
                 body.name,
                 replace=body.replace,
                 password=body.password,
-                by_station=bool(getattr(request.state, "station", False)),
+                by_station=by_station,
             )
 
         run(do)

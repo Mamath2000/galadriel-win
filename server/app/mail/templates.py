@@ -18,6 +18,7 @@ BACKUP_FAILED, TEST = "backup_failed", "test"
 INBOX_WAITING = "inbox_waiting"
 SYNC_DEVICE = "sync_device"
 SYNC_STATION = "sync_station"
+TWO_FACTOR_ON, TWO_FACTOR_OFF, TWO_FACTOR_RESET = "two_factor_on", "two_factor_off", "two_factor_reset"
 
 INVITE_DAYS = 7  # validité d'un lien d'activation
 RESET_HOURS = 1  # validité d'un lien de mot de passe oublié
@@ -182,6 +183,49 @@ def _sync_station(c: Context) -> Draft:
     )
 
 
+def _two_factor_on(c: Context) -> Draft:
+    return Draft(
+        subject="Double authentification activée",
+        title="Double authentification activée",
+        paragraphs=[
+            f"la double authentification de votre compte Galadriel ({c.username}) vient d'être activée, le "
+            f"{c.params.get('when')}. Un code de votre application sera demandé après votre mot de passe, et vos "
+            "autres sessions ont été fermées.",
+            "Gardez vos codes de secours ailleurs que sur votre téléphone.",
+            "Ce n'était pas vous ? Prévenez tout de suite la personne qui gère votre photothèque.",
+        ],
+        button=("Ouvrir Galadriel", c.url),
+    )
+
+
+def _two_factor_off(c: Context) -> Draft:
+    return Draft(
+        subject="Double authentification désactivée",
+        title="Double authentification désactivée",
+        paragraphs=[
+            f"la double authentification de votre compte Galadriel ({c.username}) vient d'être désactivée, le "
+            f"{c.params.get('when')}. Votre mot de passe suffit de nouveau pour vous connecter.",
+            "Ce n'était pas vous ? Changez tout de suite votre mot de passe, puis activez-la de nouveau.",
+        ],
+        button=("Ouvrir Galadriel", c.url),
+    )
+
+
+def _two_factor_reset(c: Context) -> Draft:
+    return Draft(
+        subject="Double authentification réinitialisée",
+        title="Double authentification réinitialisée",
+        paragraphs=[
+            f"la double authentification de votre compte Galadriel ({c.username}) vient d'être réinitialisée, le "
+            f"{c.params.get('when')}, par la personne qui gère votre photothèque ou le serveur. Vos sessions ont été "
+            "fermées et votre mot de passe suffit de nouveau.",
+            "Vous ne l'aviez pas demandé ? Prévenez cette personne et changez votre mot de passe.",
+        ],
+        button=("Ouvrir Galadriel", c.url),
+        footer="Pensez à activer de nouveau la double authentification dans Mon compte.",
+    )
+
+
 def _test(c: Context) -> Draft:
     return Draft(
         subject="E-mail de test",
@@ -206,6 +250,9 @@ KINDS: dict[str, Callable[[Context], Draft]] = {
     INBOX_WAITING: _inbox_waiting,
     SYNC_DEVICE: _sync_device,
     SYNC_STATION: _sync_station,
+    TWO_FACTOR_ON: _two_factor_on,
+    TWO_FACTOR_OFF: _two_factor_off,
+    TWO_FACTOR_RESET: _two_factor_reset,
     TEST: _test,
 }
 

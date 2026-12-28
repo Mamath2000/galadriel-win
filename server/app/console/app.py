@@ -164,6 +164,11 @@ def create_router(hosting: Hosting) -> APIRouter:
             raise http_error(e) from None
         return owner_dto(user)
 
+    @router.post("/api/instances/{instance_id}/owners/{user_id}/reset-2fa")
+    def reset_owner_two_factor(instance_id: str, user_id: int, manager: CurrentManager):
+        with refusals():
+            return owner_dto(hosting.reset_owner_two_factor(instance_id, user_id, by=manager.username))
+
     @router.get("/api/journal")
     def journal():
         return [

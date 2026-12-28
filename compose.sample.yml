@@ -18,6 +18,7 @@ services:
       - "${GALADRIEL_PORT:-8000}:8000"
     environment:
       TZ: ${TZ:-Europe/Paris}
+      GALADRIEL_TOTP_KEY: ${GALADRIEL_TOTP_KEY:-}      # double authentification ; pas dans la console, qui n'en a pas besoin
     volumes:
       - ${GALADRIEL_CONSOLE_DATA:-./data}:/data            # core.db (instances, comptes, réglages), lieux GeoNames
       - ${GALADRIEL_INSTANCES:-./instances}:/instances     # <id>/ : bibliothèque, base et miniatures

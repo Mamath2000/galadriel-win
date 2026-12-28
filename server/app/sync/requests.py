@@ -17,13 +17,13 @@ import hashlib
 import re
 import secrets
 import unicodedata
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..atelier.transfer import DELAY
-from ..auth.passwords import verify_password
 from ..auth.sessions import AuthError
 from ..db import Database
 from ..db.core import (
@@ -157,7 +157,9 @@ def request_reconcile(
 class SyncSettings:
     """La synchro d'UNE instance, vue de cette instance."""
 
-    def __init__(self, core: Database, instance_id: str):
+    def __init__(self, core: Database, instance_id: str, *, confirm: Callable[[User, str | None, str], None]):
+        """`confirm(compte, mot de passe, code d'erreur)` : mot de passe redemandé, essais limités."""
+        self._confirm = confirm
         self.core, self.instance = core, instance_id
 
     # --- lecture ---
@@ -369,9 +371,7 @@ class SyncSettings:
             if current is not None and not same:
                 if not replace:
                     raise AuthError("station_exists", 409)
-                owner = s.get(User, user.id)
-                if not verify_password(password or "", owner.password_hash if owner else None):
-                    raise AuthError("invalid_password", 403)
+                self._confirm(user, password, "invalid_password")
             # sert déjà de serveur, de téléphone ou au PC d'une autre instance : sans dire où
             elsewhere = select(SyncStation.instance_id).where(
                 SyncStation.device_id == device, SyncStation.instance_id != self.instance

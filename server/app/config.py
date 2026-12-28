@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -68,6 +68,9 @@ class Settings:
     # aucune route qui modifie ses fichiers ni l'atelier ; `editor`, le moteur local de GalWin, a tout. Posé par le
     # lanceur de GalWin seulement : sans réglage, c'est `viewer`.
     role: Literal["viewer", "editor"] = "viewer"
+    # Clé des secrets de la double authentification (homelab#419), 64 caractères hexadécimaux ; vide : pas proposée.
+    # Hors de `repr` : elle ne doit apparaître dans aucun journal.
+    totp_key: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         base = Path(self.data) if self.data else Path()
@@ -162,5 +165,6 @@ class Settings:
             cookie_secure=_tri(os.environ.get("GALADRIEL_COOKIE_SECURE")),
             trust_proxy=os.environ.get("GALADRIEL_TRUST_PROXY", "").strip(),
             trash_days=float(os.environ.get("GALADRIEL_TRASH_DAYS", "30")),
+            totp_key=os.environ.get("GALADRIEL_TOTP_KEY", "").strip(),
             role="editor" if os.environ.get("GALADRIEL_ROLE", "").strip().lower() == "editor" else "viewer",
         )

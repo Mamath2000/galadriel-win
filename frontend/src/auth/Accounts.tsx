@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { href } from "../router";
 import { auth, AuthError, authMessage, ROLE_LABEL, type InstanceAccount, type Profile } from "./api";
 import { useAuth } from "./AuthProvider";
+import { PasswordAgain } from "./Security";
 import { SendLink } from "./SendLink";
 import { TempPassword } from "./TempPassword";
 
@@ -36,6 +37,7 @@ export function Accounts() {
   const [told, setTold] = useState<string | null>(null); // e-mail qui vient d'être demandé
   const [editing, setEditing] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null); // suppression à confirmer
+  const [resetting, setResetting] = useState<InstanceAccount | null>(null); // double authentification à réinitialiser
   const [adding, setAdding] = useState(false); // fenêtre d'ajout ouverte
   const [busy, setBusy] = useState(false);
 
@@ -108,6 +110,7 @@ export function Accounts() {
                   {!u.activated ? <span className="acc-state is-wait">Invitation envoyée</span>
                     : u.must_change_password ? <span className="acc-state is-wait">Mot de passe temporaire</span>
                     : <span className="acc-state is-on">Actif</span>}
+                  <div className="hint">Double authentification : {u.two_factor ? "oui" : "non"}</div>
                 </td>
                 <td className="acts">
                   {confirm === u.id ? (
@@ -126,6 +129,7 @@ export function Accounts() {
                         await auth.users.sendLink(u.id);
                         setTold(`${u.activated ? "Lien de connexion envoyé" : "Nouvelle invitation envoyée"} à ${u.email}.`);
                       })} />
+                      {u.id !== me.id && u.two_factor && <button className="btn small" onClick={() => setResetting(u)} title="Téléphone et codes de secours perdus">Réinitialiser la double authentification</button>}
                       {u.id !== me.id && <button className="btn small danger" onClick={() => setConfirm(u.id)}>Supprimer</button>}
                     </>
                   )}
@@ -136,6 +140,23 @@ export function Accounts() {
         </tbody>
       </table>
       </section>
+      {resetting && (
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setResetting(null)}>
+          <div className="dialog acc-invite" role="dialog" aria-modal="true" aria-labelledby="reset-2fa">
+            <h2 id="reset-2fa">Double authentification de {resetting.name || resetting.username}</h2>
+            <PasswordAgain
+              text="Téléphone et codes de secours perdus : le mot de passe de cette personne suffira de nouveau, ses sessions sont fermées et ses appareils de confiance oubliés. Assurez-vous que la demande vient bien d'elle."
+              action="Réinitialiser" danger onCancel={() => setResetting(null)}
+              onConfirm={async (password) => {
+                await auth.users.resetTwoFactor(resetting.id, password);
+                setTold(`Double authentification de ${resetting.username} réinitialisée.`);
+                setResetting(null);
+                load();
+              }}
+            />
+          </div>
+        </div>
+      )}
       {adding && (
         <NewUser busy={busy} mail={mail} problem={problem} onClose={() => { setAdding(false); setError(null); }} onCreate={(body) => run(async () => {
           const r = await auth.users.create(body);

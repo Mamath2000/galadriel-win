@@ -24,7 +24,7 @@ from ..mail.queue import mail_enabled
 from .limits import FailureLimiter, ip_key
 from .policy import ALLOWED_BEFORE_PASSWORD_CHANGE, authorize, level_of
 from .service import Accounts, AuthError, AuthService
-from .sessions import SessionService
+from .sessions import ENROLL, FULL, STAGES, TOTP, SessionService
 
 log = logging.getLogger("galadriel.auth")
 
@@ -72,6 +72,7 @@ def user_dto(user: User) -> dict:
         "created_at": user.created_at,
         "last_login_at": user.last_login_at,
         "notify_inbox": bool(user.notify_inbox),
+        "two_factor": user.totp_enabled_at is not None,
     }
 
 
@@ -81,31 +82,50 @@ def http_error(e: AuthError) -> HTTPException:
 
 
 def read_session(
-    auth: SessionService, settings: Settings, request: Request, cookie: str = COOKIE, *, touch: bool = True
+    auth: SessionService,
+    settings: Settings,
+    request: Request,
+    cookie: str = COOKIE,
+    *,
+    touch: bool = True,
+    stages: tuple[str, ...] = (FULL,),
 ) -> tuple | None:
-    """Compte et identifiant de la session du cookie, ou None. `touch=False` : ne compte pas comme une utilisation."""
+    """Compte et identifiant de la session du cookie, ou None. `touch=False` : ne compte pas comme une utilisation.
+    `stages` : étapes acceptées ; une session en attente est inconnue de tout ce qui ne le demande pas."""
     return auth.session_user(
         request.cookies.get(cookie),
         ip=client_ip(request, settings),
         user_agent=request.headers.get("user-agent"),
         background=not touch or request.headers.get(BACKGROUND_HEADER) == "1",
+        stages=stages,
     )
 
 
 def require_session(
-    auth: SessionService, settings: Settings, request: Request, pattern: str, cookie: str = COOKIE
+    auth: SessionService,
+    settings: Settings,
+    request: Request,
+    pattern: str,
+    cookie: str = COOKIE,
+    stages: tuple[str, ...] = (FULL,),
 ) -> Any:
     """Le compte connecté, posé dans `request.state` ; sinon 401, ou 403 si la requête vient d'un autre site ou si le
-    mot de passe temporaire est encore à remplacer."""
-    found = read_session(auth, settings, request, cookie)
+    mot de passe temporaire est encore à remplacer (après le second facteur, donc jamais dans une étape en attente)."""
+    found = read_session(auth, settings, request, cookie, stages=stages)
     if found is None:
+        if FULL not in stages and read_session(auth, settings, request, cookie, touch=False) is not None:
+            raise HTTPException(403, "forbidden")  # déjà connecté : cette étape est passée
         raise HTTPException(401, "unauthorized")
     user, session_id = found
     # l'attribut SameSite=Strict du cookie fait l'essentiel ; en plus, une requête qui modifie quelque chose et que
     # le navigateur dit venir d'un autre site est refusée
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "cross_site")
-    if user.must_change_password and (request.method, pattern) not in ALLOWED_BEFORE_PASSWORD_CHANGE:
+    if (
+        stages == (FULL,)
+        and user.must_change_password
+        and (request.method, pattern) not in ALLOWED_BEFORE_PASSWORD_CHANGE
+    ):
         raise HTTPException(403, "password_change_required")
     request.state.user = user
     request.state.session_id = session_id
@@ -155,7 +175,10 @@ def guard(auth: SessionService, settings: Settings, station: Callable[[str], Use
                 raise HTTPException(401, "invalid_station_token")
             request.state.user, request.state.session_id, request.state.station = user, None, True
             return
-        user = require_session(auth, settings, request, pattern)
+        stages = {"totp": (TOTP,), "enroll": (ENROLL,), "leaving": STAGES}.get(level, (FULL,))
+        user = require_session(auth, settings, request, pattern, stages=stages)
+        if level in ("totp", "enroll"):
+            return
         if not authorize(user.profile.value, method, pattern):
             raise HTTPException(403, "forbidden")
 
@@ -181,6 +204,10 @@ class Link(BaseModel):
 
 
 class LinkPassword(Link):
+    password: str = Field(max_length=1000)
+
+
+class Confirmation(BaseModel):
     password: str = Field(max_length=1000)
 
 
@@ -253,9 +280,10 @@ def create_session_router(
     *,
     cookie: str = COOKIE,
     dto: Callable[[Any], dict] = user_dto,
-    on_login: Callable[[Request, Response, Any], None] | None = None,
+    sign_in: Callable[[Request, Response, Any], dict] | None = None,
 ) -> APIRouter:
-    """Connexion, mot de passe et sessions du compte connecté."""
+    """Connexion, mot de passe et sessions du compte connecté. `sign_in` : ce qui suit un mot de passe juste (étapes de
+    la double authentification) ; sans lui (la console), la session s'ouvre aussitôt."""
     router = APIRouter()
 
     @router.get("/api/auth/status")
@@ -264,7 +292,9 @@ def create_session_router(
         créer par la console)."""
         found = auth.session_user(request.cookies.get(cookie), background=True)
         user = found[0] if found else None
+        steps = {} if sign_in is None else {"step": auth.stage_of(request.cookies.get(cookie))}
         return {
+            **steps,  # étape de la connexion en cours, pour survivre à un rechargement de la page
             "authenticated": user is not None,
             "user": dto(user) if user else None,
             "instance": auth.place(user) if user else None,
@@ -280,14 +310,14 @@ def create_session_router(
     @router.post("/api/auth/login")
     def login(body: Login, request: Request, response: Response):
         try:
-            user, token = auth.login(
-                body.username, body.password, ip_key(client_ip(request, settings)), request.headers.get("user-agent")
-            )
+            ip = ip_key(client_ip(request, settings))
+            user = auth.authenticate(body.username, body.password, ip)
+            if sign_in is not None:
+                return sign_in(request, response, user)
+            token, _ = auth.enter(user, ip, request.headers.get("user-agent"))
         except AuthError as e:
             raise http_error(e) from None
         set_session_cookie(auth, settings, request, response, token, cookie)
-        if on_login is not None:
-            on_login(request, response, user)
         return dto(user)
 
     @router.post("/api/auth/logout")
@@ -334,7 +364,7 @@ def create_session_router(
     return router
 
 
-def create_recovery_router(accounts: Accounts, settings: Settings) -> APIRouter:
+def create_recovery_router(accounts: Accounts, settings: Settings, sign_in: Callable[..., dict]) -> APIRouter:
     """« Mot de passe oublié » et liens reçus par e-mail (homelab#458), sans session : application frontale seulement.
     Le jeton d'un lien arrive dans le corps de la requête, jamais dans son adresse."""
     router = APIRouter()
@@ -371,13 +401,11 @@ def create_recovery_router(accounts: Accounts, settings: Settings) -> APIRouter:
 
     @router.post("/api/auth/link/password")
     def use_link(body: LinkPassword, request: Request, response: Response):
-        """Définit le mot de passe et connecte : la personne vient de prouver qu'elle lit l'adresse du compte."""
+        """Définit le mot de passe et connecte : la personne vient de prouver qu'elle lit l'adresse du compte. Lire ses
+        e-mails ne remplace pas le second facteur : il reste demandé (homelab#419)."""
         user = with_link(request, lambda: accounts.use_link(body.token, body.password))
-        token = accounts.open_session(user, ip_key(client_ip(request, settings)), request.headers.get("user-agent"))
-        set_session_cookie(accounts, settings, request, response, token)
         # l'e-mail « mot de passe changé » suffit
-        recognise_browser(accounts, settings, request, response, user, announce=False)
-        return user_dto(user)
+        return sign_in(request, response, user, announce=False, how="lien reçu par e-mail")
 
     return router
 
@@ -385,8 +413,13 @@ def create_recovery_router(accounts: Accounts, settings: Settings) -> APIRouter:
 ROLE_NAMES = {UserProfile.OWNER: "propriétaire", UserProfile.OPERATOR: "opérateur", UserProfile.READER: "lecteur"}
 
 
-def create_router(auth: AuthService, audit: Callable[[str, str], None] = lambda by, summary: None) -> APIRouter:
-    """Gestion des comptes de l'instance (propriétaire) ; `audit(qui, quoi)` inscrit chaque changement au journal."""
+def create_router(
+    auth: AuthService,
+    audit: Callable[[str, str], None] = lambda by, summary: None,
+    reset_two_factor: Callable[..., User] | None = None,
+) -> APIRouter:
+    """Gestion des comptes de l'instance (propriétaire) ; `audit(qui, quoi)` inscrit chaque changement au journal.
+    `reset_two_factor` : `TwoFactor.reset`."""
     router = APIRouter()
 
     @router.get("/api/users")
@@ -435,6 +468,14 @@ def create_router(auth: AuthService, audit: Callable[[str, str], None] = lambda 
         except AuthError as e:
             raise http_error(e) from None
         audit(acting.username, f"Lien de connexion envoyé à {user.username}")
+        return user_dto(user)
+
+    @router.post("/api/users/{user_id}/reset-2fa")
+    def reset_2fa(user_id: int, body: Confirmation, acting: CurrentUser):
+        """Téléphone perdu : retire la double authentification d'un autre compte, mot de passe du propriétaire
+        redonné."""
+        user = reset_two_factor(user_id, acting=acting, password=body.password)
+        audit(acting.username, f"Double authentification de {user.username} réinitialisée")
         return user_dto(user)
 
     return router

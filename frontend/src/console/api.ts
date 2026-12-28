@@ -10,6 +10,7 @@ export interface Owner {
   must_change_password: boolean;
   activated: boolean; // faux : invité, n'a pas encore choisi son mot de passe
   last_login_at: string | null;
+  two_factor: boolean; // double authentification activée (homelab#419)
 }
 
 export interface InstanceInfo {
@@ -136,6 +137,7 @@ export const hosting = {
   content: (id: string) => coded<{ files: number }>(`/api/instances/${id}/content`),
   remove: (id: string, confirm: string) => coded<{ moved_to: string }>(`/api/instances/${id}`, json("DELETE", { confirm })),
   sendLink: (id: string, owner: number) => coded<Owner>(`/api/instances/${id}/owners/${owner}/send-link`, { method: "POST" }),
+  resetTwoFactor: (id: string, owner: number) => coded<Owner>(`/api/instances/${id}/owners/${owner}/reset-2fa`, { method: "POST" }),
   mails: (background = false) => call<MailOverview>("/api/mails", background ? BACKGROUND : undefined),
   saveMailAccount: (body: MailAccount) => coded<MailOverview>("/api/mails/settings", json("PUT", body)),
   testMail: () => coded<{ ok: true }>("/api/mails/test", { method: "POST" }),

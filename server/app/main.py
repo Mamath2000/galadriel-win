@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import logging
 import os
-from functools import partial
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from .auth.api import create_recovery_router, create_session_router, guard, recognise_browser
+from .auth.api import create_recovery_router, create_session_router, guard
 from .auth.service import Accounts
+from .auth.twofactor import TwoFactor
+from .auth.twofactor_api import SignIn, create_account_router, create_step_router
+from .auth.vault import open_vault
 from .config import Settings
 from .db import Database
 from .errors import install_validation_handler
@@ -32,11 +34,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Deux bases communes, migrées au démarrage : registre, comptes et sessions ; lieux GeoNames (lus seulement).
     # Chaque instance a la sienne, ouverte par le hub.
     core = open_core(settings)
+    vault = open_vault(settings, core)  # double authentification (homelab#419) : refuse de démarrer sans la bonne clé
     geo = Database(settings.geo_url, "geo")
     geo.upgrade()
-    hub = Hub(core, geo, settings)
+    hub = Hub(core, geo, settings, vault)
     # Les comptes de toutes les instances, pour la connexion et les sessions seulement.
-    accounts = Accounts(core, idle_hours=settings.session_idle_hours, max_days=settings.session_max_days)
+    accounts = Accounts(core, **hub.account_options)
     accounts.purge_expired()
     hub.open_all()
     hub.freezer.start()  # gel d'une instance demandé par la sauvegarde (homelab#462)
@@ -51,10 +54,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Galadriel", version="0.1.0", dependencies=[Depends(guard(accounts, settings))])
     app.state.core, app.state.geo, app.state.auth, app.state.hub = core, geo, accounts, hub
     install_validation_handler(app)
-    app.include_router(
-        create_session_router(accounts, settings, on_login=partial(recognise_browser, accounts, settings))
-    )
-    app.include_router(create_recovery_router(accounts, settings))
+    two_factor, sign_in = TwoFactor(accounts, vault), SignIn(accounts, settings)
+    app.include_router(create_session_router(accounts, settings, sign_in=sign_in))
+    app.include_router(create_recovery_router(accounts, settings, sign_in))
+    app.include_router(create_step_router(sign_in, two_factor))
+    app.include_router(create_account_router(two_factor, settings))
     app.include_router(create_link_router(lambda: [served.shares for served in hub.all()], settings))
 
     @app.get("/api/health")

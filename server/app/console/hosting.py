@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from ..auth.service import AuthError, AuthService, clean_email
 from ..auth.sessions import utcnow
+from ..auth.twofactor import clear as clear_two_factor
 from ..backup import Freeze
 from ..config import Settings
 from ..db import Database, sqlite_url
@@ -253,6 +254,22 @@ class Hosting:
         self.record(by, "password_reset", user.instance_id, f"Mot de passe de {user.username} réinitialisé")
         return password
 
+    def reset_two_factor(self, user: User, *, by: str | None = None) -> User:
+        """Retire la double authentification d'un compte (téléphone et codes de secours perdus) et ferme ses sessions ;
+        son mot de passe reste le même. N'a pas besoin de la clé `GALADRIEL_TOTP_KEY`."""
+        with self.core.session() as s:
+            row = s.get(User, user.id)
+            if row is None:
+                raise AuthError("user_not_found", 404)
+            clear_two_factor(s, row)
+        summary = f"Double authentification de {row.username} réinitialisée"
+        self.record(by, "two_factor_reset", row.instance_id, summary)
+        self._wake()
+        return row
+
+    def reset_owner_two_factor(self, instance_id: str, user_id: int, *, by: str | None = None) -> User:
+        return self.reset_two_factor(self._owner(instance_id, user_id), by=by)
+
     def _disks(self) -> list[dict]:
         """Place des disques qui portent les instances, la boîte d'arrivée et les archives ; un disque commun n'est
         donné qu'une fois, le premier étant celui des instances."""
@@ -307,4 +324,5 @@ def owner_dto(user: User) -> dict:
         "must_change_password": bool(user.must_change_password),
         "activated": user.password_hash is not None,  # faux : invité, n'a pas encore choisi son mot de passe
         "last_login_at": user.last_login_at,
+        "two_factor": user.totp_enabled_at is not None,
     }

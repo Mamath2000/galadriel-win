@@ -69,9 +69,9 @@ def test_anonymous_gets_401_everywhere_except_the_public_routes(app):
 
 
 LEVELS = {
-    "reader": ("public", "session", "shared", "reader"),
-    "operator": ("public", "session", "shared", "reader", "operator"),
-    "owner": ("public", "session", "shared", "station", "reader", "operator", "owner"),
+    "reader": ("public", "leaving", "session", "shared", "reader"),
+    "operator": ("public", "leaving", "session", "shared", "reader", "operator"),
+    "owner": ("public", "leaving", "session", "shared", "station", "reader", "operator", "owner"),
 }
 
 
@@ -83,7 +83,7 @@ def test_each_role_reaches_its_routes_and_is_refused_the_others(app, role):
         if ROUTES[(method, pattern)] in LEVELS[role]:
             assert r.status_code not in (401, 403), (method, pattern, r.status_code)
         else:
-            assert r.status_code == 403, (method, pattern, r.status_code)
+            assert r.status_code == 403, (method, pattern, r.status_code)  # dont les étapes de connexion (homelab#419)
 
 
 def test_what_separates_the_three_roles():

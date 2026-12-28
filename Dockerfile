@@ -12,7 +12,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY server/pyproject.toml ./
 COPY server/app ./app
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[server]"
 # Deux interfaces séparées : le processus de Galadriel, exposé, ne sert rien de la console
 COPY --from=web /web/dist /app/static
 COPY --from=web /web/dist-console /app/static-console
