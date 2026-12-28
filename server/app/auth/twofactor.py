@@ -1,5 +1,5 @@
 """Double authentification des comptes d'instance (homelab#419) : application d'authentification (TOTP), codes de
-secours, appareils de confiance.
+secours, appareils de confiance. Clés d'accès : `passkeys.py`.
 
 Deux services s'en servent : l'application frontale (étapes de connexion, « Mon compte ») et celle de chaque instance
 (réinitialisation d'un compte par son propriétaire). `clear` sert aussi à la console, qui n'a pas la clé.
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..db.core import AuthSession, InstanceRecord, RecoveryCode, User
 from ..mail.queue import enqueue
 from ..mail.templates import TWO_FACTOR_OFF, TWO_FACTOR_ON, TWO_FACTOR_RESET, when_text
-from . import devices, totp
+from . import devices, passkeys, totp
 from .service import Accounts
 from .sessions import AuthError
 from .vault import Vault, VaultError
@@ -30,6 +30,7 @@ def clear(s: Session, user: User) -> None:
     for table in (RecoveryCode, AuthSession):
         s.execute(delete(table).where(table.user_id == user.id))
     devices.forget(s, user.id)
+    passkeys.clear(s, user.id)
     enqueue(s, TWO_FACTOR_RESET, user, {"when": when_text()})
 
 
@@ -182,7 +183,8 @@ class TwoFactor:
 
     def reset(self, user_id: int, *, acting: User, password: str | None) -> User:
         """Le propriétaire retire le second facteur d'un autre compte de son instance (téléphone perdu)."""
-        self._need_vault()
+        if self.accounts.local:
+            raise AuthError("two_factor_unavailable", 409)
         user = self.accounts.get_user(user_id)  # d'une autre instance : introuvable
         if user.id == acting.id:
             raise AuthError("cannot_reset_self", 409)

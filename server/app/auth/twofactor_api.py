@@ -20,6 +20,7 @@ from .api import (
     user_dto,
 )
 from .limits import ip_key
+from .passkeys import Passkeys
 from .service import Accounts
 from .sessions import FULL, AuthError
 from .twofactor import TwoFactor
@@ -27,6 +28,14 @@ from .twofactor import TwoFactor
 
 class Code(BaseModel):
     code: str = Field(max_length=40)  # de l'application, ou de secours
+
+
+class Credential(BaseModel):
+    credential: dict  # réponse du navigateur, vérifiée par `webauthn`
+
+
+class NewPasskey(Credential):
+    name: str = Field(max_length=60)
 
 
 class Password(BaseModel):
@@ -146,4 +155,38 @@ def create_account_router(two_factor: TwoFactor, settings: Settings) -> APIRoute
     return router
 
 
-__all__ = ["SignIn", "create_account_router", "create_step_router"]
+def create_passkey_router(passkeys: Passkeys, sign_in: SignIn, settings: Settings) -> APIRouter:
+    """Clés d'accès : connexion sans identifiant, puis « Mon compte »."""
+    router = APIRouter()
+
+    @router.post("/api/auth/passkey/options")
+    def login_options(request: Request):
+        return passkeys.start_login(ip_key(client_ip(request, settings)))
+
+    @router.post("/api/auth/passkey")
+    def login(body: Credential, request: Request, response: Response):
+        user = passkeys.login(body.credential, ip_key(client_ip(request, settings)))
+        return sign_in(request, response, user, factor=True, how="clé d'accès")
+
+    @router.get("/api/account/passkeys")
+    def listing(user: CurrentUser):
+        return {"origin": passkeys.origin(), "passkeys": passkeys.listing(user)}
+
+    @router.post("/api/account/passkeys/options")
+    def options(body: Password, user: CurrentUser):
+        return passkeys.start_adding(user, body.password)
+
+    @router.post("/api/account/passkeys", status_code=201)
+    def add(body: NewPasskey, user: CurrentUser):
+        passkeys.add(user, body.name, body.credential)
+        return {"ok": True}
+
+    @router.delete("/api/account/passkeys/{passkey_id}")
+    def remove(passkey_id: str, user: CurrentUser):
+        passkeys.remove(user, passkey_id)
+        return {"ok": True}
+
+    return router
+
+
+__all__ = ["create_passkey_router", "SignIn", "create_account_router", "create_step_router"]

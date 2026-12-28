@@ -1,3 +1,4 @@
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import { call, json } from "../library/api";
 
 /** Rôle d'un compte dans son instance (homelab#460) : propriétaire, opérateur, lecteur. */
@@ -50,6 +51,12 @@ export interface Security {
   devices: { id: string; created_at: string; last_used_at: string; expires_at: string; ip: string | null; user_agent: string | null }[];
 }
 
+/** Clés d'accès du compte connecté ; `origin` : la seule adresse où elles servent, s'il y en a une. */
+export interface Passkeys {
+  origin: string | null;
+  passkeys: { id: string; name: string; created_at: string; last_used_at: string | null }[];
+}
+
 /** Ce que montre la page d'un lien reçu par e-mail. */
 export interface LinkInfo {
   activated: boolean; // faux : invitation ; vrai : nouveau mot de passe
@@ -62,6 +69,7 @@ export interface LinkInfo {
 export interface AuthStatus {
   authenticated: boolean;
   step?: Step | null; // étape en cours ; absente dans la console
+  passkey_origin?: string | null; // adresse où les clés d'accès servent (homelab#419)
   user: Me | null;
   instance: string | null; // nom de l'instance du compte connecté
   no_accounts: boolean;
@@ -122,6 +130,12 @@ export const auth = {
   totpDisable: (password: string) => coded<{ ok: true }>("/api/account/totp/disable", json("POST", { password })),
   recoveryCodes: (password: string) => coded<{ recovery_codes: string[] }>("/api/account/recovery-codes", json("POST", { password })),
   forgetDevice: (id: string) => coded<{ ok: true }>(`/api/account/devices/${id}`, { method: "DELETE" }),
+  passkeyLoginOptions: () => coded<PublicKeyCredentialRequestOptionsJSON>("/api/auth/passkey/options", { method: "POST" }),
+  passkeyLogin: (credential: AuthenticationResponseJSON) => coded<SignIn>("/api/auth/passkey", json("POST", { credential })),
+  passkeys: () => call<Passkeys>("/api/account/passkeys"),
+  passkeyOptions: (password: string) => coded<PublicKeyCredentialCreationOptionsJSON>("/api/account/passkeys/options", json("POST", { password })),
+  addPasskey: (name: string, credential: RegistrationResponseJSON) => coded<{ ok: true }>("/api/account/passkeys", json("POST", { name, credential })),
+  removePasskey: (id: string) => coded<{ ok: true }>(`/api/account/passkeys/${id}`, { method: "DELETE" }),
   sessions: () => call<SessionInfo[]>("/api/account/sessions"),
   closeSession: (id: string) => coded<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   notifications: (inbox: boolean) => coded<{ inbox: boolean }>("/api/account/notifications", json("PUT", { inbox })),
@@ -149,6 +163,12 @@ const MESSAGES: Record<string, string> = {
   two_factor_unreadable: "Votre double authentification est illisible sur le serveur : utilisez un code de secours, ou faites-la réinitialiser.",
   cannot_reset_self: "Pour votre propre compte, passez par Mon compte.",
   device_not_found: "Appareil introuvable.",
+  passkeys_unavailable: "Les clés d'accès ne sont pas disponibles sur ce serveur.",
+  passkey_expired: "Demande expirée : recommencez.",
+  invalid_passkey: "Clé d'accès refusée.",
+  passkey_known: "Cette clé d'accès est déjà enregistrée.",
+  passkey_not_found: "Clé d'accès introuvable.",
+  passkey_password_first: "Un mot de passe temporaire est à remplacer : connectez-vous avec lui.",
   too_many_attempts: "Trop de tentatives.",
   password_too_short: "Le mot de passe doit faire au moins 12 caractères.",
   password_too_common: "Ce mot de passe figure dans une liste de mots de passe divulgués : choisissez-en un autre.",

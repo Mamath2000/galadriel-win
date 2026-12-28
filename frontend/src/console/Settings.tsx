@@ -54,6 +54,10 @@ export function Settings() {
                   Celle que voient les proches : les liens des e-mails en partent.
                   {saved.default_public_url && ` Vide : ${saved.default_public_url} (GALADRIEL_PUBLIC_URL).`}
                 </span>
+                {url.trim() !== saved.public_url && saved.public_url && (
+                  <span className="hint" role="status">Changer d'adresse rend inutilisables les clés d'accès déjà ajoutées par les comptes : chacun devra en créer de nouvelles.</span>
+                )}
+                <span className="hint">Les clés d'accès (connexion sans mot de passe) sont liées à cette adresse : elle doit être enregistrée ici, en https.</span>
               </label>
               <label>
                 Scans de bibliothèque simultanés

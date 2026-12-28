@@ -5,6 +5,7 @@ import "../settings/settings.css";
 import { auth, authMessage, ROLE_LABEL, type SessionInfo } from "./api";
 import { useAuth } from "./AuthProvider";
 import { PasswordForm } from "./PasswordForm";
+import { Passkeys } from "./Passkeys";
 import { Security } from "./Security";
 
 const when = (iso: string) => new Date(iso + "Z").toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
@@ -48,6 +49,7 @@ export function Account() {
         <div className="ac-col ac-wide">
           {staff && <MyPhone />}
           <Security key={changed} onChange={load} />
+          <Passkeys />
           <section className="ph-card" aria-labelledby="ac-sessions">
             <h2 id="ac-sessions">Sessions ouvertes</h2>
             {error && <p className="error" role="alert">{error}</p>}

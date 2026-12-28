@@ -52,6 +52,9 @@ _add("public", "POST", "/api/auth/login")
 # Mot de passe oublié et liens reçus par e-mail (homelab#458) : le jeton du lien fait foi, essais limités par adresse.
 _add("public", "POST", "/api/auth/forgot", "/api/auth/link", "/api/auth/link/password")
 
+# Clés d'accès (homelab#419) : la clé signe un défi à usage unique ; demandes limitées par adresse.
+_add("public", "POST", "/api/auth/passkey", "/api/auth/passkey/options")
+
 # Double authentification (homelab#419) : étapes de connexion, puis « Mon compte ».
 _add("totp", "POST", "/api/auth/totp")
 _add("enroll", "POST", "/api/auth/enroll/setup", "/api/auth/enroll/enable")
@@ -62,6 +65,9 @@ _add("session", "GET", "/api/auth/me", "/api/account/sessions", "/api/account/se
 _add("session", "DELETE", "/api/account/sessions/{session_id}", "/api/account/devices/{trusted_id}")
 _add("session", "POST", "/api/auth/trust", "/api/account/recovery-codes")
 _add("session", "POST", "/api/account/totp/setup", "/api/account/totp/enable", "/api/account/totp/disable")
+_add("session", "GET,POST", "/api/account/passkeys")
+_add("session", "POST", "/api/account/passkeys/options")
+_add("session", "DELETE", "/api/account/passkeys/{passkey_id}")
 
 # Partages (homelab#426, #427). L'ouverture d'un lien secret est publique : le jeton est dans le corps, le mot de passe
 # et la limitation des essais sont contrôlés par la route. Les routes `/api/shared/{id}/*` laissent la garde du

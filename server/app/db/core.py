@@ -15,7 +15,7 @@ import enum
 import re
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, false, func, true
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, false, func, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .base import enum_type, metadata
@@ -128,6 +128,33 @@ class TrustedDevice(CoreBase):
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(256))
+
+
+class Passkey(CoreBase):
+    """Clé d'accès (WebAuthn, homelab#419) : la partie publique seulement. `id` : empreinte de l'identifiant de la
+    clé."""
+
+    __tablename__ = "passkey"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int] = mapped_column(Integer)  # compteur de l'appareil ; 0 s'il n'en tient pas
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WebauthnChallenge(CoreBase):
+    """Défi en cours, par son empreinte : il ne sert qu'une fois, pour cet usage et ce compte (aucun : connexion)."""
+
+    __tablename__ = "webauthn_challenge"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(8))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
 class Manager(CoreBase):

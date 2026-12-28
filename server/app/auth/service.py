@@ -12,11 +12,11 @@ import re
 from collections.abc import Callable
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db import Database
-from ..db.core import AuthSession, InstanceRecord, KnownBrowser, User, UserProfile
+from ..db.core import AuthSession, InstanceRecord, KnownBrowser, User, UserProfile, WebauthnChallenge
 from ..mail import links
 from ..mail.queue import enqueue
 from ..mail.templates import INVITE, NEW_LOGIN, PASSWORD_CHANGED, RESET, browser_name, when_text
@@ -104,6 +104,7 @@ class Accounts(SessionService):
         """Par tous les chemins : les liens reçus et les appareils de confiance ne valent plus (homelab#419)."""
         links.revoke(s, user.id)
         devices.forget(s, user.id)
+        s.execute(delete(WebauthnChallenge).where(WebauthnChallenge.user_id == user.id))  # clé en cours d'ajout
         if user.totp_enabled_at is None:
             user.totp_secret = None  # activation commencée avec l'ancien mot de passe
         if announce:

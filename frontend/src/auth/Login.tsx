@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { auth, authMessage, type AuthStatus } from "./api";
 import { Brand } from "./Brand";
 import { Forgot } from "./Forgot";
+import { PasskeyLogin, passkeysHere } from "./Passkeys";
 
 interface Props {
   status: AuthStatus | null;
@@ -70,6 +71,7 @@ export function Login({ status: given, onLogin, badge, noAccounts }: Props) {
         <button className="btn primary wide" type="submit" disabled={busy || !username || !password}>
           {busy ? "Connexion…" : "Se connecter"}
         </button>
+        {passkeysHere(status?.passkey_origin) && <PasskeyLogin onLogin={onLogin} />}
         {/* pas dans la console : un gestionnaire se dépanne en ligne de commande, sur le serveur */}
         {status?.mail && !badge && (
           <button className="auth-link" type="button" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>

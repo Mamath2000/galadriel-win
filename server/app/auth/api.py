@@ -281,9 +281,11 @@ def create_session_router(
     cookie: str = COOKIE,
     dto: Callable[[Any], dict] = user_dto,
     sign_in: Callable[[Request, Response, Any], dict] | None = None,
+    passkey_origin: Callable[[], str | None] = lambda: None,
 ) -> APIRouter:
     """Connexion, mot de passe et sessions du compte connecté. `sign_in` : ce qui suit un mot de passe juste (étapes de
-    la double authentification) ; sans lui (la console), la session s'ouvre aussitôt."""
+    la double authentification) ; sans lui (la console), la session s'ouvre aussitôt. `passkey_origin` : adresse où
+    les clés d'accès servent, s'il y en a une."""
     router = APIRouter()
 
     @router.get("/api/auth/status")
@@ -292,7 +294,9 @@ def create_session_router(
         créer par la console)."""
         found = auth.session_user(request.cookies.get(cookie), background=True)
         user = found[0] if found else None
-        steps = {} if sign_in is None else {"step": auth.stage_of(request.cookies.get(cookie))}
+        steps = {}
+        if sign_in is not None:
+            steps = {"step": auth.stage_of(request.cookies.get(cookie)), "passkey_origin": passkey_origin()}
         return {
             **steps,  # étape de la connexion en cours, pour survivre à un rechargement de la page
             "authenticated": user is not None,

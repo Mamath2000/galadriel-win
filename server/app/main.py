@@ -15,9 +15,10 @@ from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from .auth.api import create_recovery_router, create_session_router, guard
+from .auth.passkeys import Passkeys
 from .auth.service import Accounts
 from .auth.twofactor import TwoFactor
-from .auth.twofactor_api import SignIn, create_account_router, create_step_router
+from .auth.twofactor_api import SignIn, create_account_router, create_passkey_router, create_step_router
 from .auth.vault import open_vault
 from .config import Settings
 from .db import Database
@@ -55,10 +56,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.core, app.state.geo, app.state.auth, app.state.hub = core, geo, accounts, hub
     install_validation_handler(app)
     two_factor, sign_in = TwoFactor(accounts, vault), SignIn(accounts, settings)
-    app.include_router(create_session_router(accounts, settings, sign_in=sign_in))
+    passkeys = Passkeys(accounts)
+    app.include_router(create_session_router(accounts, settings, sign_in=sign_in, passkey_origin=passkeys.origin))
     app.include_router(create_recovery_router(accounts, settings, sign_in))
     app.include_router(create_step_router(sign_in, two_factor))
     app.include_router(create_account_router(two_factor, settings))
+    app.include_router(create_passkey_router(passkeys, sign_in, settings))
     app.include_router(create_link_router(lambda: [served.shares for served in hub.all()], settings))
 
     @app.get("/api/health")

@@ -17,6 +17,8 @@ const KIND: Record<string, string> = {
   two_factor_on: "Double authentification activée",
   two_factor_off: "Double authentification désactivée",
   two_factor_reset: "Double authentification réinitialisée",
+  passkey_added: "Clé d'accès ajoutée",
+  passkey_removed: "Clé d'accès retirée",
   test: "E-mail de test",
 };
 const SECURITY: Record<string, string> = { ssl: "SSL/TLS", starttls: "STARTTLS", none: "Aucun" };

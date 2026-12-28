@@ -34,7 +34,7 @@ from PIL import Image
 from app.auth.policy import EDITOR_ONLY, ROUTES
 from app.auth.sessions import utcnow
 from app.config import Settings
-from app.db.core import SyncDevice, SyncFolder, SyncState, TrustedDevice, User
+from app.db.core import Passkey, SyncDevice, SyncFolder, SyncState, TrustedDevice, User
 from app.mail.queue import set_enabled
 from app.main import create_app
 from app.people import engine
@@ -63,6 +63,11 @@ SKIP = {
     ("POST", "/api/account/totp/enable"),
     ("POST", "/api/account/totp/disable"),
     ("POST", "/api/account/recovery-codes"),
+    # Clés d'accès (homelab#419) : une signature est nécessaire ; tests/test_passkeys.py.
+    ("POST", "/api/auth/passkey"),
+    ("POST", "/api/auth/passkey/options"),
+    ("POST", "/api/account/passkeys"),
+    ("POST", "/api/account/passkeys/options"),
 }
 
 
@@ -161,6 +166,8 @@ def fill(app, name: str) -> dict:
         admin_id = s.query(User.id).filter(User.username == f"admin-{name}").scalar()
         dates = {"created_at": utcnow(), "last_used_at": utcnow(), "expires_at": utcnow() + timedelta(days=30)}
         s.add(TrustedDevice(id=f"appareil-{name}", user_id=admin_id, **dates))
+        key = {"credential_id": name.encode(), "public_key": b"", "sign_count": 0, "created_at": utcnow()}
+        s.add(Passkey(id=f"cle-{name}", user_id=admin_id, name=mark, **key))
         op_id = s.query(User.id).filter(User.username == f"op-{name}").scalar()
         s.add(SyncDevice(device_id=phone, instance_id=name, user_id=op_id, name=mark, added_at=utcnow()))
         s.flush()
@@ -197,6 +204,7 @@ def fill(app, name: str) -> dict:
             "session_id": admin.get("/api/account/sessions").json()[0]["id"],
             "device_id": phone,
             "trusted_id": f"appareil-{name}",
+            "passkey_id": f"cle-{name}",
             "person_id": person["id"],
             "group_id": lone[0]["id"],
             "face_id": lone[0]["faces"][0]["id"],
@@ -367,10 +375,9 @@ def snapshot(app, world: dict) -> dict:
             c.execute(f"SELECT * FROM {table} WHERE instance_id = ? ORDER BY 1", (name,)).fetchall()
             for table in ("sync_instance", "sync_pairing", "sync_device", "sync_folder", "sync_station")
         ]
-        trusted = c.execute(
-            'SELECT id FROM trusted_device WHERE user_id IN (SELECT id FROM "user" WHERE instance_id = ?)', (name,)
-        ).fetchall()
-    sessions += trusted
+        for table in ("trusted_device", "passkey"):
+            mine = f'SELECT id FROM {table} WHERE user_id IN (SELECT id FROM "user" WHERE instance_id = ?)'
+            sessions += c.execute(mine, (name,)).fetchall()
     return {"files": files, "rows": rows, "users": users, "sessions": sessions, "mails": mails, "sync": sync}
 
 

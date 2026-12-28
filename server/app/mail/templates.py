@@ -19,6 +19,7 @@ INBOX_WAITING = "inbox_waiting"
 SYNC_DEVICE = "sync_device"
 SYNC_STATION = "sync_station"
 TWO_FACTOR_ON, TWO_FACTOR_OFF, TWO_FACTOR_RESET = "two_factor_on", "two_factor_off", "two_factor_reset"
+PASSKEY_ADDED, PASSKEY_REMOVED = "passkey_added", "passkey_removed"
 
 INVITE_DAYS = 7  # validité d'un lien d'activation
 RESET_HOURS = 1  # validité d'un lien de mot de passe oublié
@@ -226,6 +227,27 @@ def _two_factor_reset(c: Context) -> Draft:
     )
 
 
+def _passkey(c: Context, what: str, otherwise: str) -> Draft:
+    return Draft(
+        subject=f"Clé d'accès {what}",
+        title=f"Clé d'accès {what}",
+        paragraphs=[
+            f"la clé d'accès « {one_line(c.params.get('name'), 60)} » de votre compte Galadriel ({c.username}) vient "
+            f"d'être {what}, le {c.params.get('when')}.",
+            f"Ce n'était pas vous ? {otherwise}",
+        ],
+        button=("Ouvrir Galadriel", c.url),
+    )
+
+
+def _passkey_added(c: Context) -> Draft:
+    return _passkey(c, "ajoutée", "Retirez-la tout de suite dans Mon compte, puis changez votre mot de passe.")
+
+
+def _passkey_removed(c: Context) -> Draft:
+    return _passkey(c, "retirée", "Changez votre mot de passe : cela ferme toutes les autres sessions.")
+
+
 def _test(c: Context) -> Draft:
     return Draft(
         subject="E-mail de test",
@@ -253,6 +275,8 @@ KINDS: dict[str, Callable[[Context], Draft]] = {
     TWO_FACTOR_ON: _two_factor_on,
     TWO_FACTOR_OFF: _two_factor_off,
     TWO_FACTOR_RESET: _two_factor_reset,
+    PASSKEY_ADDED: _passkey_added,
+    PASSKEY_REMOVED: _passkey_removed,
     TEST: _test,
 }
 
