@@ -651,12 +651,16 @@ def with_a_code(tmp: Path) -> None:
             early.cancel()
             last._expire(last._session)  # minuteur en avance, comme sous Windows : la fermeture reste prévue
             assert last._session is not None and last._expiry is not early
+            forgotten = last._session
             wait("session en attente expirée", lambda: last._session is None, 20)
+            wrong = {"code": "000000"}
+            wait("fermée sur le serveur", lambda: forgotten.call("POST", "/api/auth/totp", wrong)[0] == 401, 20)
         finally:
             station.OwnerSession.LIFETIME = real
         late = last.pair(server.base, "proprietaire", PASSWORD, False, recovery[1])
         assert late["code"] == "login_expired" and not late["ok"], late
         for link in links:
+            link.stop()  # Windows refuse de lire la base d'un Syncthing qui tourne
             no_password_on_disk(link.home)
         print("OK session en attente fermée à l'abandon et à l'expiration ; mot de passe écrit nulle part")
     except BaseException:
