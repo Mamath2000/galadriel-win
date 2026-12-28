@@ -20,6 +20,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **E-mail des photos en attente** : plus de bouton « Ouvrir l'atelier », qui menait au site, où l'atelier est fermé : il est dans GalWin. (homelab#472)
 - **Publier, dossier illisible** : les photos d'un dossier ou d'un fichier présent mais illisible étaient annoncées comme supprimées. Elles gardent l'état de la dernière publication, et l'écran nomme ce qui n'a pas pu être lu.
 - **Scan, dossier remplacé par un autre** : un dossier supprimé, puis un autre renommé à sa place avec les mêmes noms de photos, faisait échouer tout le scan.
 - **Scan, dossier illisible** : les photos d'un dossier ou d'un fichier présent mais illisible (droits, coupure réseau, verrou) étaient retirées de l'index sans un mot, comme si elles avaient été supprimées. Elles y restent, et le scan le signale dans ses erreurs. Les fichiers n'ont jamais été touchés.

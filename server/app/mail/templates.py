@@ -137,7 +137,6 @@ def _inbox_waiting(c: Context) -> Draft:
         else "Une photo attend dans la boîte d'arrivée",
         title="Des photos à ranger",
         paragraphs=[f"{what} dans la boîte d'arrivée de la photothèque « {c.instance} »{where}."],
-        button=("Ouvrir l'atelier", f"{c.url}/#/atelier"),
         footer="Un seul e-mail par jour, et seulement quand de nouvelles photos sont arrivées. Pour ne plus le "
         "recevoir : Mon compte, dans Galadriel.",
     )

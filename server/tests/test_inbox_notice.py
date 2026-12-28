@@ -124,5 +124,6 @@ def test_the_message_has_counts_and_no_file_name():
         name="Alice", username="alice", url="https://gal.example", instance="Famille", params={"photos": 12, "lots": 3}
     )
     subject, text, page = render(INBOX_WAITING, c)
-    assert "12 photos attendent" in text and "3 lots" in text and "https://gal.example/#/atelier" in text
+    assert "12 photos attendent" in text and "3 lots" in text
+    assert "https://" not in text and "/#/atelier" not in page  # l'atelier est dans GalWin, pas sur le site
     assert subject == "Des photos attendent dans la boîte d'arrivée"
