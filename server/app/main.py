@@ -29,6 +29,17 @@ from .registry import open_core
 from .shares import create_link_router
 
 
+class Interface(StaticFiles):
+    """L'interface construite. La page est revalidée à chaque ouverture : sans cela, le navigateur peut afficher des
+    heures durant celle d'avant une mise à jour (homelab#419). Ses fichiers ont une empreinte dans leur nom."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        if str(args[0] if args else kwargs["full_path"]).endswith(".html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.check_writable()
@@ -72,5 +83,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     static = os.environ.get("GALADRIEL_STATIC")
     if static and Path(static).is_dir():
-        app.mount("/", StaticFiles(directory=static, html=True), name="web")
+        app.mount("/", Interface(directory=static, html=True), name="web")
     return app

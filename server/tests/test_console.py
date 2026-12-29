@@ -381,6 +381,7 @@ def test_the_page_is_served_at_the_root(blank, tmp_path, monkeypatch):
     (static / "assets" / "a.js").write_text("1")
     monkeypatch.setenv("GALADRIEL_CONSOLE_STATIC", str(static))
     anonymous = TestClient(create_app(blank))
-    assert "Console" in anonymous.get("/").text
+    page = anonymous.get("/")
+    assert "Console" in page.text and page.headers["cache-control"] == "no-cache"
     assert anonymous.get("/assets/a.js").status_code == 200
     assert anonymous.get("/api/instances").status_code == 401

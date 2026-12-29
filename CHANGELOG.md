@@ -4,6 +4,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Corrigé
+
+- **GalWin : relier un PC quand le compte a la double authentification.** Après une mise à jour, la fenêtre pouvait garder l'ancienne page en mémoire pendant des heures : « Relier ce PC » ne demandait pas le code et ne disait rien. La fenêtre ouvre maintenant toujours la page de sa version ; le site et la console vérifient aussi la leur à chaque ouverture. (homelab#419)
+
+## 1.1.1 - 2026-12-29
+
 ### Ajouté
 
 - **Double authentification obligatoire** : dans Paramètres › Sécurité, le propriétaire peut l'imposer à tous les comptes de sa photothèque, une fois que chacun l'a activée (l'écran nomme ceux qui manquent), et régler la durée des appareils de confiance, de 1 à 90 jours. Ensuite, un nouveau compte l'active à sa première connexion. L'écran Utilisateurs montre qui l'a. Un propriétaire qui a la double authentification redonne son mot de passe pour nommer un autre propriétaire ou changer l'adresse d'un propriétaire. Voir [Comptes](docs/comptes.md#double-authentification). (homelab#419)
