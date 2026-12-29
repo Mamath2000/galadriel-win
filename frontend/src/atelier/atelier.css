@@ -380,7 +380,12 @@ p.at-warn { margin: 0; }
 .at-arrival.on { border-color: var(--accent); }
 .at-arrival h2 { margin: 0 0 4px; font-size: 18px; }
 .at-arrival-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.at-arrival .at-grow { display: flex; flex-direction: column; gap: 4px; }
+.at-arrival .at-grow { flex-basis: 260px; }
+/* provenance des photos : téléphones ou boîte d'arrivée */
+.at-origin { flex: none; width: 104px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; text-align: center; color: var(--text-2); }
+.at-origin svg { box-sizing: content-box; padding: 10px; border-radius: 12px; background: var(--active); }
+.at-origin.mobile { color: #8fbcf0; }
+.at-origin.mobile svg { background: #182536; }
 .at-strip { flex: none; padding: 8px 20px 12px; display: flex; gap: 6px; justify-content: center; overflow: hidden; }
 .at-strip-track { display: flex; width: max-content; animation: at-strip 30s linear infinite; }
 .at-strip-track .tile { width: 96px; height: 96px; flex: none; margin-right: 8px; border-radius: 6px; }

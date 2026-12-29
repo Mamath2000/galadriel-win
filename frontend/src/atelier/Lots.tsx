@@ -139,6 +139,23 @@ function transferTime(iso: string | null): string {
   return `le ${at.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} vers ${time}`;
 }
 
+const ORIGINS = {
+  mobile: { label: "Mobile", icon: <><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></> },
+  inbox: { label: "Boîte d'arrivée", icon: <><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1.5 3h5L16 13h5" /></> },
+};
+
+/** D'où viennent les photos d'un encart : pastille avec l'icône, et son nom. */
+function Origin({ from }: { from: keyof typeof ORIGINS }) {
+  return (
+    <div className={`at-origin ${from}`}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {ORIGINS[from].icon}
+      </svg>
+      <span>{ORIGINS[from].label}</span>
+    </div>
+  );
+}
+
 /** GalWin relié à un serveur (homelab#514) : les photos des téléphones encore en route, étape par étape. Rien quand il
  * n'y a rien en attente. */
 function ServerPanel({ state: s, asking, onProcess }: { state: ServerInbox; asking: boolean; onProcess: () => void }) {
@@ -151,14 +168,15 @@ function ServerPanel({ state: s, asking, onProcess }: { state: ServerInbox; aski
         : `transfert automatique ${transferTime(s.transfer_at)}`;
     lines.push(`${files(s.waiting)} ${s.waiting > 1 ? "reçus" : "reçu"} sur le serveur, ${next}`);
   }
-  if (s.receiving > 0) lines.push(`${files(s.receiving)} en cours de réception sur le serveur`);
-  if (s.sending > 0) lines.push(`${files(s.sending)} en cours d'envoi vers ce PC`);
+  if (s.receiving > 0) lines.push(`Réception de ${files(s.receiving)} sur le serveur`);
+  if (s.sending > 0) lines.push(`Réception de ${files(s.sending)} sur ce PC`);
   if (s.problem) lines.push(`${s.problem} Les photos des téléphones arriveront à son retour.`);
   if (s.unreadable > 0) lines.push(`${files(s.unreadable)} ${s.unreadable > 1 ? "illisibles ou incomplets, restés" : "illisible ou incomplet, resté"} sur le serveur`);
   if (lines.length === 0) return null;
   return (
     <section className="at-arrival" aria-label="Photos en attente sur le serveur">
       <div className="at-arrival-head">
+        <Origin from="mobile" />
         <div className="at-grow" role="status">
           <h2>{lines[0]}</h2>
           {lines.slice(1).map((l) => <span key={l} className="at-meta">{l}</span>)}
@@ -194,6 +212,7 @@ function InboxPanel({ inbox, job, starting, onAnalyze }: { inbox: InboxLot[] | n
   return (
     <section className={`at-arrival${count > 0 || job ? " on" : ""}`} aria-label="Boîte d'arrivée">
       <div className="at-arrival-head">
+        <Origin from="inbox" />
         <div className="at-grow">
           <h2 role="status">{title}</h2>
           <span className="at-meta">
