@@ -27,7 +27,7 @@ from .store import REFUSED, Store
 
 log = logging.getLogger("galadriel.duplicates")
 
-THRESHOLD = 0.40  # ressemblance à partir de laquelle on prévient, à régler sur les vraies photos
+THRESHOLD = 0.40  # ressemblance à partir de laquelle l'atelier prévient ; l'écran Doublons peut demander plus
 MAX_PAIRS = 100_000  # paires gardées, les plus ressemblantes : au-delà, la bibliothèque a un autre problème
 SHOWN = 4  # photos de la bibliothèque montrées pour une photo de l'atelier
 STALE = 20.0  # secondes entre deux relectures des empreintes de la bibliothèque pendant leur calcul
@@ -300,12 +300,13 @@ class Duplicates:
                 out[eid] = twins
         return out
 
-    def pairs(self, limit: int) -> dict:
+    def pairs(self, limit: int, min_score: float = THRESHOLD) -> dict:
         """Paires de photos de la bibliothèque qui se ressemblent, les plus ressemblantes d'abord, sans celles que
-        l'utilisateur a refusées. `total` : toutes les paires ; `pairs` : les premières."""
+        l'utilisateur a refusées ni celles sous `min_score`. `total` : toutes ces paires ; `pairs` : les premières."""
         if not self.store.exists():
             return {"total": 0, "pairs": []}
         known, hits = self._found()
+        hits = [h for h in hits if h[0] >= min_score]
         refused = self._refused()
         photos = self._photos({known[i][0] for _, a, b in hits for i in (a, b)})
         total, shown = 0, []

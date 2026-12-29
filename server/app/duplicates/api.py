@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .service import Duplicates
+from .service import THRESHOLD, Duplicates
 
 
 class RefuseBody(BaseModel):
@@ -29,9 +29,9 @@ def create_router(duplicates: Duplicates) -> APIRouter:
         return {"job": duplicates.status(), "matches": duplicates.matches()}
 
     @r.get("/pairs")
-    def pairs(limit: int = Query(50, ge=1, le=2000)):
+    def pairs(limit: int = Query(50, ge=1, le=2000), min_score: float = Query(THRESHOLD, ge=0, le=1)):
         """Doublons possibles de la bibliothèque. En supprimer un : `POST /api/library/ops` (corbeille, annulable)."""
-        return {"job": duplicates.status(), **duplicates.pairs(limit)}
+        return {"job": duplicates.status(), **duplicates.pairs(limit, min_score)}
 
     @r.post("/refuse")
     def refuse(body: RefuseBody):

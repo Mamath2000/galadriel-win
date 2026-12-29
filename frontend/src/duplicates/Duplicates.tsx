@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmt, formatDate, type PhotoItem } from "../library/api";
+import { store } from "../library/folderParts";
 import { ops } from "../library/ops";
 import "../library/ops.css";
 import { Tile } from "../library/Tile";
@@ -10,6 +11,11 @@ import { usePoll } from "./Twins";
 import "./duplicates.css";
 
 const STEP = 30; // paires montrées à la fois
+// ressemblance minimale (%), gardée dans GalWin ; sous MIN, le moteur ne garde pas les paires (`THRESHOLD`)
+const MIN = 40;
+const MAX = 95;
+const MIN_KEY = "galadriel.duplicates.min";
+const savedMin = () => Math.min(MAX, Math.max(MIN, Number(store.get(MIN_KEY)) || 60));
 const base = (rel: string) => rel.split("/").pop() ?? rel;
 const parent = (rel: string) => rel.split("/").slice(0, -1).join("/") || "Archives";
 const weight = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil(n / 1e3)} ko`).replace(".", ",");
@@ -23,6 +29,7 @@ export function Duplicates({ version, onChanged }: { version: number; onChanged:
   const viewer = useViewer();
   const [list, setList] = useState<PairList | null>(null);
   const [limit, setLimit] = useState(STEP);
+  const [min, setMin] = useState(savedMin);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<unknown> } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,12 +40,12 @@ export function Duplicates({ version, onChanged }: { version: number; onChanged:
   const load = useCallback(async () => {
     const n = ++last.current;
     try {
-      const next = await duplicates.pairs(limit);
+      const next = await duplicates.pairs(limit, min / 100);
       if (n === last.current) setList(next);
     } catch (e) {
       if (n === last.current) setError((e as Error).message);
     }
-  }, [limit]);
+  }, [limit, min]);
   // relue aussi à la fin de l'analyse
   useEffect(() => void load(), [load, version, running]);
 
@@ -85,6 +92,23 @@ export function Duplicates({ version, onChanged }: { version: number; onChanged:
             {list && !missing && ` ${count(list.total)}.`}
           </div>
         </div>
+        <label className="dup-min" title="Plus haut : moins de paires, plus sûres. Plus bas : plus de paires, plus de fausses.">
+          Ressemblance minimale
+          <input
+            type="range"
+            min={MIN}
+            max={MAX}
+            step={5}
+            value={min}
+            aria-valuetext={`${min} %`}
+            onChange={(e) => {
+              setMin(Number(e.target.value));
+              setLimit(STEP);
+              store.set(MIN_KEY, e.target.value);
+            }}
+          />
+          <output>{min} %</output>
+        </label>
       </div>
       {missing && (
         <div className="notice">Les photos n'ont pas encore été analysées : lancez « Mettre à jour l'index », dans la colonne de gauche d'Explorer.</div>

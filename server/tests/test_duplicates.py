@@ -199,6 +199,20 @@ def test_pairs_of_the_library(world):
     assert pairs(client, limit=1)["total"] == 3 and len(pairs(client, limit=1)["pairs"]) == 1
 
 
+def test_pairs_above_the_chosen_score(world):
+    i, client = world
+    lib = i.paths.library
+    (lib / "2002").mkdir()
+    (lib / "2002/copie.jpg").write_bytes((lib / "2001/Noël/rouge.jpg").read_bytes())
+    photo(lib / "2002/proche.jpg", (200, 110, 60))
+    scan(i, client)
+    scores = [p["score"] for p in pairs(client)["pairs"]]
+    assert len(scores) == 3 and scores[1] < 0.95
+    r = pairs(client, min_score=0.95)
+    assert r["total"] == 1 and names(r) == [{"rouge.jpg", "copie.jpg"}]
+    assert client.get("/api/duplicates/pairs", params={"min_score": 2}).status_code == 422
+
+
 def test_refused_pair_never_comes_back(world):
     i, client = world
     lib = i.paths.library

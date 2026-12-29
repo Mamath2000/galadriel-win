@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, sensibilité des doublons** : « Ressemblance minimale », dans Bibliothèque › Doublons, règle à partir de quel pourcentage deux photos sont proposées, de 40 à 95 %. La liste part maintenant de 60 % au lieu de 40 % ; le réglage est gardé sur le PC, et l'alerte de l'atelier ne change pas. Voir [Doublons](docs/doublons.md#dans-la-bibliothèque). (homelab#515)
+
 ## 1.1.3 - 2026-12-29
 
 ### Ajouté

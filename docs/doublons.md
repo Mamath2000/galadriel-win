@@ -32,7 +32,13 @@ Les photos de l'atelier ne sont pas comparées entre elles.
 ## Dans la bibliothèque
 
 **Bibliothèque › Doublons** (`#/doublons`) montre les photos qui se ressemblent, deux par deux, les plus ressemblantes d'abord : dossier, date,
-dimensions, poids, tags et favori. « Même image » : seules les métadonnées diffèrent. Un clic ouvre la photo en grand. Pour chaque paire :
+dimensions, poids, tags et favori. « Même image » : seules les métadonnées diffèrent. Un clic ouvre la photo en grand.
+
+**Ressemblance minimale**, en haut de l'écran, règle la sensibilité, de 40 à 95 % (60 % au départ) : plus haut, moins de paires et moins de fausses ;
+plus bas, on retrouve aussi les recadrages forts et les secondes numérisations. Rien n'est recalculé, et le réglage est gardé sur ce PC. L'alerte de
+l'atelier n'en dépend pas.
+
+Pour chaque paire :
 
 - **Supprimer celle-ci** : la photo va à la [corbeille](bibliotheque.md#corbeille), avec son RAW et son XMP. Ses tags et son favori ne passent pas à
   l'autre ;
@@ -46,7 +52,7 @@ faite avec « Dupliquer » pour recadrer autrement est proposée elle aussi.
 
 - **Empreinte** : [SSCD](https://github.com/facebookresearch/sscd-copy-detection), un modèle de détection de copies (Meta, licence MIT), par OpenCV, sur
   le processeur. Le modèle (98 Mo) est téléchargé de Hugging Face à la première analyse et vérifié par son SHA-256.
-- **Seuil** : `THRESHOLD` (`app/duplicates/service.py`), 0,40. Il a été réglé sur 1 000 photos publiques modifiées artificiellement (recadrage, rotation,
+- **Seuil** : `THRESHOLD` (`app/duplicates/service.py`), 0,40, pour l'atelier ; c'est aussi le minimum du réglage de l'écran Doublons. Il a été réglé sur 1 000 photos publiques modifiées artificiellement (recadrage, rotation,
   noir et blanc, seconde numérisation simulée) : plus de 99 % retrouvées, sans fausse alerte. Il reste à vérifier sur de vraies photos ; deux photos
   d'une même rafale peuvent être signalées.
 - **Images unies** (ciel, page blanche) : pas d'empreinte, elles se ressembleraient toutes.
