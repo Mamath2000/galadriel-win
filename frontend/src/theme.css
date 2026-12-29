@@ -91,6 +91,9 @@ a.side-item:hover { color: var(--text); }
 .publish-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
 .publish-list li { padding: 12px 14px; border: 1px solid var(--line-3); border-radius: 10px; }
 .error { color: #f0a58a; }
+/* message sous un champ refusé (fieldErrors.ts) */
+.field-error { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; letter-spacing: 0; color: #f0a58a; }
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #b4553c !important; }
 
 /* --- cartes -------------------------------------------------------------- */
 .card {

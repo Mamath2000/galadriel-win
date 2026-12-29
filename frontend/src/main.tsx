@@ -4,6 +4,7 @@ import App from "./App";
 import { Activation, activationToken } from "./auth/Activation";
 import { AuthGate } from "./auth/AuthProvider";
 import { watchSession } from "./auth/http";
+import { ownFieldErrors } from "./fieldErrors";
 import { NamedGallery } from "./gallery/NamedGallery";
 import { linkToken } from "./gallery/routes";
 import { ShareLinkGallery } from "./gallery/ShareLinkGallery";
@@ -13,6 +14,7 @@ import { Install } from "./settings/Install";
 import "./theme.css";
 
 watchSession();
+ownFieldErrors();
 
 /** Un lien secret (`#/partage/<jeton>`) ouvre sa galerie sans connexion, un lien reçu par e-mail (`#/activation/<jeton>`)
  * la page qui choisit un mot de passe ; le reste passe par la porte de l'application. */

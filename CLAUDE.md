@@ -101,7 +101,8 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
 
 - **Exploiter toute la largeur de l'écran** : pas de colonne centrée à largeur plafonnée (`max-width`) sur les écrans de travail.
   En vue large, répartir le contenu en colonnes (ex. Trier et grouper : groupe affiché | autres groupes du lot), repli sur une colonne en vue étroite.
-- **Aucune boîte native du navigateur** (`confirm()`, `alert()`, `prompt()`) : une confirmation passe par `askConfirm()` (`frontend/src/confirm.tsx`).
+- **Aucune boîte native du navigateur** (`confirm()`, `alert()`, `prompt()`) : une confirmation passe par `askConfirm()` (`frontend/src/confirm.tsx`) ;
+  un champ refusé (`required`, `pattern`, `min`…) affiche son message dessous tout seul (`fieldErrors.ts`).
 
 ## Commandes
 
