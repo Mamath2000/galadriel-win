@@ -26,6 +26,7 @@ from .db import Database
 from .db.core import User
 from .duplicates.api import create_router as duplicates_router
 from .errors import install_validation_handler
+from .geo.job import ImportJob
 from .instance import Instance
 from .library.api import create_router as library_router
 from .library.folder_edit import FolderEdit
@@ -136,6 +137,7 @@ def create_instance_app(
             runner,
             instance.recent_places,
             geonames=geo,
+            geo_import=ImportJob(geo, settings.geonames),
             people=instance.people.atelier if settings.editor else None,
             duplicates=instance.duplicates if settings.editor else None,
         )

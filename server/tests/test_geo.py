@@ -1,9 +1,12 @@
+import io
+import shutil
 import zipfile
 
 import pytest
 
 from app.db import Database
 from app.geo import geonames, normalize, search
+from app.geo.job import ImportJob
 from app.geo.names import prefix_bounds
 
 
@@ -149,7 +152,38 @@ def test_places_route(client, settings, cache):
 
 
 def test_places_without_geonames(client):
-    assert client.get("/api/atelier/places", params={"q": "x"}).json() == {"available": False, "places": []}
+    r = client.get("/api/atelier/places", params={"q": "x"}).json()
+    assert r == {"available": False, "importing": False, "error": None, "places": []}
+
+
+def import_places(client, monkeypatch) -> dict:
+    """Demande l'import, attend sa fin, et rend la réponse de `GET /places`."""
+    started = []
+    start = ImportJob.start
+    monkeypatch.setattr(ImportJob, "start", lambda self: (started.append(self), start(self))[1])
+    assert client.post("/api/atelier/places/import").status_code == 202
+    started[0].wait(30)
+    return client.get("/api/atelier/places", params={"q": "neuville-de"}).json()
+
+
+def test_import_from_the_place_field(client, settings, cache, monkeypatch):
+    # Hors ligne : l'échec est dit, et l'on peut réessayer.
+    r = import_places(client, monkeypatch)
+    assert r["available"] is False and r["importing"] is False and "connexion" in r["error"]
+    shutil.copytree(cache, settings.geonames, dirs_exist_ok=True)
+    r = import_places(client, monkeypatch)
+    assert r["available"] is True and r["importing"] is False and r["error"] is None
+    assert [p["place"] for p in r["places"]] == ["Neuville-de-Poitou"]
+
+
+def test_a_truncated_download_is_not_kept(tmp_path, monkeypatch):
+    class Cut(io.BytesIO):
+        headers = {"Content-Length": "10"}
+
+    monkeypatch.setattr(geonames.urllib.request, "urlopen", lambda *_a, **_k: Cut(b"abc"))
+    with pytest.raises(OSError, match="interrompu"):
+        geonames.fetch(tmp_path, "FR.zip")
+    assert not (tmp_path / "FR.zip").exists()
 
 
 def test_group_and_photo_geo(paths, client, settings):

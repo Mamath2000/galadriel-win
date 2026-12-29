@@ -20,6 +20,9 @@ export function PlaceInput(p: {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PlaceChoice[]>([]);
   const [available, setAvailable] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0); // redemande les suggestions sans attendre une frappe
   const [active, setActive] = useState(-1);
   const seq = useRef(0);
   const box = useRef<HTMLDivElement>(null);
@@ -35,12 +38,33 @@ export function PlaceInput(p: {
           if (n !== seq.current) return;
           setItems(r.places);
           setAvailable(r.available);
+          setImporting(r.importing);
+          setError(r.error);
           setActive(-1);
         })
         .catch(() => {});
     }, 200);
     return () => window.clearTimeout(t);
-  }, [open, p.value.place]);
+  }, [open, p.value.place, round]);
+
+  // Import en cours : les lieux apparaissent d'eux-mêmes à la fin.
+  useEffect(() => {
+    if (!open || !importing) return;
+    const t = window.setInterval(() => setRound((r) => r + 1), 1500);
+    return () => window.clearInterval(t);
+  }, [open, importing]);
+
+  const importPlaces = () => {
+    setImporting(true);
+    setError(null);
+    atelier
+      .importPlaces()
+      .then(() => setRound((r) => r + 1))
+      .catch((e: Error) => {
+        setImporting(false);
+        setError(e.message);
+      });
+  };
 
   const choose = (c: PlaceChoice) => {
     p.onChange({ place: c.place, geo: c.geo });
@@ -105,7 +129,22 @@ export function PlaceInput(p: {
               </button>
             </li>
           ))}
-          {!available && <li className="at-meta at-place-note">Lieux GeoNames non importés : <code>make geonames-import</code>.</li>}
+          {!available && (
+            <li className="at-place-note">
+              {importing ? (
+                <span className="at-meta" role="status">Téléchargement des lieux… Vous pouvez continuer.</span>
+              ) : (
+                <>
+                  <span className="at-meta">
+                    {error ? `Échec : ${error}.` : "Les communes et leurs coordonnées GPS ne sont pas encore installées."}
+                  </span>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={importPlaces}>
+                    {error ? "Réessayer" : "Télécharger les lieux (24 Mo)"}
+                  </button>
+                </>
+              )}
+            </li>
+          )}
         </ul>
       )}
     </div>

@@ -269,6 +269,7 @@ _add(
     "/api/atelier/photos/discard",
     "/api/atelier/photos/{uid}/detect",
     "/api/atelier/photos/{uid}/duplicate",
+    "/api/atelier/places/import",
     "/api/atelier/waiting",
 )
 _add("operator", "PATCH", "/api/atelier/groups/{gid}", "/api/atelier/photos/{uid}")

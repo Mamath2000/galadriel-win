@@ -1,6 +1,6 @@
 # Makefile pour Galadriel — `make` ou `make help` liste les commandes
 .PHONY: help install install-server check-server check-front lint-server dev dev-syncthing dev-syncthing-stop start stop logs demo lint fmt test build check audit clean version \
-        docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish geonames-import-remote \
+        docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish \
         db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench geonames-import \
         account-reset manager-reset
 .DEFAULT_GOAL := help
@@ -208,7 +208,7 @@ clean: ## Supprime les artefacts de build
 
 # --- Docker : build, release, publication ----------------------------------------
 # Images publiées sur Docker Hub (mathmath350/galadriel). Détails : docs/developpement.md#release.
-# Serveur à mettre à jour (make publish, docker-direct, geonames-import-remote) : propre à chacun, à régler dans .env.local
+# Serveur à mettre à jour (make publish, docker-direct) : propre à chacun, à régler dans .env.local
 # (gitignoré), docs/developpement.md#mettre-à-jour-un-serveur.
 DEPLOY_SSH     ?=
 DEPLOY_DIR     ?=
@@ -255,7 +255,3 @@ publish: ## Met à jour le serveur (DEPLOY_SSH, DEPLOY_DIR) : récupère l'image
 	$(call DEPLOY_RUN,GALADRIEL_TAG=$(PUBLISH_TAG) docker compose -f $(DEPLOY_COMPOSE) pull galadriel)
 	$(call DEPLOY_RUN,if grep -q ^GALADRIEL_TAG= .env; then sed -i \"s/^GALADRIEL_TAG=.*/GALADRIEL_TAG=$(PUBLISH_TAG)/\" .env; else { echo; echo GALADRIEL_TAG=$(PUBLISH_TAG); } >> .env; fi)
 	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) up -d && docker compose -f $(DEPLOY_COMPOSE) ps && docker image prune -f)
-
-geonames-import-remote: ## Serveur : importe les lieux GeoNames dans le conteneur galadriel : make geonames-import-remote [COUNTRIES=FR,BE] [REFRESH=1]
-	$(NEED_DEPLOY)
-	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) exec -T galadriel python -m app.geo import --countries=$(COUNTRIES) --cities=$(CITIES) $(if $(filter 1,$(REFRESH)),--refresh))

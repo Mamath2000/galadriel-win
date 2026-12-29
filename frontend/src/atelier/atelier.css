@@ -315,6 +315,8 @@ p.at-warn { margin: 0; }
 }
 .at-place-list button:hover, .at-place-list button.on { background: var(--active); }
 .at-place-note { padding: 6px 10px; }
+.at-place-list .at-place-note button { margin: 6px 0 2px; padding: 0; color: var(--accent); font-weight: 600; }
+.at-place-list .at-place-note button:hover { background: none; text-decoration: underline; }
 .at-gps { color: var(--accent); font-size: 10px; font-weight: 700; }
 
 /* Développement RAW (homelab#388) */

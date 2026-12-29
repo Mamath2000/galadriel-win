@@ -42,6 +42,14 @@ export interface PlaceChoice {
   used: boolean;
 }
 
+/** `available` : les lieux GeoNames sont importés ; `importing`, `error` : où en est l'import demandé. */
+export interface PlacesAnswer {
+  available: boolean;
+  importing: boolean;
+  error: string | null;
+  places: PlaceChoice[];
+}
+
 export interface InboxLot {
   id: string;
   name: string | null; // null : fichiers posés à la racine de la boîte d'arrivée
@@ -381,7 +389,9 @@ export const atelier = {
   execute: (groups: string[] | null) => call<RunStatus>(`${base}/execute`, json("POST", { groups })),
   runStatus: () => call<RunStatus>(`${base}/execute`),
   places: (q: string, limit = 8) =>
-    call<{ available: boolean; places: PlaceChoice[] }>(`${base}/places?${new URLSearchParams({ q, limit: String(limit) })}`),
+    call<PlacesAnswer>(`${base}/places?${new URLSearchParams({ q, limit: String(limit) })}`),
+  /** Télécharge les lieux GeoNames en tâche de fond ; `places` dit où il en est. */
+  importPlaces: () => call<{ importing: boolean }>(`${base}/places/import`, { method: "POST" }),
   /** Vignette ; avec sa version (`v` des listes), le navigateur la garde sans redemander (homelab#479). */
   thumb: (id: string, v?: string) => `${base}/photos/${id}/thumb` + (v ? `?v=${v}` : ""),
   /** Aperçu ; avec des réglages RAW, ils sont passés dans l'adresse : l'aperçu les suit sans attendre l'enregistrement. */

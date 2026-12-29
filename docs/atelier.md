@@ -346,8 +346,8 @@ bibliothèque) et les lieux **GeoNames** hors ligne (« Neuville-de-Poitou — V
 Kingdom »). Choisir une suggestion donne les coordonnées, marquées **GPS** dans le champ, écrites dans le fichier à
 l'export (`GPSLatitude` / `GPSLongitude`, relues comme le reste) et dans l'index. Un texte libre (« Chez Mamie ») reste
 possible : un lieu sans coordonnées, sans GPS. Modifier le texte après un choix retire les coordonnées. Le GPS du
-téléphone n'est jamais repris pour un scan : c'est le lieu du scan. Les lieux GeoNames s'importent avec
-`make geonames-import` (voir [Lieux GeoNames](#lieux-geonames)).
+téléphone n'est jamais repris pour un scan : c'est le lieu du scan. Les lieux GeoNames se
+téléchargent une fois, depuis ce champ (voir [Lieux GeoNames](#lieux-geonames)).
 
 **Exporter** se lance depuis Groupes : les groupes cochés, sinon tous. Une boîte de dialogue montre pour chacun le dossier, les numéros
 des fichiers et l'EXIF. Un groupe sans nom, sans année, ou qui vise le même dossier qu'un autre reste dans l'atelier : la
@@ -599,6 +599,15 @@ modifiés) : voir [Configuration](configuration.md#répertoires).
 Les coordonnées des lieux viennent de [GeoNames](https://www.geonames.org/) (licence CC BY 4.0), importé **hors ligne**
 dans l'index : rien ne sort du homelab à la saisie, seuls les fichiers publics de GeoNames sont téléchargés à l'import.
 
+**Dans GalWin**, une fois par PC : tant que les lieux manquent, la liste du champ Lieu propose **Télécharger les lieux** (24 Mo,
+France et villes du monde). L'import se fait en tâche de fond, puis les suggestions apparaissent. En cas d'échec, la
+raison s'affiche avec **Réessayer**.
+
+**Le serveur n'en a pas besoin** : la recherche de lieux fait partie de l'atelier et de l'édition des photos, que le serveur
+visualiseur n'a pas. Les photos publiées portent déjà leurs coordonnées.
+
+**Depuis le dépôt**, avec le choix des pays :
+
 ```bash
 make geonames-import                     # France (lieux habités) + villes du monde de plus de 500 habitants
 make geonames-import COUNTRIES=FR,BE     # autres pays complets
@@ -611,23 +620,15 @@ make geonames-import REFRESH=1           # retélécharge les fichiers (mise à 
 | `cities500.zip` (13 Mo) | Villes du monde de plus de 500 habitants (ou chefs-lieux), pour les voyages |
 | `admin2Codes.txt`, `admin1CodesASCII.txt`, `countryInfo.txt` | Département, région, pays : pour distinguer les homonymes |
 
-Sur un serveur, l'import se lance dans le conteneur, depuis le poste de dev (mêmes `COUNTRIES` et `REFRESH`) :
+Le PC doit pouvoir joindre `download.geonames.org` ; aucun redémarrage n'est nécessaire.
 
-```bash
-make geonames-import-remote   # DEPLOY_SSH et DEPLOY_DIR dans .env.local
-# ou sur le serveur, dans le dossier du compose :
-docker compose exec galadriel python -m app.geo import
-```
-
-L'image n'importe rien au démarrage : à faire une fois après la première installation. Le conteneur doit pouvoir joindre
-`download.geonames.org` ; aucun redémarrage n'est nécessaire.
-
-Les fichiers restent en cache dans `GALADRIEL_CONSOLE_DATA/geonames/` ; l'import remplace les tables `geoplace` et `geoname`
+Les fichiers restent en cache à côté de la base (`%LOCALAPPDATA%\GalWin\data\shared\geonames` pour GalWin) ; l'import remplace les tables `geoplace` et `geoname`
 (environ 300 000 lieux, une dizaine de secondes). `make db-rebuild` les réimporte depuis ce cache, avec les mêmes pays. Recherche par le début d'un nom, sans accents ni casse ; les variantes
 de nom (« Londres ») ne sont gardées que pour les villes de plus de 100 000 habitants. Ordre : nom exact, grandes villes,
 France, puis les plus peuplés. Vérification en ligne de commande : `cd server && .venv/bin/python -m app.geo search Neuville`.
 
 | Route | Rôle |
 |---|---|
-| `GET /api/atelier/places?q=&limit=` | Lieux récents, lieux déjà utilisés, puis GeoNames (`q` vide : les récents) ; `available` faux tant que GeoNames n'est pas importé |
+| `GET /api/atelier/places?q=&limit=` | Lieux récents, lieux déjà utilisés, puis GeoNames (`q` vide : les récents) ; `available` faux tant que GeoNames n'est pas importé ; `importing` et `error` : où en est l'import |
+| `POST /api/atelier/places/import` | Télécharge et importe les lieux GeoNames en tâche de fond (`202`) |
 

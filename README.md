@@ -90,4 +90,4 @@ override WEB_PORT := 5173
 [PolyForm Noncommercial 1.0.0](LICENSE) : le code peut être lu, exécuté, modifié et forké librement,
 **sauf pour un usage commercial**. Pour une licence commerciale, contactez l'auteur.
 
-Les coordonnées des lieux viennent de [GeoNames](https://www.geonames.org/) (CC BY 4.0), importé hors ligne (`make geonames-import`).
+Les coordonnées des lieux viennent de [GeoNames](https://www.geonames.org/) (CC BY 4.0), téléchargé une fois depuis GalWin, puis utilisé hors ligne.

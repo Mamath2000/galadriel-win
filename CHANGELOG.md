@@ -7,6 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **Version affichée sur le site** : la version installée sur le serveur est écrite en bas du menu des Paramètres, comme dans GalWin.
+- **GalWin, télécharger les lieux** : tant que les communes et leurs coordonnées GPS manquent sur le PC, le champ Lieu propose de les télécharger (24 Mo), au lieu d'une commande à taper. Les suggestions apparaissent à la fin de l'import.
 
 ### Corrigé
 

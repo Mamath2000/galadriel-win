@@ -40,7 +40,6 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 | `make docker-release` / `-minor` / `-major` | Release dev : version +1, build multi-architecture et push Docker Hub, tag git, voir [Release](#release) |
 | `make docker-promote` | Prod : l'image `X.Y.Z-dev` devient `X.Y.Z` et `latest`, release GitHub |
 | `make publish` | Met à jour un serveur : récupère l'image, fixe sa version dans le `.env` et relance la stack (`TAG=X.Y.Z-dev` pour une autre version), voir [Mettre à jour un serveur](#mettre-à-jour-un-serveur) |
-| `make geonames-import-remote [COUNTRIES=FR] [REFRESH=1]` | Serveur : importe les lieux GeoNames dans le conteneur, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
 | `make docker-direct` / `docker-prune` / `hardened-pin` | Contournement de Docker Hub par ssh / nettoyage du disque / empreinte d'une image publiée |
 | `make account-reset ACCOUNT=…` / `manager-reset MANAGER=…` | Mot de passe perdu d'un compte / d'un gestionnaire : en donne un temporaire, voir [Comptes](comptes.md#console) |
 | `make db-upgrade` / `make db-check [SCHEMA=…]` | Applique les migrations des trois bases / vérifie modèles et migrations |

@@ -55,8 +55,6 @@ conteneurs tournent sans capacité Linux et avec un système de fichiers en lect
   [Comptes](comptes.md#clés-daccès).
 - **Synchro des téléphones et de GalWin** : Syncthing démarre avec le reste ; mettre un mot de passe à son interface
   (port 8384) et copier sa clé d'API dans la console, écran **Syncthing** ; voir [Syncthing et téléphone](syncthing.md).
-- **Lieux GeoNames** (coordonnées GPS des lieux), une fois : `docker compose exec galadriel python -m app.geo import`, voir
-  [Lieux GeoNames](atelier.md#lieux-geonames).
 - **Bibliothèque** : elle arrive par la [publication](galwin.md#publication) depuis GalWin ; le serveur l'indexe et ne la
   modifie pas. Tant que l'on teste, publier une copie, jamais l'original. Scan à la main :
   `docker compose exec galadriel python -m app.library scan --instance <id>`.

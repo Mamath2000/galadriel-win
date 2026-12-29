@@ -27,6 +27,7 @@ from .. import geo
 from ..db import Database
 from ..db.models import Photo
 from ..errors import first_error
+from ..geo.job import ImportJob
 from ..geo.recent import RecentPlaces
 from ..images import DETECT_MODES, RAW_EXTS, detect_corners, rotate_image, warp_quad
 from ..metadata import exiftool_available
@@ -353,11 +354,12 @@ def create_router(
     recent: RecentPlaces | None = None,
     *,
     geonames: Database | None = None,
+    geo_import: ImportJob | None = None,
     people: AtelierPeople | None = None,
     duplicates: Duplicates | None = None,
 ) -> APIRouter:
-    """`geonames` : la base GeoNames commune ; absente, aucun lieu GeoNames n'est proposé. `people` : personnes sur les
-    photos, moteur local de GalWin seulement."""
+    """`geonames` : la base GeoNames commune ; absente, aucun lieu GeoNames n'est proposé. `geo_import` : son
+    import, demandé depuis le champ Lieu. `people` : personnes sur les photos, moteur local de GalWin seulement."""
     recent = recent or RecentPlaces(runner.archive.parent / "places.json")
     geodb = geonames
     r = APIRouter(prefix="/api/atelier", tags=["atelier"])
@@ -1323,7 +1325,7 @@ def create_router(
     def places(q: str = "", limit: int = Query(8, ge=1, le=30)):
         """Lieux proposés pour `q` : les lieux récents (choisis avec des coordonnées), ceux déjà utilisés (groupes de
         l'atelier, bibliothèque), puis les lieux GeoNames ; `q` vide : les lieux récents seulement. `available` : faux
-        tant que GeoNames n'est pas importé (`make geonames-import`)."""
+        tant que GeoNames n'est pas importé (`POST /places/import`) ; `importing`, `error` : où en est cet import."""
         key = geo.normalize(q)
         used: dict[tuple[str, float, float], dict] = {}
 
@@ -1358,7 +1360,20 @@ def create_router(
             for p in (geo.search(geodb, q, limit) if key and geodb else [])
             if (round(p.lat, 4), round(p.lon, 4)) not in taken
         ]
-        return {"available": bool(geodb) and geo.available(geodb), "places": [*mine, *found][:limit]}
+        return {
+            "importing": geo_import is not None and geo_import.running,  # avant `available` : jamais ni l'un ni l'autre
+            "error": geo_import.error if geo_import else None,
+            "available": bool(geodb) and geo.available(geodb),
+            "places": [*mine, *found][:limit],
+        }
+
+    @r.post("/places/import", status_code=202)
+    def import_places():
+        """Télécharge et importe les lieux GeoNames en tâche de fond ; suivre avec `GET /places`."""
+        if geo_import is None:
+            raise HTTPException(404, "base de lieux absente")
+        geo_import.start()
+        return {"importing": True}
 
     # --- exécution du plan ---
     @r.get("/execute/preview")

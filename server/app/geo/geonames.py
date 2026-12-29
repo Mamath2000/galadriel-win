@@ -65,6 +65,9 @@ def fetch(cache: Path, name: str, refresh: bool = False) -> Path:
     with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:  # noqa: S310 - URL fixe en https
         while chunk := r.read(1 << 20):
             f.write(chunk)
+        expected = r.headers.get("Content-Length")
+        if expected and f.tell() != int(expected):  # connexion coupée : un fichier tronqué ne va pas dans le cache
+            raise OSError(f"{name} : téléchargement interrompu ({f.tell()} octets sur {expected})")
     tmp.replace(path)
     return path
 

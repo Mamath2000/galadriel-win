@@ -168,6 +168,12 @@ def _no_print_model(monkeypatch):
     monkeypatch.setattr(prints, "load", NoPrint)
 
 
+@pytest.fixture(autouse=True)
+def _no_geonames_download(monkeypatch, tmp_path):
+    """Les lieux GeoNames ne sont jamais téléchargés par un test : seuls les fichiers déjà dans le cache servent."""
+    monkeypatch.setattr("app.geo.geonames.BASE_URL", (tmp_path / "hors-ligne").as_uri() + "/")
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Configuration d'une instance `test` déjà inscrite au registre, sous `tmp_path`. Rôle `editor` (moteur local de
