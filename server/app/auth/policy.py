@@ -226,6 +226,10 @@ _add(
     "/api/people/undo",
 )
 
+# Doublons (homelab#515) : empreintes, et photos de l'atelier peut-être déjà dans la bibliothèque.
+_add("operator", "GET", "/api/duplicates/atelier", "/api/duplicates/job", "/api/duplicates/pairs")
+_add("operator", "POST", "/api/duplicates/refuse", "/api/duplicates/stop")
+
 # Atelier d'import : opérateur (il manipule les fichiers bruts de la boîte d'arrivée).
 _add(
     "operator",
@@ -285,6 +289,7 @@ EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
         if key[1].startswith(
             (
                 "/api/atelier/",
+                "/api/duplicates/",
                 "/api/people",
                 "/api/library/ops",
                 "/api/library/folder-edit",
