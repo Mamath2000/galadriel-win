@@ -4,11 +4,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, photo peut-être déjà dans la bibliothèque** : dans l'atelier, une photo qui ressemble à une photo de la bibliothèque est signalée, même recadrée, tournée, en noir et blanc ou numérisée une seconde fois ; un clic montre les deux côte à côte. Rien n'est bloqué. Lancez d'abord « Mettre à jour l'index » : à la suite du scan, GalWin analyse toute la bibliothèque une fois (compter de l'ordre de 40 minutes pour 26 000 photos), puis seulement les photos nouvelles. Tout se fait sur le PC, après le téléchargement d'un modèle de 98 Mo. Voir [Doublons](docs/doublons.md). (homelab#515)
+
 ## 1.1.2 - 2026-12-29
 
 ### Ajouté
 
-- **GalWin, photo peut-être déjà dans la bibliothèque** : dans l'atelier, une photo qui ressemble à une photo de la bibliothèque est signalée, même recadrée, tournée, en noir et blanc ou numérisée une seconde fois ; un clic montre les deux côte à côte. Rien n'est bloqué. Lancez d'abord « Mettre à jour l'index » : à la suite du scan, GalWin analyse toute la bibliothèque une fois (compter de l'ordre de 40 minutes pour 26 000 photos), puis seulement les photos nouvelles. Tout se fait sur le PC, après le téléchargement d'un modèle de 98 Mo. Voir [Doublons](docs/doublons.md). (homelab#515)
 - **GalWin, « Modifier le dossier »** : ce bouton de l'écran Dossiers ouvre un écran, en grille ou en liste, pour dater, localiser et taguer des photos choisies, les voir en grand, changer leur ordre et les ranger dans des sous-dossiers en les glissant. Des pictos montrent sur chaque photo ce qui est renseigné (date, heure, position GPS, personnes, tags), l'analyse des personnes se lance sur les photos choisies, et les visages se nomment sur la photo en grand. Tout se prépare, avec le détail avant et après, puis s'enregistre et s'annule en une fois. Il remplace « Taguer tout le dossier », « Dater et localiser… » et « Changer l'ordre des photos… ». Voir [Modifier le dossier](docs/bibliotheque.md#modifier-le-dossier). (homelab#533)
 - **GalWin, couper la détection des personnes** : pour un dossier ou des photos, depuis « Modifier le dossier ». Les visages non identifiés disparaissent ; si des personnes sont déjà identifiées, GalWin demande s'il faut garder ou supprimer leurs noms. Voir [Personnes](docs/personnes.md#couper-la-détection). (homelab#533)
 
