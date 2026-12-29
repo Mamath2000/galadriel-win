@@ -23,6 +23,8 @@ interface Ctx {
   instance: string | null;
   /** Des e-mails peuvent partir du serveur : invitation, lien de mot de passe. */
   mail: boolean;
+  /** Version de Galadriel installée sur le serveur. */
+  version: string | null;
   logout: () => Promise<void>;
 }
 
@@ -48,7 +50,7 @@ type Phase =
   | { name: "loading" }
   | { name: "stuck" } // GalWin n'a pas pu ouvrir la session de son propriétaire local
   | { name: "step"; step: "totp" | "enroll" } // mot de passe donné, second facteur attendu (homelab#419)
-  | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean };
+  | { name: "out"; status: AuthStatus | null } | { name: "in"; user: Me; instance: string | null; mail: boolean; editor: boolean; version: string | null };
 
 const NO_ACCOUNTS =
   "Ce serveur n'a encore aucune photothèque. La première, avec son propriétaire, est créée par le gestionnaire du serveur, depuis la console de gestion des instances.";
@@ -87,7 +89,7 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
         setPhase({ name: "step", step: s.step });
         return;
       }
-      setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail, editor: !!s.editor } : { name: "out", status: s });
+      setPhase(s.authenticated && s.user ? { name: "in", user: s.user, instance: s.instance, mail: s.mail, editor: !!s.editor, version: s.version ?? null } : { name: "out", status: s });
     } catch {
       setPhase({ name: "out", status: null });
     }
@@ -116,10 +118,10 @@ export function AuthGate({ children, badge, noAccounts = NO_ACCOUNTS, setup }: G
   const value = useMemo<Ctx | null>(
     () => {
       if (phase.name !== "in") return null;
-      const { user, instance, mail, editor } = phase;
+      const { user, instance, mail, editor, version } = phase;
       const isOwner = user.profile === "owner";
       const staff = isOwner || user.profile === "operator";
-      return { user, isOwner, staff, editor, canEdit: editor && staff, instance, mail, logout };
+      return { user, isOwner, staff, editor, canEdit: editor && staff, instance, mail, version, logout };
     },
     [phase, logout],
   );

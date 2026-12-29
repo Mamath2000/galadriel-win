@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
             stats = geonames.load(db, settings.geonames, countries, args.cities or None, args.refresh)
             print(json.dumps(stats.as_dict(), ensure_ascii=False))
         else:
-            for place in search.search(db, args.q):
+            for place in search(db, args.q):
                 print(f"{place.label}  ({place.lat:.4f}, {place.lon:.4f})")
     finally:
         db.dispose()

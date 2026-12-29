@@ -3,7 +3,9 @@ garde-fous, sessions, limitation des tentatives."""
 
 import dataclasses
 import re
+import tomllib
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from conftest import INSTANCE, PASSWORD, authed, make_instance, served
@@ -131,6 +133,13 @@ def test_status_is_public_and_tells_about_a_fresh_install(anon):
     r = anon.get("/api/auth/status")
     assert r.status_code == 200
     assert r.json()["authenticated"] is False and r.json()["no_accounts"] is True
+    assert r.json()["version"] is None
+
+
+def test_status_gives_the_installed_version_once_signed_in(settings):
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    expected = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert authed(create_app(settings)).get("/api/auth/status").json()["version"] == expected
 
 
 def run_console(settings, monkeypatch, capsys, *args: str) -> str:

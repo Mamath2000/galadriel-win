@@ -217,3 +217,15 @@ def test_reload_last(db, cache):
     stats = geonames.reload_last(db, cache)
     assert stats is not None and stats.places == 5
     assert geonames.reload_last(db, cache.parent / "absent") is None
+
+
+def test_command_line(cache, monkeypatch, capsys):
+    from app.geo.__main__ import main
+
+    monkeypatch.setenv("GALADRIEL_CONSOLE_DATA", str(cache.parent))
+    assert main(["import"]) == 0
+    capsys.readouterr()
+    assert main(["search", "poitou"]) == 0
+    assert capsys.readouterr().out == ""  # recherche par le début du nom
+    assert main(["search", "Neuville-de"]) == 0
+    assert "Neuville-de-Poitou" in capsys.readouterr().out

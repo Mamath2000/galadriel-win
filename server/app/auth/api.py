@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from ..config import Settings
 from ..db.core import User, UserProfile
 from ..mail.queue import mail_enabled
+from ..version import app_version
 from .limits import FailureLimiter, ip_key
 from .policy import ALLOWED_BEFORE_PASSWORD_CHANGE, authorize, level_of
 from .service import Accounts, AuthError, AuthService
@@ -311,6 +312,8 @@ def create_session_router(
             "mail": mail_enabled(auth.db),
             # moteur local de GalWin (homelab#509) : seul lui modifie la bibliothèque ; le serveur la consulte
             "editor": settings.editor,
+            # version installée ; pas avant la connexion, la route est publique
+            "version": app_version() if user else None,
         }
 
     @router.post("/api/auth/login")

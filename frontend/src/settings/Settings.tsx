@@ -26,7 +26,7 @@ const ON_THIS_PC: SettingsSection[] = ["status", "log"];
 /** Paramètres de l'instance (propriétaire) : les sections à gauche, l'écran à droite. Ce qui est propre à un utilisateur
  *  est dans Mon compte. */
 export function Settings({ section }: { section: SettingsSection }) {
-  const { instance } = useAuth();
+  const { instance, version } = useAuth();
   useHostReady();
   const update = useHostUpdate();
   const sections = hostServer() ? [SERVER, ...(hostFolders() ? [FOLDERS] : []), ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
@@ -48,7 +48,7 @@ export function Settings({ section }: { section: SettingsSection }) {
               <span>{s.what}</span>
             </a>
           ))}
-          {update && <p className="hint">GalWin {update.state.current}</p>}
+          {update ? <p className="hint">GalWin {update.state.current}</p> : version && <p className="hint">Galadriel {version}</p>}
         </nav>
         <div className="st-body"><Screen /></div>
       </div>

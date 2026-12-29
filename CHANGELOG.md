@@ -4,6 +4,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Version affichée sur le site** : la version installée sur le serveur est écrite en bas du menu des Paramètres, comme dans GalWin.
+
+### Corrigé
+
+- **Recherche d'un lieu GeoNames en ligne de commande** : `python -m app.geo search <nom>`, qui sert à vérifier l'import, ne s'arrête plus sur une erreur.
+
 ## 1.1.4 - 2026-12-29
 
 ### Ajouté
