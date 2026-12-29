@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { people, type Job } from "../people/api";
-import { PhotoFrames, usePhotoFaces } from "../people/PhotoFaces";
+import { FacesToggle, PhotoFrames, usePhotoFaces, type PhotoFaces } from "../people/PhotoFaces";
 import { fmt, library, photos } from "./api";
 import { Desk, emptyPlan, folderEdit, showDate, showGps, timeOf, type EditView, type Key, type Plan, type SaveResult, type Shown } from "./folderEdit";
 import { EditorPanel } from "./FolderEditorPanel";
@@ -22,7 +22,7 @@ const QUICK: { label: string; mark?: MarkKey; test: (s: Shown) => boolean }[] = 
 
 /** « Modifier le dossier » (homelab#533) : dater, localiser, taguer, ranger et ordonner les photos, régler la détection
  * des personnes. Tout se prépare ici ; rien n'est écrit avant « Enregistrer ». */
-export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => void; onClose: () => void }) {
+export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => void; onClose: (named: boolean) => void }) {
   const [root, setRoot] = useState<EditView | null>(null);
   const [views, setViews] = useState<Record<Key, EditView>>({});
   const [plan, setPlan] = useState<Plan>(emptyPlan);
@@ -45,8 +45,17 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   // --- analyse des personnes : en tâche de fond ; à la fin, les visages des photos déjà lues sont relus ---
 
   const running = !!job?.running;
+  const named = useRef(false); // des noms ont été écrits depuis cet écran
   const opened = useRef<number[]>([]);
   opened.current = Object.keys(views).filter((k) => !k.startsWith("new-")).map(Number);
+  const reread = useCallback(async () => {
+    const fresh = await Promise.all(opened.current.map((id) => folderEdit.view(id)));
+    setViews((all) => {
+      const out = { ...all };
+      for (const v of fresh) if (out[v.id]) out[v.id] = Desk.refreshed(out[v.id], v);
+      return out;
+    });
+  }, []);
   useEffect(() => {
     // Lancée depuis un autre écran : on la suit aussi.
     people.job().then((j) => j.running && !j.atelier && setJob(j)).catch(() => {});
@@ -58,15 +67,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     const tick = async () => {
       try {
         const next = await people.job();
-        if (!next.running) {
-          const fresh = await Promise.all(opened.current.map((id) => folderEdit.view(id)));
-          if (!live) return;
-          setViews((all) => {
-            const out = { ...all };
-            for (const v of fresh) if (out[v.id]) out[v.id] = Desk.refreshed(out[v.id], v);
-            return out;
-          });
-        }
+        if (!next.running) await reread();
         if (live) setJob(next);
         if (!next.running) return;
       } catch {
@@ -79,7 +80,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       live = false;
       window.clearTimeout(timer);
     };
-  }, [running]);
+  }, [running, reread]);
   const analyze = async (uids: string[]) => {
     setError(null);
     try {
@@ -105,6 +106,15 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   const changed = useMemo(() => desk?.changed ?? [], [desk]);
   const dirty = !!desk?.dirty;
   const orderable = !!desk && !(open === desk.root.id && desk.root.rel_path === ""); // la racine n'a pas d'ordre
+
+  // --- visages de la photo en grand : nommés, corrigés ou ignorés comme dans la visionneuse, donc écrits tout de suite ---
+
+  const read = usePhotoFaces(big, running ? 1 : 0, () => {
+    named.current = true;
+    void reread().catch((e) => setError((e as Error).message));
+  });
+  const muted = !!big && !!desk?.all.has(big) && desk.show(big).off; // coupée ici, même si ce n'est pas encore enregistré
+  const faces: PhotoFaces = muted && read.look ? { ...read, look: { ...read.look, status: "off" } } : read;
 
   /** `form` : les champs du panneau sont à relire (tout sauf une saisie faite dans ces champs). */
   const change = useCallback(
@@ -261,7 +271,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   };
   const close = () => {
     if (busy) return;
-    if (!dirty || confirm("Fermer sans enregistrer ? Les modifications préparées seront perdues.")) p.onClose();
+    if (!dirty || confirm("Fermer sans enregistrer ? Les modifications préparées seront perdues.")) p.onClose(named.current);
   };
   const drop = () => {
     if (!confirm("Abandonner toutes les modifications préparées ?")) return;
@@ -287,6 +297,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       if (ask) setAsk(null);
       else if (review) setReview(false);
       else if (typing) (typing as HTMLElement).blur();
+      else if (big && faces.selected !== null) faces.select(null);
       else if (big) setBig(null);
       else close();
     } else if (big && !ask && !typing && (e.key === "ArrowLeft" || e.key === "ArrowRight")) step(e.key === "ArrowLeft" ? -1 : 1);
@@ -414,7 +425,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   shown={shown}
                   uid={big}
                   list={list}
-                  rev={running ? 1 : 0}
+                  faces={faces}
+                  busy={busy}
                   onStep={step}
                   onOpen={(u) => {
                     setBig(u);
@@ -504,6 +516,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   open={open}
                   orderable={orderable}
                   busy={busy}
+                  faces={big ? faces : null}
                   analyzing={running}
                   onAnalyze={(on) => void analyze(on)}
                   onChange={change}
@@ -662,16 +675,12 @@ export function OnOff(p: { off: boolean; mixed: boolean; disabled: boolean; onCh
   );
 }
 
-/** Une photo en grand ; le panneau de droite ne porte que sur elle. Les noms s'y lisent sans se modifier. */
-function Big(p: { shown: Shown[]; uid: string; list: boolean; rev: number; onStep: (by: number) => void; onOpen: (uid: string) => void; onBack: () => void }) {
+/** Une photo en grand ; le panneau de droite ne porte que sur elle. */
+function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces; busy: boolean; onStep: (by: number) => void; onOpen: (uid: string) => void; onBack: () => void }) {
   const i = p.shown.findIndex((s) => s.photo.uid === p.uid);
   const s = p.shown[i];
   const img = useRef<HTMLImageElement>(null);
   const [ready, setReady] = useState<string | null>(null);
-  const read = usePhotoFaces(p.uid, p.rev, () => {});
-  const keep = (f: { state: string | null }) => !s?.off || (f.state === "confirmed" && s.names.length > 0);
-  const faces = { ...read, look: read.look && { ...read.look, faces: read.look.faces.filter(keep) } };
-  const seen = faces.look?.faces.length ?? 0;
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     strip.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -684,17 +693,13 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; rev: number; onSte
         <strong>{s.photo.name}</strong>
         <span className="at-meta">{fmt(i + 1)} / {fmt(p.shown.length)}</span>
         <Marks of={s} />
-        {seen > 0 && (
-          <button className="mini fe-right" aria-pressed={faces.shown} onClick={faces.toggle}>
-            {faces.shown ? "Masquer les visages" : `Montrer les visages (${fmt(seen)})`}
-          </button>
-        )}
+        <span className="fe-right"><FacesToggle faces={p.faces} /></span>
       </div>
       <div className="fe-stage">
         <button className="icon-btn" aria-label="Photo précédente" disabled={i === 0} onClick={() => p.onStep(-1)}>‹</button>
         <div className="fe-photo">
           <img ref={img} key={p.uid} src={library.thumb(p.uid, 1280)} alt={s.photo.name} onLoad={() => setReady(p.uid)} />
-          <PhotoFrames img={img} ready={ready === p.uid} faces={faces} disabled />
+          <PhotoFrames img={img} ready={ready === p.uid} faces={p.faces} disabled={p.busy} />
         </div>
         <button className="icon-btn" aria-label="Photo suivante" disabled={i === p.shown.length - 1} onClick={() => p.onStep(1)}>›</button>
       </div>

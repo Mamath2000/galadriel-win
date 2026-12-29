@@ -99,6 +99,9 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
   };
 }
 
+/** Y a-t-il des cadres à montrer ? Pas sans visage, ni quand la détection est coupée (les noms gardés restent dans la liste). */
+const framed = (faces: PhotoFaces) => !!faces.look?.faces.length && faces.look.status !== "off";
+
 /** Cadres posés sur l'image telle qu'elle est affichée. `ready` : image chargée. */
 export function PhotoFrames({ img, ready, faces, disabled = false }: { img: React.RefObject<HTMLImageElement | null>; ready: boolean; faces: PhotoFaces; disabled?: boolean }) {
   const [box, setBox] = useState<React.CSSProperties | null>(null);
@@ -116,7 +119,7 @@ export function PhotoFrames({ img, ready, faces, disabled = false }: { img: Reac
     if (el.parentElement) watch.observe(el.parentElement);
     return () => watch.disconnect();
   }, [img, ready, faces.look]);
-  if (!box || !faces.shown || !faces.look?.faces.length) return null;
+  if (!box || !faces.shown || !framed(faces)) return null;
   return (
     <div className="ppl-over" style={box}>
       <FaceFrames photo={WHOLE} faces={faces} disabled={disabled} />
@@ -128,9 +131,9 @@ export function PhotoPeople({ faces }: { faces: PhotoFaces }) {
   return <FacePanel photo={WHOLE} faces={faces} disabled={false} library />;
 }
 
-/** Affiche ou masque les cadres ; le choix est gardé. Rien tant qu'aucun visage n'a été trouvé. */
+/** Affiche ou masque les cadres ; le choix est gardé. Absent quand il n'y a pas de cadre. */
 export function FacesToggle({ faces }: { faces: PhotoFaces }) {
-  if (!faces.look?.faces.length) return null;
+  if (!framed(faces)) return null;
   return (
     <button
       className={`icon-btn ${faces.shown ? "fav" : ""}`}

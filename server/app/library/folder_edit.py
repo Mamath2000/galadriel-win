@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import fsutil
 from ..db.models import Folder, LibraryOp, Photo
 from ..people.detection import folder_off, parent
-from ..people.service import People
+from ..people.service import People, PeopleBusy
 from . import folder_meta, writer
 from .api import TagRef, _photo_item
 from .job import ScanJob
@@ -275,6 +275,7 @@ class FolderEdit:
             ok = self.check(s, b)
         if ok.problems:
             raise OpError(ok.problems[0])
+        self.people.flush_names(NAMES_TIMEOUT)  # un visage nommé juste avant : son tag s'écrit encore
         steps: list[str] = []
         failed: list[dict] = []
         try:
@@ -403,7 +404,7 @@ def create_router(edit: FolderEdit, scan_job: ScanJob | None = None) -> APIRoute
             return fn()
         except LookupError as e:
             raise HTTPException(404, str(e)) from None
-        except OpBusy as e:
+        except (OpBusy, PeopleBusy) as e:
             raise HTTPException(409, str(e)) from None
         except (OpError, writer.WriteError) as e:
             raise HTTPException(422, str(e)) from None

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PlaceInput, type PlaceValue } from "../atelier/PlaceInput";
+import { PhotoPeople, type PhotoFaces } from "../people/PhotoFaces";
 import { MONTHS, photos, type TagRef } from "./api";
 import { dayOf, fieldsOf, hasTag, readDate, readGps, readTime, showDate, showGps, timeOf, withDay, type Desk, type Key, type Plan } from "./folderEdit";
 import { OnOff } from "./FolderEditor";
@@ -183,6 +184,7 @@ export function EditorPanel(p: {
   open: Key;
   orderable: boolean;
   busy: boolean;
+  faces: PhotoFaces | null; // visages de la photo en grand
   analyzing: boolean;
   onAnalyze: (uids: string[]) => void;
   onChange: (f: (d: Desk) => Plan, form?: boolean) => void;
@@ -342,6 +344,12 @@ export function EditorPanel(p: {
           </button>
         )}
         {todo.length > ready.length && <span className="at-meta">{ready.length ? `${todo.length - ready.length} de plus après « Enregistrer »` : "Analyse possible après « Enregistrer »"} : leur détection était coupée.</span>}
+        {p.faces && !cuts && (p.faces.error || (p.faces.look?.status === "done" && p.faces.look.faces.length > 0)) && (
+          <>
+            <PhotoPeople faces={p.faces} />
+            <span className="at-meta">Les noms sont écrits tout de suite, sans attendre « Enregistrer ». Ils s'annulent dans Personnes.</span>
+          </>
+        )}
       </div>
 
       <Field

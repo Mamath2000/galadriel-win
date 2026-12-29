@@ -84,7 +84,6 @@
 .fe-stage .icon-btn:disabled { opacity: .35; cursor: default; }
 .fe-photo { position: relative; flex: 1; min-width: 0; height: 100%; }
 .fe-photo > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.fe-photo .ppl-tag button + button { display: none; }
 .fe-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 14px 20px; }
 .fe-strip button { flex: none; width: 64px; height: 48px; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: var(--card); cursor: pointer; opacity: .7; }
 .fe-strip button.on { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
@@ -115,6 +114,8 @@
 .fe-value.mixed { color: var(--text-2); font-style: italic; }
 .fe-pencil { flex: none; width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-3); border-radius: 7px; background: none; cursor: pointer; }
 .fe-pencil:hover { border-color: var(--accent); color: var(--accent); }
+.fe-under .ppl-panel { align-self: stretch; }
+.fe-under .ppl-panel > .lbl { display: none; }
 .fe-under { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: -1px; padding: 0 18px 12px; border-bottom: 1px solid var(--line); }
 .fe-links, .fe-chips { display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .fe-chips { gap: 6px; }

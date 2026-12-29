@@ -347,7 +347,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
         )}
       </main>
 
-      {editing && detail && <FolderEditor folder={detail.id} onSaved={saved} onClose={() => setEditing(false)} />}
+      {editing && detail && <FolderEditor folder={detail.id} onSaved={saved} onClose={(named) => { setEditing(false); if (named) setRefresh((n) => n + 1); }} />}
 
       {dialog && detail && folders && (
         <OpDialog kind={dialog} folder={detail} folders={folders} uids={[...selected]} onDone={done} onClose={() => setDialog(null)} />

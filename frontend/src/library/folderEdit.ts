@@ -260,10 +260,16 @@ export class Desk {
 
   // --- modifications : chacune rend un nouveau plan ---
 
-  /** Un dossier après une analyse : visages et noms relus, photos inchangées. */
+  /** Un dossier après une analyse ou un visage nommé : visages, noms et tags relus ; le reste est inchangé. */
   static refreshed(old: EditView, fresh: EditView): EditView {
-    const now = new Map(fresh.photos.map((p) => [p.uid, p.detection]));
-    return { ...old, photos: old.photos.map((p) => ({ ...p, detection: now.get(p.uid) ?? p.detection })) };
+    const now = new Map(fresh.photos.map((p) => [p.uid, p]));
+    return {
+      ...old,
+      photos: old.photos.map((p) => {
+        const q = now.get(p.uid);
+        return q ? { ...p, detection: q.detection, tags: q.tags } : p;
+      }),
+    };
   }
 
   /** Le même bureau, avec un autre plan : pour enchaîner deux modifications. */
