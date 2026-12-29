@@ -129,7 +129,7 @@ export function Accounts() {
                         await auth.users.sendLink(u.id);
                         setTold(`${u.activated ? "Lien de connexion envoyé" : "Nouvelle invitation envoyée"} à ${u.email}.`);
                       })} />
-                      {u.id !== me.id && u.two_factor && <button className="btn small" onClick={() => setResetting(u)} title="Téléphone et codes de secours perdus">Réinitialiser la double authentification</button>}
+                      {u.id !== me.id && u.two_factor && <button className="btn small" onClick={() => setResetting(u)} title="Téléphone perdu">Réinitialiser la double authentification</button>}
                       {u.id !== me.id && <button className="btn small danger" onClick={() => setConfirm(u.id)}>Supprimer</button>}
                     </>
                   )}
@@ -145,7 +145,7 @@ export function Accounts() {
           <div className="dialog acc-invite" role="dialog" aria-modal="true" aria-labelledby="reset-2fa">
             <h2 id="reset-2fa">Double authentification de {resetting.name || resetting.username}</h2>
             <PasswordAgain
-              text="Téléphone et codes de secours perdus : le mot de passe de cette personne suffira de nouveau, ses sessions sont fermées et ses appareils de confiance oubliés. Assurez-vous que la demande vient bien d'elle."
+              text="Téléphone perdu : le mot de passe de cette personne suffira de nouveau, ses sessions sont fermées et ses appareils de confiance oubliés. Assurez-vous que la demande vient bien d'elle."
               action="Réinitialiser" danger onCancel={() => setResetting(null)}
               onConfirm={async (password) => {
                 await auth.users.resetTwoFactor(resetting.id, password);

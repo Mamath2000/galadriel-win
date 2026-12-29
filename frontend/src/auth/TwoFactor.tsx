@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { QrCode } from "../settings/QrCode";
 import { auth, AuthError, authMessage, type SignedIn, type TotpSetup } from "./api";
 import { Brand } from "./Brand";
-import { copyText } from "./clipboard";
 
 /** Écrans de la double authentification (homelab#419) pendant la connexion : code, activation obligatoire, appareil de
- * confiance ; et les deux morceaux repris par « Mon compte » : le QR code avec son premier code, les codes de secours. */
+ * confiance ; et le morceau repris par « Mon compte » : le QR code avec son premier code. */
 
 const expired = (e: unknown) => e instanceof AuthError && e.code === "unauthorized";
 
@@ -21,8 +20,8 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
-/** Champ du code et son bouton. `recovery` : accepte aussi un code de secours. */
-export function CodeForm({ label, action, recovery, onCode }: { label: string; action: string; recovery?: boolean; onCode: (code: string) => Promise<void> }) {
+/** Champ du code et son bouton. */
+export function CodeForm({ label, action, onCode }: { label: string; action: string; onCode: (code: string) => Promise<void> }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,9 +41,8 @@ export function CodeForm({ label, action, recovery, onCode }: { label: string; a
     <form className="auth-form" onSubmit={submit}>
       <label>
         {label}
-        <input className="tf-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode={recovery ? "text" : "numeric"}
-          autoCapitalize="characters" spellCheck={false} maxLength={20} autoFocus required />
-        {recovery && <span className="hint">Six chiffres. Sans votre téléphone : l'un de vos codes de secours, qui ne sert qu'une fois.</span>}
+        <input className="tf-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric"
+          spellCheck={false} maxLength={20} autoFocus required />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div>
@@ -68,26 +66,6 @@ export function TotpEnroll({ setup, onCode }: { setup: TotpSetup; onCode: (code:
   );
 }
 
-/** Les dix codes de secours, montrés une seule fois. */
-export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const copy = () => copyText(codes.join("\n")).then(() => setCopied("Copiés"), () => setCopied("Copie impossible : à recopier"));
-  return (
-    <div className="temp-pw" role="status">
-      <strong>Vos codes de secours</strong>
-      <div className="hint">
-        Ils ne seront plus jamais affichés. Chacun remplace une fois le code de votre téléphone, s'il est perdu : gardez-les ailleurs
-        que dessus, imprimés ou dans un gestionnaire de mots de passe.
-      </div>
-      <ul className="tf-codes">{codes.map((c) => <li key={c}><code>{c}</code></li>)}</ul>
-      <div className="row">
-        <button type="button" className="btn small" onClick={copy}>{copied ?? "Copier"}</button>
-        <button type="button" className="btn small primary" onClick={onDone}>Je les ai notés</button>
-      </div>
-    </div>
-  );
-}
-
 interface StepProps {
   /** Connexion complète. */
   onDone: (user: SignedIn) => void;
@@ -100,7 +78,7 @@ export function TotpStep({ onDone, onCancel }: StepProps) {
   return (
     <Card title="Votre code">
       <p className="hint">Ouvrez votre application d'authentification et saisissez le code de Galadriel.</p>
-      <CodeForm label="Code" action="Se connecter" recovery onCode={async (code) => {
+      <CodeForm label="Code" action="Se connecter" onCode={async (code) => {
         try {
           onDone(await auth.totp(code));
         } catch (e) {
@@ -108,6 +86,7 @@ export function TotpStep({ onDone, onCancel }: StepProps) {
           throw e;
         }
       }} />
+      <p className="hint">Téléphone perdu ? Un propriétaire de la photothèque peut réinitialiser votre double authentification.</p>
       <button className="auth-link" type="button" onClick={onCancel}>Revenir à la connexion</button>
     </Card>
   );
@@ -117,7 +96,6 @@ export function TotpStep({ onDone, onCancel }: StepProps) {
 export function EnrollStep({ onDone, onCancel }: StepProps) {
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [entered, setEntered] = useState<{ user: SignedIn; codes: string[] } | null>(null);
   useEffect(() => {
     auth.enrollSetup().then(setSetup).catch((e) => (expired(e) ? onCancel() : setError(authMessage(e))));
     // une seule fois : chaque appel change le secret
@@ -125,19 +103,10 @@ export function EnrollStep({ onDone, onCancel }: StepProps) {
   }, []);
   return (
     <Card title="Double authentification">
-      {entered ? (
-        <RecoveryCodes codes={entered.codes} onDone={() => onDone(entered.user)} />
-      ) : (
-        <>
-          <p className="hint">Cette photothèque la demande à tous ses comptes : en plus du mot de passe, un code donné par votre téléphone.</p>
-          {error && <p className="error" role="alert">{error}</p>}
-          {setup && <TotpEnroll setup={setup} onCode={async (code) => {
-            const { recovery_codes: codes, ...user } = await auth.enrollEnable(code);
-            setEntered({ user, codes });
-          }} />}
-          <button className="auth-link" type="button" onClick={onCancel}>Revenir à la connexion</button>
-        </>
-      )}
+      <p className="hint">Cette photothèque la demande à tous ses comptes : en plus du mot de passe, un code donné par votre téléphone.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {setup && <TotpEnroll setup={setup} onCode={async (code) => onDone(await auth.enrollEnable(code))} />}
+      <button className="auth-link" type="button" onClick={onCancel}>Revenir à la connexion</button>
     </Card>
   );
 }

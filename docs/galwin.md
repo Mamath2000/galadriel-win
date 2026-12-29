@@ -143,7 +143,7 @@ réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans Gal
 [Dossiers](#changer-les-dossiers), État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
 
 **Double authentification** (homelab#419) : si le compte du propriétaire l'a, la fenêtre demande ensuite le code de
-l'application (ou un code de secours). La connexion au serveur attend ce code en mémoire, 10 minutes au plus, jamais sur le
+l'application. La connexion au serveur attend ce code en mémoire, 10 minutes au plus, jamais sur le
 disque, et se ferme au succès, à l'abandon ou à l'expiration ; Syncthing n'est lancé qu'après. « Remplacer l'ancien PC »
 redemande le mot de passe, pas le code. Si la photothèque l'impose et que le compte ne l'a pas encore, l'activer d'abord sur le site. Un PC
 déjà relié n'est pas concerné. **Mettre à jour le serveur, puis GalWin, avant d'activer la double authentification du

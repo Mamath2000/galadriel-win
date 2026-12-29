@@ -1,5 +1,5 @@
-"""Double authentification des comptes d'instance (homelab#419) : application d'authentification (TOTP), codes de
-secours, appareils de confiance. Clés d'accès : `passkeys.py`.
+"""Double authentification des comptes d'instance (homelab#419) : application d'authentification (TOTP),
+appareils de confiance. Clés d'accès : `passkeys.py`.
 
 Deux services s'en servent : l'application frontale (étapes de connexion, « Mon compte ») et celle de chaque instance
 (réinitialisation d'un compte par son propriétaire). `clear` sert aussi à la console, qui n'a pas la clé.
@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from datetime import UTC
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from ..db.core import AuthSession, InstanceRecord, RecoveryCode, User
+from ..db.core import AuthSession, InstanceRecord, User
 from ..mail.queue import enqueue
 from ..mail.templates import TWO_FACTOR_OFF, TWO_FACTOR_ON, TWO_FACTOR_RESET, when_text
 from . import devices, passkeys, totp
@@ -27,8 +27,7 @@ from .vault import Vault, VaultError
 def clear(s: Session, user: User) -> None:
     """Retire tout second facteur d'un compte et ferme ses sessions ; le mot de passe reste le même."""
     user.totp_secret = user.totp_enabled_at = user.totp_last_step = None
-    for table in (RecoveryCode, AuthSession):
-        s.execute(delete(table).where(table.user_id == user.id))
+    s.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     devices.forget(s, user.id)
     passkeys.clear(s, user.id)
     enqueue(s, TWO_FACTOR_RESET, user, {"when": when_text()})
@@ -59,45 +58,27 @@ class TwoFactor:
     # --- codes ---------------------------------------------------------------------------------------------
 
     def _use_code(self, user: User, code: str) -> bool:
-        """Consomme un code de l'application ou un code de secours."""
+        """Consomme un code de l'application."""
         vault = self._need_vault()
-        code = totp.clean(code)
         with self.db.session() as s:
             row = s.get(User, user.id)
             if row is None or row.totp_enabled_at is None:
                 return False
-            if not totp.is_totp(code):
-                digest = vault.digest(code, user.id)
-                spent = delete(RecoveryCode).where(RecoveryCode.user_id == user.id, RecoveryCode.digest == digest)
-                used = s.execute(spent).rowcount == 1
-                if used:
-                    left = s.scalar(
-                        select(func.count()).select_from(RecoveryCode).where(RecoveryCode.user_id == user.id)
-                    )
-            else:
-                try:
-                    step = totp.matching_step(vault.decrypt(row.totp_secret or "", user.id), code, self._timestamp())
-                except VaultError:
-                    raise AuthError("two_factor_unreadable", 409) from None
-                if step is None:
-                    return False
-                fresh = or_(User.totp_last_step.is_(None), User.totp_last_step < step)
-                q = update(User).where(User.id == user.id, User.totp_enabled_at.is_not(None), fresh)
-                return s.execute(q.values(totp_last_step=step)).rowcount == 1
-        if used:
-            self.accounts.journal(user, f"Code de secours utilisé par {user.username}, il en reste {left}")
-        return used
+            try:
+                secret = vault.decrypt(row.totp_secret or "", user.id)
+            except VaultError:
+                raise AuthError("two_factor_unreadable", 409) from None
+            step = totp.matching_step(secret, totp.clean(code), self._timestamp())
+            if step is None:
+                return False
+            fresh = or_(User.totp_last_step.is_(None), User.totp_last_step < step)
+            q = update(User).where(User.id == user.id, User.totp_enabled_at.is_not(None), fresh)
+            return s.execute(q.values(totp_last_step=step)).rowcount == 1
 
     def check_code(self, user: User, code: str) -> None:
         """Code demandé à la connexion ; lève s'il est faux, déjà utilisé, ou après trop d'essais."""
         self._need_vault()
         self.accounts.attempt(user, "code", "Code", lambda: self._use_code(user, code), AuthError("invalid_code", 403))
-
-    def _new_recovery_codes(self, s: Session, user_id: int) -> list[str]:
-        vault, codes = self._need_vault(), totp.new_recovery_codes()
-        s.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user_id))
-        s.add_all(RecoveryCode(user_id=user_id, digest=vault.digest(totp.clean(c), user_id)) for c in codes)
-        return codes
 
     # --- activation ----------------------------------------------------------------------------------------
 
@@ -111,11 +92,9 @@ class TwoFactor:
                 raise AuthError("two_factor_already_on", 409)
         return {"secret": secret, "uri": totp.uri(secret, user.username)}
 
-    def enable(self, user: User, code: str, keep_session: str) -> list[str]:
-        """Active avec le premier code de l'application, ferme les autres sessions du compte, et rend les codes de
-        secours, montrés cette fois seulement."""
+    def enable(self, user: User, code: str, keep_session: str) -> None:
+        """Active avec le premier code de l'application, et ferme les autres sessions du compte."""
         vault = self._need_vault()
-        codes: list[str] = []
 
         def check() -> bool:
             with self.db.session() as s:
@@ -138,7 +117,6 @@ class TwoFactor:
                 q = update(User).where(User.id == user.id, User.totp_secret == pending, User.totp_enabled_at.is_(None))
                 if s.execute(q.values(totp_enabled_at=now, totp_last_step=step)).rowcount != 1:
                     raise AuthError("two_factor_not_started", 409)
-                codes.extend(self._new_recovery_codes(s, user.id))
                 devices.forget(s, user.id)
                 s.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != keep_session))
                 s.execute(update(AuthSession).where(AuthSession.id == keep_session).values(factor_at=now))
@@ -147,7 +125,6 @@ class TwoFactor:
 
         self.accounts.attempt(user, "enable", "Code d'activation", check, AuthError("invalid_code", 403))
         self.accounts.journal(user, f"Double authentification activée par {user.username}")
-        return codes
 
     def disable(self, user: User, password: str | None) -> None:
         self._need_vault()
@@ -162,19 +139,9 @@ class TwoFactor:
             if not done:
                 on = s.scalar(select(User.totp_enabled_at).where(User.id == user.id)) is not None
                 raise AuthError("two_factor_required" if on else "two_factor_off", 409)
-            s.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
             devices.forget(s, user.id)
             enqueue(s, TWO_FACTOR_OFF, s.get(User, user.id), {"when": when_text()})
         self.accounts.journal(user, f"Double authentification désactivée par {user.username}")
-
-    def renew_recovery_codes(self, user: User, password: str | None) -> list[str]:
-        self._need_vault()
-        self._need_enabled(user)
-        self.accounts.confirm_password(user, password)
-        with self.db.session() as s:
-            codes = self._new_recovery_codes(s, user.id)
-        self.accounts.journal(user, f"Codes de secours de {user.username} remplacés")
-        return codes
 
     @staticmethod
     def _need_enabled(user: User) -> None:
@@ -243,13 +210,11 @@ class TwoFactor:
         with self.db.session() as s:
             days = self._days(s, user)
             record = s.get(InstanceRecord, user.instance_id)
-            left = s.scalar(select(func.count()).select_from(RecoveryCode).where(RecoveryCode.user_id == user.id))
             return {
                 "available": self.available,
                 "enabled": user.totp_enabled_at is not None,
                 "enabled_at": user.totp_enabled_at,
                 "required": bool(record and record.require_2fa),
-                "recovery_codes": left,
                 "trusted_days": days,
                 "devices": [
                     {

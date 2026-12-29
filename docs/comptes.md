@@ -151,7 +151,7 @@ docker compose exec console python -m app.console create-manager mathieu
 | **Nouvelle instance** | Nom, identifiant (proposé d'après le nom, **figé** ensuite : c'est le nom du dossier), propriétaire. Crée l'arborescence, la base et le compte propriétaire, puis l'invite par e-mail s'il a une adresse et que l'envoi est réglé ; sinon affiche son mot de passe temporaire une seule fois. Un refus ne laisse rien derrière lui |
 | **Modifier** | Nom de l'instance, nom et adresse e-mail des propriétaires. Les identifiants (instance, compte) ne changent jamais. Changer l'adresse annule les liens déjà envoyés, et renvoie l'invitation d'un compte pas encore activé |
 | **Envoyer un lien de connexion** | [Lien à usage unique par e-mail](#e-mails) à un propriétaire : il choisit un mot de passe et se trouve connecté. Il faut l'envoi des e-mails réglé et une adresse ; sinon, `reset-password` en ligne de commande. Les autres comptes sont l'affaire du propriétaire |
-| **Réinitialiser la double authentification** | D'un propriétaire qui a perdu son téléphone et ses codes de secours ; son mot de passe suffit de nouveau. Pour les autres comptes, c'est le propriétaire |
+| **Réinitialiser la double authentification** | D'un propriétaire qui a perdu son téléphone ; son mot de passe suffit de nouveau. Pour les autres comptes, c'est le propriétaire |
 | **Désactiver** / **Réactiver** | Sessions fermées, connexion refusée, partages injoignables, synchro du téléphone retirée. Les fichiers ne bougent pas |
 | **Supprimer** | Instance désactivée seulement. Alerte si elle contient des photos, à confirmer en recopiant son identifiant. Comptes supprimés ; les dossiers sont **déplacés** dans `.deleted/<id>-<date>/` sous les dossiers des instances, des boîtes d'arrivée et des archives, jamais effacés (à vider à la main) |
 
@@ -261,10 +261,8 @@ d'authentification (TOTP, RFC 6238). Il faut une clé sur le serveur, `GALADRIEL
 ([Configuration](configuration.md#double-authentification)) ; sans elle, rien n'est proposé. Elle n'existe ni pour les
 gestionnaires de la console, ni dans le moteur local de GalWin.
 
-- **Activer** : mot de passe redonné, QR code à lire, premier code vérifié. Les autres sessions du compte sont fermées et **dix
-  codes de secours** s'affichent, une seule fois : chacun remplace une fois le téléphone. « Nouveaux codes de secours » annule
-  les anciens.
-- **Se connecter** : mot de passe, puis code (ou code de secours). Un code ne sert qu'une fois. Entre les deux, la session en
+- **Activer** : mot de passe redonné, QR code à lire, premier code vérifié. Les autres sessions du compte sont fermées.
+- **Se connecter** : mot de passe, puis code. Un code ne sert qu'une fois. Entre les deux, la session en
   attente (10 minutes) n'ouvre rien d'autre que cette étape. Un lien reçu par e-mail ou un mot de passe réinitialisé
   **ne dispensent pas du code**. Un mot de passe temporaire est remplacé après le code.
 - **Appareil de confiance** : proposé juste après un code. Le code n'y est plus demandé pendant 30 jours (1 à 90, réglé par le
@@ -274,15 +272,16 @@ gestionnaires de la console, ni dans le moteur local de GalWin.
 - **Obligatoire** : Paramètres › Sécurité, une fois que tous les comptes activés l'ont (l'écran nomme ceux qui manquent, `409
   two_factor_missing` avec leur liste) ; un invité qui n'a pas encore choisi son mot de passe ne bloque pas. Ensuite, un compte
   qui ne l'a pas l'active juste après son mot de passe, son lien ou sa clé d'accès, avant d'entrer.
-- **Téléphone et codes de secours perdus** : le propriétaire la réinitialise dans Paramètres › Utilisateurs ; pour un
-  propriétaire, la console (écran Instances, ou `reset-2fa`). Cela retire aussi codes de secours, appareils de confiance et clés
-  d'accès, et ferme les sessions. S'assurer que la demande vient bien de la personne.
+- **Téléphone perdu** : il n'y a pas de codes de secours. Un propriétaire la réinitialise dans Paramètres › Utilisateurs (bouton
+  sur la ligne d'un autre compte qui l'a activée) ; s'il est le seul propriétaire et que c'est son compte, la console (écran
+  Instances, ou `reset-2fa`). Cela retire aussi appareils de confiance et clés d'accès, et ferme les sessions ; le mot de passe
+  ne change pas. S'assurer que la demande vient bien de la personne.
 - **PC GalWin** : relier un PC avec un compte qui a la double authentification demande un code de moins de 10 minutes
   ([GalWin](galwin.md#atelier-partagé)). Un PC déjà relié continue avec son jeton.
 - **Journal de la photothèque** : connexions, échecs d'un compte connu, blocages, activation, désactivation, réinitialisation,
   appareils et clés ajoutés ou retirés. Jamais un code, un jeton, ni un identifiant inconnu.
 
-Le secret est chiffré (AES-256-GCM) et lié à son compte ; les codes de secours ne sont gardés que par leur empreinte.
+Le secret est chiffré (AES-256-GCM) et lié à son compte.
 
 | Route | Rôle |
 |---|---|
@@ -291,8 +290,8 @@ Le secret est chiffré (AES-256-GCM) et lié à son compte ; les codes de secour
 | `POST /api/auth/totp` | `{"code"}` ; session en attente du code seulement |
 | `POST /api/auth/enroll/setup`, `/enable` | Activation obligatoire ; session en attente de l'activation seulement |
 | `POST /api/auth/trust` | Faire confiance à cet appareil ; `403 second_factor_required` si le code a plus de 10 minutes |
-| `GET /api/account/security` | État, codes de secours restants, appareils de confiance |
-| `POST /api/account/totp/setup`, `/enable`, `/disable`, `POST /api/account/recovery-codes` | Activer (`{"password"}` puis `{"code"}`), désactiver, nouveaux codes (`{"password"}`) |
+| `GET /api/account/security` | État, appareils de confiance |
+| `POST /api/account/totp/setup`, `/enable`, `/disable` | Activer (`{"password"}` puis `{"code"}`), désactiver (`{"password"}`) |
 | `DELETE /api/account/devices/{id}` | Retirer un appareil de confiance |
 
 ### Clé perdue
@@ -347,7 +346,7 @@ Le serveur compte les **échecs** de connexion de trois façons :
 | une adresse IP, tous comptes confondus | 20 échecs en 15 min | refus de 15 min pour cette adresse |
 | un compte, toutes adresses confondues | 50 échecs en 1 h | ralentissement (2 s, doublé, 5 min au plus) |
 
-Une fois le mot de passe donné, les essais de code (de l'application ou de secours), d'activation, et de mot de passe redemandé à une
+Une fois le mot de passe donné, les essais de code, d'activation, et de mot de passe redemandé à une
 personne connectée (changer de mot de passe, remplacer un PC, désactiver…) sont comptés par compte : 5 libres, puis un refus de
 2 s qui double, 1 h au plus. Qui connaît le mot de passe peut donc retarder un moment les codes du vrai propriétaire, pas les
 deviner ; un changement de mot de passe l'arrête.

@@ -192,7 +192,7 @@ def _two_factor_on(c: Context) -> Draft:
             f"la double authentification de votre compte Galadriel ({c.username}) vient d'être activée, le "
             f"{c.params.get('when')}. Un code de votre application sera demandé après votre mot de passe, et vos "
             "autres sessions ont été fermées.",
-            "Gardez vos codes de secours ailleurs que sur votre téléphone.",
+            "Si vous perdez votre téléphone, un propriétaire de votre photothèque peut la réinitialiser.",
             "Ce n'était pas vous ? Prévenez tout de suite la personne qui gère votre photothèque.",
         ],
         button=("Ouvrir Galadriel", c.url),

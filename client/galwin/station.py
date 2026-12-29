@@ -78,7 +78,7 @@ PAIR_HINTS = {
     # homelab#419
     "invalid_code": "code incorrect ou déjà utilisé, attendre le suivant",
     "too_many_attempts": "trop d'essais, réessayer plus tard",
-    "two_factor_unreadable": "utiliser un code de secours, ou faire réinitialiser la double authentification",
+    "two_factor_unreadable": "faire réinitialiser la double authentification de ce compte",
     "enroll_first": "ce serveur demande la double authentification : l'activer d'abord sur le site, en s'y connectant "
     "avec ce compte, puis relier ce PC",
     "second_factor_required": "le code a été donné il y a trop longtemps, recommencer",
@@ -328,7 +328,7 @@ class OwnerSession:
         return time.monotonic() >= self.ends
 
     def code(self, code: str) -> None:
-        """Code de l'application d'authentification, ou de secours ; lève `Refused` s'il est faux."""
+        """Code de l'application d'authentification ; lève `Refused` s'il est faux."""
         try:
             self._enter("/api/auth/totp", {"code": code})
         except Refused as e:
@@ -547,7 +547,7 @@ def _sign_in(cfg: Config, password: str) -> OwnerSession:
         if session.step == "full":
             break
         try:
-            session.code(input("Code de l'application d'authentification, ou code de secours : "))
+            session.code(input("Code de l'application d'authentification : "))
         except Refused as e:
             if e.code != "invalid_code" or not left:
                 session.close()

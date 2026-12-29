@@ -26,7 +26,9 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
 
 - **Travailler directement sur `main`**, sans branche ni PR. Deux clones, dev-hub (Debian) et le poste Windows (`W:\galadriel-win`), qui ne
   se synchronisent que par git : `git pull --ff-only` avant de commencer ; si le dépôt a divergé, s'arrêter et demander.
-- **Ne modifier et ne tester que le nécessaire** : lancer les tests du code touché, puis pousser. Ne pas attendre la CI, ne pas demander à
+- **Mise au point = ni push ni CI** : tant qu'on ajuste une fonction avec l'utilisateur, tout reste sur le poste (le push lance la CI ; ne pas
+  la lancer à la main non plus). Commit et push une seule fois, quand l'utilisateur dit que la mise au point est finie.
+- **Ne modifier et ne tester que le nécessaire** : lancer les tests du code touché. Ne pas attendre la CI, ne pas demander à
   l'utilisateur de lancer `make check`, `check.ps1` ou `selftest.ps1`, ni de vérifier sur l'autre machine. Rien à tester pour la doc.
 - La CI teste à chaque push ce qui a changé (Linux) ; tout, Windows compris, pour une release (tag `v*`) ou à la main
   (`gh workflow run ci.yml`), utile après un gros changement de GalWin ou de la synchro.

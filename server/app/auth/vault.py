@@ -1,4 +1,4 @@
-"""Chiffrement des secrets TOTP et empreinte des codes de secours, avec la clé `GALADRIEL_TOTP_KEY` (homelab#419).
+"""Chiffrement des secrets TOTP avec la clé `GALADRIEL_TOTP_KEY` (homelab#419).
 
 La clé n'existe que dans l'environnement de Galadriel : une copie de la base commune ne suffit donc pas à fabriquer un
 code. Elle n'est jamais en base ni dans un journal. `cryptography` (extra `server`) n'est importé qu'ici, à l'usage : le
@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
-import hmac
 import logging
 import re
 import secrets
@@ -40,13 +38,8 @@ class Vault:
         from cryptography.hazmat.primitives.hashes import SHA256
         from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-        def derive(purpose: str) -> bytes:
-            return HKDF(algorithm=SHA256(), length=32, salt=None, info=f"galadriel-{purpose}".encode()).derive(
-                bytes.fromhex(key)
-            )
-
-        self._aead = AESGCM(derive("totp"))
-        self._recovery = derive("recovery")
+        hkdf = HKDF(algorithm=SHA256(), length=32, salt=None, info=b"galadriel-totp")
+        self._aead = AESGCM(hkdf.derive(bytes.fromhex(key)))
 
     @staticmethod
     def _context(user_id: int) -> bytes:
@@ -69,10 +62,6 @@ class Vault:
             return self._aead.decrypt(data[:12], data[12:], self._context(user_id)).decode()
         except (InvalidTag, binascii.Error, ValueError) as e:
             raise VaultError("secret illisible") from e
-
-    def digest(self, code: str, user_id: int) -> str:
-        """Empreinte (HMAC) d'un code de secours de ce compte."""
-        return hmac.new(self._recovery, f"{user_id}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
 def open_vault(settings: Settings, core: Database) -> Vault | None:

@@ -149,8 +149,8 @@ export function Server({ intro = false }: { intro?: boolean } = {}) {
             {askCode && (
               <label>
                 Code
-                <input className="tf-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" maxLength={20} autoFocus required />
-                <span className="hint">Ce compte a la double authentification : le code de votre application, ou un code de secours.</span>
+                <input className="tf-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" maxLength={20} autoFocus required />
+                <span className="hint">Ce compte a la double authentification : le code de votre application.</span>
               </label>
             )}
             <div className="ac-actions">

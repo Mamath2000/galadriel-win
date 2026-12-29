@@ -62,7 +62,6 @@ SKIP = {
     ("POST", "/api/account/totp/setup"),
     ("POST", "/api/account/totp/enable"),
     ("POST", "/api/account/totp/disable"),
-    ("POST", "/api/account/recovery-codes"),
     # Clés d'accès (homelab#419) : une signature est nécessaire ; tests/test_passkeys.py.
     ("POST", "/api/auth/passkey"),
     ("POST", "/api/auth/passkey/options"),

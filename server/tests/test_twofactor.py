@@ -1,4 +1,4 @@
-"""Double authentification (homelab#419) : étapes de connexion, codes, codes de secours, appareils de confiance,
+"""Double authentification (homelab#419) : étapes de connexion, codes, appareils de confiance,
 réinitialisation, clé du serveur, appairage d'un PC GalWin. Aucun code ni secret d'ici n'existe ailleurs."""
 
 import re
@@ -29,7 +29,6 @@ from app.db.core import (
     InstanceRecord,
     Mail,
     Manager,
-    RecoveryCode,
     SyncState,
     TrustedDevice,
     User,
@@ -110,8 +109,8 @@ def login(app_or_client, username="alice", password=PASSWORD):
 class Phone:
     """L'application d'authentification : un secret et l'heure."""
 
-    def __init__(self, clock: Clock, secret: str, codes: list[str]):
-        self.clock, self.secret, self.codes = clock, secret, codes
+    def __init__(self, clock: Clock, secret: str):
+        self.clock, self.secret = clock, secret
 
     def code(self, shift: int = 0) -> str:
         from datetime import UTC
@@ -128,10 +127,9 @@ class Phone:
 def activate(client: TestClient, clock: Clock, password=PASSWORD) -> Phone:
     r = client.post("/api/account/totp/setup", json={"password": password})
     assert r.status_code == 200, r.text
-    phone = Phone(clock, r.json()["secret"], [])
+    phone = Phone(clock, r.json()["secret"])
     r = client.post("/api/account/totp/enable", json={"code": phone.code()})
     assert r.status_code == 200, r.text
-    phone.codes = r.json()["recovery_codes"]
     return phone
 
 
@@ -198,7 +196,6 @@ def test_a_secret_belongs_to_its_account_and_its_key():
     ):
         with pytest.raises(VaultError):
             Vault(key).decrypt(value, user)
-    assert vault.digest("CODE", 1) != vault.digest("CODE", 2)
     assert KEY not in repr(Settings(totp_key=KEY))
 
 
@@ -224,21 +221,19 @@ def test_activation_asks_the_password_checks_a_code_and_closes_the_other_session
     assert client.post("/api/account/totp/enable", json={"code": "123456"}).status_code == 409  # rien de commencé
     setup = client.post("/api/account/totp/setup", json={"password": PASSWORD}).json()
     assert setup["uri"].startswith("otpauth://totp/Galadriel%3Aalice?secret=" + setup["secret"])
-    phone = Phone(clock, setup["secret"], [])
+    phone = Phone(clock, setup["secret"])
     # commencée, pas encore activée : la connexion ne change pas
     assert login(app)[1].json()["step"] == "full"
     wrong = "000000" if phone.code() != "000000" else "000001"
     assert client.post("/api/account/totp/enable", json={"code": wrong}).status_code == 403
     r = client.post("/api/account/totp/enable", json={"code": phone.code()})
-    codes = r.json()["recovery_codes"]
-    assert len(set(codes)) == 10 and all(re.fullmatch(r"[A-Z2-9]{5}-[A-Z2-9]{5}", c) for c in codes)
+    assert r.json() == {"ok": True}
     assert client.get("/api/auth/me").json()["two_factor"] is True
     assert other.get("/api/auth/me").status_code == 401
     assert client.post("/api/account/totp/setup", json={"password": PASSWORD}).status_code == 409  # déjà active
     with app.state.core.session() as s:
         user = s.get(User, uid)
-        stored = " ".join(s.scalars(select(RecoveryCode.digest)))
-        assert setup["secret"] not in user.totp_secret and not any(c.replace("-", "") in stored for c in codes)
+        assert setup["secret"] not in user.totp_secret
         assert "two_factor_on" in s.scalars(select(Mail.kind)).all()
     # le code de l'activation a servi : il n'ouvre pas une session
     client, _ = login(app)
@@ -251,7 +246,7 @@ def test_a_password_change_forgets_an_activation_in_progress(app, clock):
     secret = client.post("/api/account/totp/setup", json={"password": PASSWORD}).json()["secret"]
     body = {"current_password": PASSWORD, "new_password": NEW}
     assert client.post("/api/account/password", json=body).status_code == 200
-    r = client.post("/api/account/totp/enable", json={"code": Phone(clock, secret, []).code()})
+    r = client.post("/api/account/totp/enable", json={"code": Phone(clock, secret).code()})
     assert r.json()["detail"] == "two_factor_not_started"
 
 
@@ -264,7 +259,7 @@ def test_disabling_asks_the_password(app, alice):
     assert login(app)[1].json()["step"] == "full"
     with app.state.core.session() as s:
         assert s.get(User, alice.id).totp_secret is None
-        assert not s.scalars(select(RecoveryCode)).all() and not s.scalars(select(TrustedDevice)).all()
+        assert not s.scalars(select(TrustedDevice)).all()
 
 
 def test_disabling_is_refused_when_mandatory(app, alice):
@@ -397,26 +392,12 @@ def test_two_periods_away_is_too_far(app, alice, clock):
     assert client.post("/api/auth/totp", json={"code": alice.code(-2)}).status_code == 403
 
 
-@pytest.mark.parametrize("kind", ["totp", "recovery"])
-def test_the_same_code_in_parallel_wins_once(app, alice, kind):
-    code = alice.fresh() if kind == "totp" else alice.codes[0]
+def test_the_same_code_in_parallel_wins_once(app, alice):
+    code = alice.fresh()
     clients = [login(app)[0] for _ in range(4)]
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(lambda c: c.post("/api/auth/totp", json={"code": code}).status_code, clients))
     assert sorted(answers) == [200, 403, 403, 403]
-
-
-def test_recovery_codes_work_once_and_can_be_renewed(app, alice):
-    first = alice.codes[0].lower().replace("-", " ")  # recopié à la main
-    client = complete(app, alice, first)
-    assert client.get("/api/account/security").json()["recovery_codes"] == 9
-    again, _ = login(app)
-    assert again.post("/api/auth/totp", json={"code": alice.codes[0]}).status_code == 403
-    assert client.post("/api/account/recovery-codes", json={"password": "mauvais"}).status_code == 403
-    codes = client.post("/api/account/recovery-codes", json={"password": PASSWORD}).json()["recovery_codes"]
-    assert len(codes) == 10
-    assert again.post("/api/auth/totp", json={"code": alice.codes[1]}).status_code == 403  # les anciens ne valent plus
-    assert again.post("/api/auth/totp", json={"code": codes[0]}).status_code == 200
 
 
 # --- le second facteur ne se contourne pas ---------------------------------------------------------------------------
@@ -731,7 +712,7 @@ def test_the_console_resets_owners_and_the_command_any_account(app, alice, confi
 def test_the_console_has_no_two_factor(config):
     web = create_console(config)
     paths = {p for p in web.openapi()["paths"] if "2fa" not in p}
-    assert not [p for p in paths if re.search("totp|enroll|trust|security|recovery", p)]
+    assert not [p for p in paths if re.search("totp|enroll|trust|security", p)]
     row, password = web.state.auth.create("gestion")
     client = TestClient(web)
     answer = client.post("/api/auth/login", json={"username": "gestion", "password": password}).json()
@@ -759,7 +740,7 @@ def test_the_journal_tells_what_happened_without_any_secret(app, alice):
         "Double authentification désactivée par alice",
     ):
         assert expected in text_, expected
-    for secret in ("inconnue", code, alice.secret, PASSWORD, "mauvais", client.cookies[COOKIE], *alice.codes):
+    for secret in ("inconnue", code, alice.secret, PASSWORD, "mauvais", client.cookies[COOKIE]):
         assert secret not in text_
 
 
@@ -800,7 +781,6 @@ def test_one_damaged_secret_does_not_stop_the_server(app, alice, config, clock):
     client, r = login(again)
     assert r.json() == {"step": "totp"}  # jamais ouvert sans code
     assert client.post("/api/auth/totp", json={"code": alice.fresh()}).json()["detail"] == "two_factor_unreadable"
-    assert client.post("/api/auth/totp", json={"code": alice.codes[0]}).status_code == 200
 
 
 def test_without_a_key_two_factor_is_not_offered(config):
@@ -968,10 +948,10 @@ def test_a_mandatory_second_factor_is_set_up_right_after_the_password(app, clock
     assert client.get("/api/library/summary").status_code == 401
     assert client.post("/api/auth/totp", json={"code": "123456"}).status_code == 401
     setup = client.post("/api/auth/enroll/setup").json()
-    phone = Phone(clock, setup["secret"], [])
+    phone = Phone(clock, setup["secret"])
     pending = client.cookies[COOKIE]
     r = client.post("/api/auth/enroll/enable", json={"code": phone.code()})
-    assert r.json()["step"] == "full" and len(r.json()["recovery_codes"]) == 10 and r.json()["two_factor"] is True
+    assert r.json()["step"] == "full" and r.json()["two_factor"] is True
     assert client.cookies[COOKIE] != pending and client.get("/api/library/summary").status_code == 200
     assert TestClient(app, cookies={COOKIE: pending}).get("/api/auth/status").json()["step"] is None
     assert login(app, "bob")[1].json() == {"step": "totp"}

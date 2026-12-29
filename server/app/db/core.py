@@ -106,15 +106,6 @@ class AuthSession(CoreBase):
     user: Mapped[User] = relationship(back_populates="sessions")
 
 
-class RecoveryCode(CoreBase):
-    """Code de secours pas encore utilisé, par son empreinte (HMAC, `auth/vault.py`)."""
-
-    __tablename__ = "recovery_code"
-
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
-    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
-
-
 class TrustedDevice(CoreBase):
     """Appareil où le code n'est plus demandé pendant un temps (cookie, par l'empreinte de son jeton) ; le mot de passe,
     lui, l'est toujours. Rien à voir avec `KnownBrowser`, qui ne donne aucun droit."""

@@ -7,8 +7,8 @@
 - `list` : les instances du registre et leurs comptes ;
 - `reset-password <compte>` : nouveau mot de passe temporaire d'un compte d'instance (secours sans e-mail), sessions
   fermées ;
-- `reset-2fa <compte>` : retire la double authentification d'un compte d'instance (téléphone et codes de secours
-  perdus), sessions fermées ; son mot de passe ne change pas (homelab#419).
+- `reset-2fa <compte>` : retire la double authentification d'un compte d'instance (téléphone perdu),
+  sessions fermées ; son mot de passe ne change pas (homelab#419).
 
 Sauvegarde PBS, pilotée par Homelab Manager (homelab#462, `app/backup.py`) :
 

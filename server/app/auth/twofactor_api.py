@@ -30,7 +30,7 @@ from .twofactor import TwoFactor
 
 
 class Code(BaseModel):
-    code: str = Field(max_length=40)  # de l'application, ou de secours
+    code: str = Field(max_length=40)
 
 
 class Credential(BaseModel):
@@ -92,16 +92,15 @@ def create_step_router(sign_in: SignIn, two_factor: TwoFactor) -> APIRouter:
 
     @router.post("/api/auth/enroll/enable")
     def enroll_enable(body: Code, request: Request, response: Response, user: CurrentUser):
-        codes = two_factor.enable(user, body.code, request.state.session_id)
+        two_factor.enable(user, body.code, request.state.session_id)
         user = two_factor.accounts.get_user(user.id)
-        answer = sign_in(request, response, user, factor=True, replace=request.state.session_id, how="activation")
-        return {**answer, "recovery_codes": codes}
+        return sign_in(request, response, user, factor=True, replace=request.state.session_id, how="activation")
 
     return router
 
 
 def create_account_router(two_factor: TwoFactor, settings: Settings) -> APIRouter:
-    """« Mon compte » : activer, désactiver, codes de secours, appareils de confiance."""
+    """« Mon compte » : activer, désactiver, appareils de confiance."""
 
     def available() -> None:
         if not two_factor.available:
@@ -121,16 +120,13 @@ def create_account_router(two_factor: TwoFactor, settings: Settings) -> APIRoute
 
     @router.post("/api/account/totp/enable", dependencies=available_only)
     def enable(body: Code, request: Request, user: CurrentUser):
-        return {"recovery_codes": two_factor.enable(user, body.code, request.state.session_id)}
+        two_factor.enable(user, body.code, request.state.session_id)
+        return {"ok": True}
 
     @router.post("/api/account/totp/disable", dependencies=available_only)
     def disable(body: Password, user: CurrentUser):
         two_factor.disable(user, body.password)
         return {"ok": True}
-
-    @router.post("/api/account/recovery-codes", dependencies=available_only)
-    def recovery_codes(body: Password, user: CurrentUser):
-        return {"recovery_codes": two_factor.renew_recovery_codes(user, body.password)}
 
     @router.post("/api/auth/trust")
     def trust(request: Request, response: Response, user: CurrentUser):

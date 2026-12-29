@@ -592,7 +592,8 @@ def with_a_code(tmp: Path) -> None:
         owner = server.owner
         sessions = len(owner.ok("GET", "/api/account/sessions"))
         phone = Phone(owner.ok("POST", "/api/account/totp/setup", {"password": PASSWORD})["secret"])
-        recovery = owner.ok("POST", "/api/account/totp/enable", {"code": phone.code()})["recovery_codes"]
+        owner.ok("POST", "/api/account/totp/enable", {"code": phone.code()})
+        wrong_code = {"code": "000000"}
 
         def new_pc(name: str) -> Link:
             home = tmp / name
@@ -624,7 +625,7 @@ def with_a_code(tmp: Path) -> None:
 
         other = new_pc("pc2")
         other.pair(server.base, "proprietaire", PASSWORD)
-        exists = other.pair(server.base, "proprietaire", PASSWORD, False, recovery[0])  # un code de secours
+        exists = other.pair(server.base, "proprietaire", PASSWORD, False, phone.code())
         assert exists["code"] == "station_exists" and other._session is not None, exists
         bad = other.pair(server.base, "proprietaire", "mauvais mot de passe", True)
         assert bad["code"] == "invalid_password", bad
@@ -643,7 +644,7 @@ def with_a_code(tmp: Path) -> None:
         last.pair(server.base, "proprietaire", PASSWORD, True)
         waiting = last._session
         assert last.cancel_pair()["ok"] and last._session is None
-        assert waiting.call("POST", "/api/auth/totp", {"code": recovery[1]})[0] == 401, "fermée sur le serveur aussi"
+        assert waiting.call("POST", "/api/auth/totp", wrong_code)[0] == 401, "fermée sur le serveur aussi"
         real, station.OwnerSession.LIFETIME = station.OwnerSession.LIFETIME, 1.0
         try:
             last.pair(server.base, "proprietaire", PASSWORD)
@@ -653,11 +654,10 @@ def with_a_code(tmp: Path) -> None:
             assert last._session is not None and last._expiry is not early
             forgotten = last._session
             wait("session en attente expirée", lambda: last._session is None, 20)
-            wrong = {"code": "000000"}
-            wait("fermée sur le serveur", lambda: forgotten.call("POST", "/api/auth/totp", wrong)[0] == 401, 20)
+            wait("fermée sur le serveur", lambda: forgotten.call("POST", "/api/auth/totp", wrong_code)[0] == 401, 20)
         finally:
             station.OwnerSession.LIFETIME = real
-        late = last.pair(server.base, "proprietaire", PASSWORD, False, recovery[1])
+        late = last.pair(server.base, "proprietaire", PASSWORD, False, phone.code())
         assert late["code"] == "login_expired" and not late["ok"], late
         for link in links:
             link.stop()  # Windows refuse de lire la base d'un Syncthing qui tourne

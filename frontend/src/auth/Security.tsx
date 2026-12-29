@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { auth, authMessage, type Security as State, type TotpSetup } from "./api";
 import { useAuth } from "./AuthProvider";
-import { RecoveryCodes, TotpEnroll } from "./TwoFactor";
+import { TotpEnroll } from "./TwoFactor";
 
 const when = (iso: string) => new Date(iso + "Z").toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 const day = (iso: string) => new Date(iso + "Z").toLocaleDateString("fr-FR");
 
-type Asking = "enable" | "disable" | "codes";
+type Asking = "enable" | "disable";
 const ASKING: Record<Asking, { text: string; action: string }> = {
   enable: { text: "Votre mot de passe, pour commencer l'activation.", action: "Continuer" },
-  disable: { text: "Votre mot de passe suffira de nouveau pour vous connecter. Les codes de secours et les appareils de confiance sont effacés.", action: "Désactiver" },
-  codes: { text: "Dix nouveaux codes remplacent les anciens, qui ne vaudront plus rien.", action: "Remplacer les codes" },
+  disable: { text: "Votre mot de passe suffira de nouveau pour vous connecter. Les appareils de confiance sont oubliés.", action: "Désactiver" },
 };
 
 /** Mon compte › Double authentification et appareils de confiance (homelab#419). Rien dans la console ni dans GalWin.
@@ -20,7 +19,6 @@ export function Security({ onChange }: { onChange: () => void }) {
   const [state, setState] = useState<State | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [setup, setSetup] = useState<TotpSetup | null>(null);
-  const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const here = user.profile !== "manager" && !editor;
 
@@ -32,7 +30,6 @@ export function Security({ onChange }: { onChange: () => void }) {
 
   const confirm = async (password: string) => {
     if (asking === "enable") setSetup(await auth.totpSetup(password));
-    else if (asking === "codes") setCodes((await auth.recoveryCodes(password)).recovery_codes);
     else await auth.totpDisable(password);
     setAsking(null);
     load();
@@ -46,14 +43,11 @@ export function Security({ onChange }: { onChange: () => void }) {
         {state && <span className={`acc-badge ${state.enabled ? "ph-on" : "is-warn"}`}>{state.enabled ? "Activée" : "Désactivée"}</span>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {codes ? (
-        <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
-      ) : setup ? (
+      {setup ? (
         <>
           <TotpEnroll setup={setup} onCode={async (code) => {
-            const done = await auth.totpEnable(code);
+            await auth.totpEnable(code);
             setSetup(null);
-            setCodes(done.recovery_codes);
             load();
             onChange();
           }} />
@@ -66,12 +60,11 @@ export function Security({ onChange }: { onChange: () => void }) {
           <>
             <p className="ph-text">
               {state.enabled
-                ? `Un code de votre téléphone est demandé après le mot de passe. Codes de secours restants : ${state.recovery_codes} sur 10.`
+                ? "Un code de votre téléphone est demandé après le mot de passe. Téléphone perdu : un propriétaire de la photothèque peut la réinitialiser."
                 : "En plus du mot de passe, un code donné par votre téléphone : un mot de passe volé ne suffit plus pour ouvrir votre compte."}
             </p>
             <div className="ac-actions">
               {!state.enabled && <button className="btn primary" type="button" onClick={() => setAsking("enable")}>Activer</button>}
-              {state.enabled && <button className="btn" type="button" onClick={() => setAsking("codes")}>Nouveaux codes de secours</button>}
               {state.enabled && !state.required && <button className="btn" type="button" onClick={() => setAsking("disable")}>Désactiver</button>}
             </div>
             {state.enabled && state.required && <p className="hint">Obligatoire dans cette photothèque : elle ne peut pas être désactivée.</p>}

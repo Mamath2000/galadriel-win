@@ -255,7 +255,7 @@ class Hosting:
         return password
 
     def reset_two_factor(self, user: User, *, by: str | None = None) -> User:
-        """Retire la double authentification d'un compte (téléphone et codes de secours perdus) et ferme ses sessions ;
+        """Retire la double authentification d'un compte (téléphone perdu) et ferme ses sessions ;
         son mot de passe reste le même. N'a pas besoin de la clé `GALADRIEL_TOTP_KEY`."""
         with self.core.session() as s:
             row = s.get(User, user.id)

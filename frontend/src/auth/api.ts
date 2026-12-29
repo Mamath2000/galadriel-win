@@ -46,7 +46,6 @@ export interface Security {
   enabled: boolean;
   enabled_at: string | null;
   required: boolean; // imposée par la photothèque
-  recovery_codes: number; // restants
   trusted_days: number;
   devices: { id: string; created_at: string; last_used_at: string; expires_at: string; ip: string | null; user_agent: string | null }[];
 }
@@ -130,13 +129,12 @@ export const auth = {
   useLink: (token: string, password: string) => coded<SignIn>("/api/auth/link/password", json("POST", { token, password })),
   totp: (code: string) => coded<SignedIn>("/api/auth/totp", json("POST", { code })),
   enrollSetup: () => coded<TotpSetup>("/api/auth/enroll/setup", { method: "POST" }),
-  enrollEnable: (code: string) => coded<SignedIn & { recovery_codes: string[] }>("/api/auth/enroll/enable", json("POST", { code })),
+  enrollEnable: (code: string) => coded<SignedIn>("/api/auth/enroll/enable", json("POST", { code })),
   trust: () => coded<{ days: number }>("/api/auth/trust", { method: "POST" }),
   security: () => call<Security>("/api/account/security"),
   totpSetup: (password: string) => coded<TotpSetup>("/api/account/totp/setup", json("POST", { password })),
-  totpEnable: (code: string) => coded<{ recovery_codes: string[] }>("/api/account/totp/enable", json("POST", { code })),
+  totpEnable: (code: string) => coded<{ ok: true }>("/api/account/totp/enable", json("POST", { code })),
   totpDisable: (password: string) => coded<{ ok: true }>("/api/account/totp/disable", json("POST", { password })),
-  recoveryCodes: (password: string) => coded<{ recovery_codes: string[] }>("/api/account/recovery-codes", json("POST", { password })),
   forgetDevice: (id: string) => coded<{ ok: true }>(`/api/account/devices/${id}`, { method: "DELETE" }),
   passkeyLoginOptions: () => coded<PublicKeyCredentialRequestOptionsJSON>("/api/auth/passkey/options", { method: "POST" }),
   passkeyLogin: (credential: AuthenticationResponseJSON) => coded<SignIn>("/api/auth/passkey", json("POST", { credential })),
@@ -171,7 +169,7 @@ const MESSAGES: Record<string, string> = {
   two_factor_not_started: "Activation à recommencer : le QR code n'est plus valable.",
   two_factor_required: "Cette photothèque rend la double authentification obligatoire.",
   two_factor_missing: "Des comptes n'ont pas encore la double authentification : ils doivent d'abord l'activer dans Mon compte.",
-  two_factor_unreadable: "Votre double authentification est illisible sur le serveur : utilisez un code de secours, ou faites-la réinitialiser.",
+  two_factor_unreadable: "Votre double authentification est illisible sur le serveur : faites-la réinitialiser.",
   password_required: "Votre mot de passe est nécessaire pour nommer un propriétaire ou changer son adresse.",
   cannot_reset_self: "Pour votre propre compte, passez par Mon compte.",
   device_not_found: "Appareil introuvable.",
