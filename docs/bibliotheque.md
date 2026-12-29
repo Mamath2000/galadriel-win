@@ -17,7 +17,7 @@ make scan            # incrémental ; THUMBS=0 pour ne pas préparer les miniatu
 Depuis l'interface ou un script : `POST /api/library/scan` lance un scan en tâche de fond (`409` si un scan est déjà en
 cours), `GET /api/library/scan` donne la progression (`running`, `waiting` quand il attend son tour, `stats`, `error`). Le scan ne se lance pas tout seul
 au démarrage. Le lancer est réservé au propriétaire et au PC GalWin (niveau `station`), qui le demande après chaque
-[publication](galwin.md#publication).
+[publication](galwin.md#publication). Dans GalWin, il est suivi du calcul des empreintes, voir [Doublons](doublons.md).
 
 :::info Serveur visualiseur (homelab#509)
 Le serveur ne modifie pas la bibliothèque : il la reçoit de GalWin, qui la publie par Syncthing, et l'indexe. Les

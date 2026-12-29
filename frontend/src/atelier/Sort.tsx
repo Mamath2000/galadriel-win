@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TwinBadge, TwinDialog, useTwins } from "../duplicates/Twins";
 import { fmt, photos as nPhotos } from "../library/api";
 import { href } from "../router";
 import { atelier, formatGroupDate, type AtelierPhoto, type Group, type LotDetail } from "./api";
@@ -33,6 +34,8 @@ export function Sort({ id, group }: { id: string; group?: string }) {
   const { drag, over, grab, zone } = useDrag(); // zones : NEW, ASIDE, identifiant de groupe ou de photo, "end"
   const [zoom, setZoom] = useState<number | null>(null);
   const [exif, setExif] = useState<AtelierPhoto | null>(null);
+  const twins = useTwins(); // peut-être déjà dans la bibliothèque (homelab#515)
+  const [compare, setCompare] = useState<AtelierPhoto | null>(null);
   const [resetting, setResetting] = useState(false); // annuler la retouche du groupe affiché ?
   const [naming, setNaming] = useState<{ gid: string; at: "head" | "card" } | null>(null); // groupe en train d'être nommé
   const [version, setVersion] = useState(0);
@@ -216,7 +219,7 @@ export function Sort({ id, group }: { id: string; group?: string }) {
   /** Les flèches et X valent pour toute la sélection, ou pour la photo qui a le focus si elle n'en fait pas partie. */
   const onKey = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
-    if (zoom !== null || exif || resetting || el.closest("input, textarea, select")) return;
+    if (zoom !== null || exif || compare || resetting || el.closest("input, textarea, select")) return;
     const k = e.key;
     if (e.ctrlKey || e.metaKey) {
       if (k.toLowerCase() !== "a" || e.altKey || e.shiftKey || locked) return;
@@ -294,6 +297,7 @@ export function Sort({ id, group }: { id: string; group?: string }) {
             </button>
           )}
         </span>
+        <TwinBadge photo={p} twins={twins.of(p.id)} onOpen={() => setCompare(p)} />
         {p.state === "checked" && <span className="at-tile-ok" title="Validée à l'étape Retoucher">✓</span>}
       </div>
     );
@@ -333,6 +337,9 @@ export function Sort({ id, group }: { id: string; group?: string }) {
           </header>
           {error && <p className="error at-sort-note">{error}</p>}
           {waiting > 0 && <p className="at-meta at-sort-note"><WaitingNote n={waiting} /></p>}
+          {twins.missing && (
+            <p className="at-meta at-sort-note">Pour savoir si une photo est déjà dans la bibliothèque, lancez une première fois « Mettre à jour l'index », dans Explorer.</p>
+          )}
           {cur && locked && (
             <p className="at-inbox at-sort-note">
               <span className="at-grow">
@@ -487,6 +494,17 @@ export function Sort({ id, group }: { id: string; group?: string }) {
         />
       )}
       {exif && <ExifDialog photo={exif} onClose={() => setExif(null)} />}
+      {compare && (
+        <TwinDialog
+          photo={compare}
+          twins={twins.of(compare.id)}
+          onClose={() => setCompare(null)}
+          onAside={locked || compare.error ? undefined : () => {
+            place([compare.id], ASIDE);
+            setCompare(null);
+          }}
+        />
+      )}
       {zoom !== null && shown.length > 0 && (
         <Lightbox
           list={shown}

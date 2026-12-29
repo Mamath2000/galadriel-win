@@ -26,6 +26,7 @@ export type Route =
   | { name: "album"; id: number }
   | { name: "history"; folder?: number; photo?: string } // historique des opérations, annulation
   | { name: "trash" } // corbeille de la bibliothèque (GalWin)
+  | { name: "duplicates" } // doublons possibles de la bibliothèque (GalWin)
   | { name: "shares" } // partages en cours (propriétaire)
   | { name: "share-form"; id?: string; folder?: number } // créer (depuis un dossier) ou modifier un partage
   | { name: "my-shares" }
@@ -70,6 +71,8 @@ export function parse(hash: string): Route {
     }
     case "corbeille":
       return { name: "trash" };
+    case "doublons":
+      return { name: "duplicates" };
     case "compte":
       return { name: "account" };
     case "publier":
@@ -164,6 +167,8 @@ export function href(r: Route): string {
     }
     case "trash":
       return "#/corbeille";
+    case "duplicates":
+      return "#/doublons";
     case "shares":
       return "#/partages";
     case "share-form":

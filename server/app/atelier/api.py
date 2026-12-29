@@ -52,6 +52,7 @@ from .values import (
 from .values import resolve as values_of
 
 if TYPE_CHECKING:
+    from ..duplicates import Duplicates
     from ..people.atelier import AtelierPeople
 
 log = logging.getLogger(__name__)
@@ -353,6 +354,7 @@ def create_router(
     *,
     geonames: Database | None = None,
     people: AtelierPeople | None = None,
+    duplicates: Duplicates | None = None,
 ) -> APIRouter:
     """`geonames` : la base GeoNames commune ; absente, aucun lieu GeoNames n'est proposé. `people` : personnes sur les
     photos, moteur local de GalWin seulement."""
@@ -557,6 +559,8 @@ def create_router(
 
             if people:
                 people.wake(asked=True)
+            if duplicates:
+                duplicates.wake()
 
         try:
             return jobs.start("inbox", "boîte d'arrivée", work).to_dict()
@@ -612,6 +616,8 @@ def create_router(
                 log.warning("lot %s : nouvelles photos non rangées (%s)", name, err.detail)
         if people:
             people.wake(asked=placed > 0)
+        if duplicates and placed:
+            duplicates.wake()
         return {"placed": placed}
 
     @r.get("/lots")

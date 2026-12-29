@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askConfirm, type Question } from "../confirm";
+import { TwinDialog, TwinNote, useTwins } from "../duplicates/Twins";
 import type { TagRef } from "../library/api";
 import "../library/editor.css";
 import { mirrorH, mirrorV, turn, type Orient, type Turn } from "../library/orient";
@@ -52,6 +53,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   const tagInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<number | null>(null); // ouverte : jeton d'actualisation de l'image
   const [exif, setExif] = useState(false); // toutes les données EXIF (homelab#489)
+  const twins = useTwins(); // peut-être déjà dans la bibliothèque (homelab#515)
+  const [compare, setCompare] = useState(false);
   const loaded = useKnownTags(true);
   const known = useMemo(() => withUsedTags(loaded, list?.flatMap((p) => p.tags) ?? []), [loaded, list]);
   const saver = useSaver(useCallback((p: AtelierPhoto, still: PhotoPatch | undefined) => put(p.id, { ...p, ...still }), [put]), null);
@@ -271,7 +274,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   // Raccourcis : ignorés dans un champ de saisie et avec Ctrl / Alt / Cmd.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (resetting || exif) return;
+      if (resetting || exif || compare) return;
       const t = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || t.closest("input, textarea, select, button, [contenteditable]")) return;
       const k = e.key;
@@ -484,6 +487,8 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
             {photo.error && <p className="error">JSON illisible, à corriger à la main : {photo.error}</p>}
             {error && <p className="error">{error}</p>}
 
+            <TwinNote twins={twins.of(photo.id)} onOpen={() => setCompare(true)} />
+
             <Properties
               key={photo.id}
               photo={photo}
@@ -588,6 +593,17 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
         <ResetDialog name={group.name} checked={checked} lots={group.lots} busy={resetting.busy} error={resetting.error} onClose={() => setResetting(null)} onConfirm={reset} />
       )}
       {exif && <ExifDialog photo={photo} onClose={() => setExif(false)} />}
+      {compare && (
+        <TwinDialog
+          photo={photo}
+          twins={twins.of(photo.id)}
+          onClose={() => setCompare(false)}
+          onAside={!editable || aside ? undefined : () => {
+            setCompare(false);
+            putAside();
+          }}
+        />
+      )}
       {preview !== null && <Result src={atelier.rendered(photo.id, preview)} name={photo.name} onClose={() => setPreview(null)} />}
     </>
   );

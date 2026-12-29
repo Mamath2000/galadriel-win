@@ -13,6 +13,7 @@ from app.auth.api import COOKIE
 from app.auth.passwords import hash_password
 from app.config import Settings
 from app.db.core import User, UserProfile
+from app.duplicates import engine as prints
 from app.hub import Served
 from app.instance import Instance, InstancePaths
 from app.main import create_app
@@ -150,6 +151,21 @@ def _dispose_hubs(monkeypatch):
         hub.dispose()
         hub.core.dispose()
         hub.geo.dispose()
+
+
+class NoPrint:
+    """Empreintes des doublons (homelab#515), calculées après chaque scan : aucune, et pas de modèle à télécharger."""
+
+    def __init__(self, _models):
+        pass
+
+    def vector(self, path):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _no_print_model(monkeypatch):
+    monkeypatch.setattr(prints, "load", NoPrint)
 
 
 @pytest.fixture

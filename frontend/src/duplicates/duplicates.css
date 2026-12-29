@@ -1,0 +1,37 @@
+/* Peut-être déjà dans la bibliothèque (homelab#515). */
+.dup-badge {
+  position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 38px); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--accent);
+  background: rgba(14, 16, 19, .9); color: var(--accent); font: inherit; font-size: 11px; font-weight: 600; line-height: 1.3; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dup-badge:hover { background: var(--accent); color: var(--accent-ink); }
+.dup-note {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent-bg);
+  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.dup-note img { width: 56px; height: 56px; flex: none; object-fit: cover; border-radius: 6px; }
+.dup-note span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.dup-note small { color: var(--text-2); font-size: 12px; }
+.dialog.dup { max-width: 1280px; max-height: calc(100vh - 32px); }
+.dup-cols { min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+.dup-cols figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dup-cols img { width: 100%; height: min(62vh, 640px); object-fit: contain; background: var(--bg); border-radius: 8px; }
+.dup-cols figcaption { font-size: 13px; overflow-wrap: anywhere; }
+.dup-cols figcaption b { display: block; color: var(--accent); font-weight: 600; }
+.dup-others { display: flex; gap: 8px; flex-wrap: wrap; }
+.dup-others button { padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; line-height: 0; }
+.dup-others button[aria-pressed="true"] { border-color: var(--accent); }
+.dup-others img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
+
+/* Écran Doublons : paires réparties sur toute la largeur. */
+.dup-pairs { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 16px; }
+.dup-pair { padding: 12px 14px 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.dup-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dup-two figure { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.dup-two .tile { width: 100%; height: clamp(200px, 20vw, 340px); aspect-ratio: auto; }
+.dup-two .tile img { width: 100%; height: 100%; object-fit: contain; }
+.dup-two figcaption { flex: 1; width: 100%; display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.dup-two figcaption a { color: var(--accent); }
+.dup-two .dup-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dup-toast { position: sticky; top: calc(var(--top) + 8px); z-index: 5; }
