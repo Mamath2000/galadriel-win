@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Modifié
+
+- **`make publish` fixe la version** : une fois l'image récupérée, il inscrit `GALADRIEL_TAG=X.Y.Z-dev` dans le `.env` du serveur, au lieu de suivre le tag `dev`. `make publish TAG=X.Y.Z-dev` installe une autre version, par exemple pour un retour arrière.
+
 ## 1.1.2 - 2026-12-29
 
 ### Ajouté

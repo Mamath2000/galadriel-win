@@ -213,6 +213,7 @@ clean: ## Supprime les artefacts de build
 DEPLOY_SSH     ?=
 DEPLOY_DIR     ?=
 DEPLOY_COMPOSE ?= docker-compose.yml
+PUBLISH_TAG     = $(or $(TAG),$(VERSION)-dev)
 DEPLOY_RUN      = ssh $(DEPLOY_SSH) "sh -c 'cd $(DEPLOY_DIR) && $(1)'"
 NEED_DEPLOY = @[ -n "$(DEPLOY_SSH)" ] && [ -n "$(DEPLOY_DIR)" ] || { echo "DEPLOY_SSH et DEPLOY_DIR non renseignés : à mettre dans .env.local (docs/developpement.md)"; exit 1; }
 
@@ -242,13 +243,18 @@ docker-direct: check ## Contournement de Docker Hub : build amd64, image transf�
 	$(NEED_DEPLOY)
 	DEPLOY_SSH="$(DEPLOY_SSH)" DEPLOY_DIR="$(DEPLOY_DIR)" YES=$(YES) bash docker-release.sh direct
 
-publish: ## Met à jour le serveur (DEPLOY_SSH, DEPLOY_DIR) : récupère l'image de son compose et relance la stack [YES=1]
+publish: ## Met à jour le serveur (DEPLOY_SSH, DEPLOY_DIR) : récupère l'image, fixe sa version dans le .env et relance la stack [TAG=X.Y.Z-dev, défaut : version courante] [YES=1]
 	$(NEED_DEPLOY)
+	@echo "$(PUBLISH_TAG)" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$$' || { echo "tag invalide : $(PUBLISH_TAG)" >&2; exit 1; }
+	@$(call DEPLOY_RUN,cat $(DEPLOY_COMPOSE)) | sed 's/#.*//' | grep -Eq 'mathmath350/galadriel:\$$\{GALADRIEL_TAG[^}]*\}[[:space:]]*$$' || \
+		{ echo "le compose du serveur doit utiliser mathmath350/galadriel:\$${GALADRIEL_TAG:-dev}, sans @sha256:… ; rien modifié" >&2; exit 1; }
 	@echo "Stack : $(DEPLOY_SSH):$(DEPLOY_DIR)/$(DEPLOY_COMPOSE)"
+	@$(call DEPLOY_RUN,grep ^GALADRIEL_TAG= .env || echo GALADRIEL_TAG non réglé) | sed 's/^/Actuel : /'
+	@echo "Nouveau : GALADRIEL_TAG=$(PUBLISH_TAG)"
 	@[ "$(YES)" = 1 ] || { printf "Mettre à jour Galadriel et relancer la stack ? [o/N] "; read a; case "$$a" in o|O|oui|y|Y) ;; *) echo "Annulé"; exit 1 ;; esac; }
-	@! $(call DEPLOY_RUN,cat $(DEPLOY_COMPOSE)) | sed 's/#.*//' | grep -q 'mathmath350/galadriel:[^ ]*@sha256:' || \
-		{ echo "image épinglée par empreinte dans le compose du serveur : retirer @sha256:… pour suivre un tag, rien modifié" >&2; exit 1; }
-	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) pull galadriel && docker compose -f $(DEPLOY_COMPOSE) up -d && docker compose -f $(DEPLOY_COMPOSE) ps && docker image prune -f)
+	$(call DEPLOY_RUN,GALADRIEL_TAG=$(PUBLISH_TAG) docker compose -f $(DEPLOY_COMPOSE) pull galadriel)
+	$(call DEPLOY_RUN,if grep -q ^GALADRIEL_TAG= .env; then sed -i \"s/^GALADRIEL_TAG=.*/GALADRIEL_TAG=$(PUBLISH_TAG)/\" .env; else { echo; echo GALADRIEL_TAG=$(PUBLISH_TAG); } >> .env; fi)
+	$(call DEPLOY_RUN,docker compose -f $(DEPLOY_COMPOSE) up -d && docker compose -f $(DEPLOY_COMPOSE) ps && docker image prune -f)
 
 geonames-import-remote: ## Serveur : importe les lieux GeoNames dans le conteneur galadriel : make geonames-import-remote [COUNTRIES=FR,BE] [REFRESH=1]
 	$(NEED_DEPLOY)

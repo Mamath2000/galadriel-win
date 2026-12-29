@@ -191,7 +191,8 @@ if [ "$action" = "direct" ]; then
         read -r -p "Recréer le service $DEPLOY_SERVICE sur $TARGET avec $IMAGE:$TAG ? [o/N] " answer
         case "$answer" in o|O|oui|y|Y) ;; *) echo "⏸️  Image chargée, service non redémarré (docker compose up -d $DEPLOY_SERVICE dans $DEPLOY_DIR)"; exit 0 ;; esac
     fi
-    # pas de pull : compose prend l'image dev chargée localement
+    # tag de cette image dans le .env du serveur, comme make publish ; pas de pull : elle est chargée localement
+    remote "cd $DEPLOY_DIR && if grep -q ^GALADRIEL_TAG= .env; then sed -i \"s/^GALADRIEL_TAG=.*/GALADRIEL_TAG=$TAG/\" .env; else { echo; echo GALADRIEL_TAG=$TAG; } >> .env; fi"
     remote "cd $DEPLOY_DIR && docker compose up -d --pull never $DEPLOY_SERVICE"
     sleep 5
     remote "cd $DEPLOY_DIR && docker compose ps $DEPLOY_SERVICE"
@@ -199,7 +200,7 @@ if [ "$action" = "direct" ]; then
     labels=$(remote "docker inspect --format {{.Config.Labels}} \$(cd $DEPLOY_DIR && docker compose ps -q $DEPLOY_SERVICE)")
     case "$labels" in *"org.opencontainers.image.revision:$GIT_REF"*) ;; *) echo "❌ Le conteneur ne tourne pas sur $IMAGE:$TAG"; exit 1 ;; esac
     echo "✅ $IMAGE:$TAG déployée sur $TARGET (non publiée sur Docker Hub)"
-    echo "⚠️  Un docker compose pull / make publish repasserait sur la dev de Docker Hub : faire la release Docker Hub dès que possible."
+    echo "⚠️  Le .env du serveur est fixé sur ce tag, absent de Docker Hub ; make publish repasserait sur la version publiée : faire la release Docker Hub dès que possible."
     exit 0
 fi
 

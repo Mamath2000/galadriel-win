@@ -39,7 +39,7 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 | `make build` / `make docker-build` | Build des deux interfaces (`dist/`, `dist-console/`) / image locale `galadriel:latest` |
 | `make docker-release` / `-minor` / `-major` | Release dev : version +1, build multi-architecture et push Docker Hub, tag git, voir [Release](#release) |
 | `make docker-promote` | Prod : l'image `X.Y.Z-dev` devient `X.Y.Z` et `latest`, release GitHub |
-| `make publish` | Met à jour un serveur : récupère l'image de son compose et relance la stack, voir [Mettre à jour un serveur](#mettre-à-jour-un-serveur) |
+| `make publish` | Met à jour un serveur : récupère l'image, fixe sa version dans le `.env` et relance la stack (`TAG=X.Y.Z-dev` pour une autre version), voir [Mettre à jour un serveur](#mettre-à-jour-un-serveur) |
 | `make geonames-import-remote [COUNTRIES=FR] [REFRESH=1]` | Serveur : importe les lieux GeoNames dans le conteneur, voir [Lieux GeoNames](atelier.md#lieux-geonames) |
 | `make docker-direct` / `docker-prune` / `hardened-pin` | Contournement de Docker Hub par ssh / nettoyage du disque / empreinte d'une image publiée |
 | `make account-reset ACCOUNT=…` / `manager-reset MANAGER=…` | Mot de passe perdu d'un compte / d'un gestionnaire : en donne un temporaire, voir [Comptes](comptes.md#console) |
@@ -85,7 +85,7 @@ docker login
 make docker-release         # X.Y.Z → X.Y.Z+1
 make docker-release-minor   # X.Y.Z → X.Y+1.0
 make docker-release-major   # X.Y.Z → X+1.0.0
-make publish                # serveur : récupère l'image et relance la stack
+make publish                # serveur : récupère l'image, fixe sa version dans le .env et relance la stack
 make docker-promote         # prod : X.Y.Z-dev → X.Y.Z + latest (PROMOTE_VERSION=X.Y.Z pour une autre version dev)
 ```
 
@@ -104,10 +104,13 @@ rebuild**, sous `X.Y.Z` et `latest`, puis fait de la préversion la release GitH
 
 ### Mettre à jour un serveur
 
-`make publish` met à jour, par ssh, un serveur [déjà installé](installation.md) : `docker compose pull`, puis relance de la
-stack, sans modifier son compose ni son `.env`. Il suit le tag réglé là-bas (`GALADRIEL_TAG`, `dev` par défaut) ; une ligne
-`image:` épinglée par empreinte (`@sha256:…`) le fait échouer sans rien changer. Retour arrière : `GALADRIEL_TAG=X.Y.Z-dev`
-dans le `.env` du serveur, puis `docker compose up -d`.
+`make publish` met à jour, par ssh, un serveur [déjà installé](installation.md) : il récupère l'image `X.Y.Z-dev` de la version
+courante (`server/pyproject.toml`), la fixe dans le `.env` du serveur (`GALADRIEL_TAG=X.Y.Z-dev`), puis relance la stack. Il
+montre le tag en place et le nouveau avant de demander confirmation ; si l'image n'existe pas, rien n'est modifié.
+
+Retour arrière, ou autre version : `make publish TAG=X.Y.Z-dev`. Le compose n'est jamais modifié : sa ligne `image:` doit
+utiliser `${GALADRIEL_TAG:-dev}`, sans empreinte (`@sha256:…`), sinon la commande s'arrête sans rien changer. Un `docker compose
+pull` lancé sur le serveur reste sur la version fixée.
 
 Le serveur est propre à chacun : rien n'est réglé par défaut, tout va dans `.env.local` (gitignoré).
 
