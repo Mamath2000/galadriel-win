@@ -27,6 +27,8 @@ from .db.core import User
 from .errors import install_validation_handler
 from .instance import Instance
 from .library.api import create_router as library_router
+from .library.folder_edit import FolderEdit
+from .library.folder_edit import create_router as folder_edit_router
 from .library.ops_api import create_router as ops_router
 from .library.ops_api import create_trash_router as trash_router
 from .library.publish import create_router as publish_router
@@ -122,6 +124,7 @@ def create_instance_app(
     )
     include(ops_router(instance.ops))
     include(trash_router(instance.ops))
+    include(folder_edit_router(FolderEdit(instance.ops, instance.people), scan_job))
     # Publication vers le serveur (homelab#508), moteur local seulement : aperçu, préparation, fin.
     include(publish_router(db, paths.library, paths.state, instance.trash))
     include(

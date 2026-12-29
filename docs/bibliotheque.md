@@ -209,8 +209,8 @@ n'utilise, disparaît de l'index. Pas d'écriture pendant un scan, ni de scan pe
 
 Écran **À dater** (`#/a-dater`) : les photos sans date ni dans les métadonnées ni dans le chemin, **regroupées par
 dossier d'origine** (les plus nombreuses d'abord, 4 photos de couverture). On choisit un dossier, puis on date une
-**sélection** ou **tout le dossier** (photos sans date de ce dossier). **Dossier ▾ › Dater et localiser…** fait de même
-pour n'importe quel dossier de la bibliothèque, sous-dossiers compris.
+**sélection** ou **tout le dossier** (photos sans date de ce dossier). Pour les photos d'un dossier précis, passer par
+[Modifier le dossier](#modifier-le-dossier).
 
 - **Date** à la précision connue : année, mois, jour ou heure (`1978`, `1978-08`, `1978-08-15`, `1978-08-15 14:30`).
 - **Lieu** : suggestions parmi les lieux déjà utilisés dans la bibliothèque, les plus fréquents d'abord.
@@ -231,6 +231,39 @@ certaines), il y a une écriture, donc une entrée d'historique, par jeu ; « An
 | `GET /api/library/places?q=` | Lieux déjà utilisés, avec leur nombre de photos |
 | `POST /api/library/edit` | `uids` ou `folder` (+ `direct`), `date` et / ou `place`, `keep_dates`, `keep_places` ; renvoie `op_ids` |
 
+## Modifier le dossier
+
+Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran où l'on prépare tout avant de l'écrire
+(homelab#533). Rien ne change dans les fichiers avant « Enregistrer ».
+
+- **Grille ou liste** (miniatures réduites, une ligne par photo). Les sous-dossiers sont en haut, un seul est ouvert à la
+  fois ; ce qui est préparé dans l'un reste quand on passe à l'autre.
+- **Sélection** : clic, Maj + clic pour une suite, ou « Tout », « Sans date », « Sans lieu », « Sans tag », « À analyser ».
+- **Panneau de droite** : date (à la précision connue), lieu, position GPS, tags, [détection des
+  personnes](personnes.md#couper-la-détection), rangement. Un champ laissé vide ne change rien ; pour vider, « Effacer ».
+  Choisir un lieu proposé donne sa position aux photos qui n'en ont pas.
+- **Glisser** une photo ou la sélection : entre deux photos pour changer l'ordre, sur un sous-dossier pour l'y ranger, sur
+  « Nouveau sous-dossier » pour en créer un. Le panneau permet la même chose sans glisser. « Trier par date » ordonne le dossier ouvert.
+- **Photo en grand** : visages encadrés, informations du fichier, le même panneau pour elle seule, flèches pour passer à la suivante.
+- **Voir le détail** : avant et après pour chaque photo, avec « Rétablir ».
+
+À l'enregistrement, tout est contrôlé d'abord (nom déjà pris, position GPS sur une photo avec XMP annexe, qui est refusée…).
+Les étapes suivent : sous-dossiers créés, détection, métadonnées, déplacements, ordre. Si une étape échoue, les
+précédentes sont défaites ; une photo dont seules les métadonnées n'ont pas pu être écrites est signalée. « Annuler », dans
+la notification, défait tout. L'historique garde une ligne par étape. Une analyse des personnes lancée entre-temps empêche
+d'annuler les réglages de détection.
+
+Une position GPS écrite sur une photo sans date fiable est dans le fichier, mais pas affichée
+([Tags, description, lieu](#tags-description-lieu)).
+
+| Route (moteur local de GalWin, opérateur) | Rôle |
+|---|---|
+| `GET /api/library/folder-edit/{id}` | Photos du dossier, sous-dossiers, état de la détection |
+| `POST /api/library/folder-edit/names/preview` | Personnes identifiées sur les photos que l'on va couper |
+| `POST /api/library/folder-edit/preview` | Ce qui empêcherait d'enregistrer |
+| `POST /api/library/folder-edit` | Enregistre ; rend `steps` |
+| `POST /api/library/folder-edit/undo` | Défait un enregistrement (`steps`) |
+
 ## Organiser la bibliothèque
 
 Depuis le menu **Dossier ▾** de l'écran Dossiers et la barre de sélection (opérateur et propriétaire). Chaque opération passe
@@ -243,7 +276,7 @@ qu'on n'a pas confirmé, et l'exécution est refusée s'il y a la moindre collis
 | Renommer | Dossier renommé ; ses photos nommées d'après lui (`<ancien nom> - 001.jpg`) sont renommées avec lui |
 | Déplacer | Dossier déplacé avec son contenu, sous le même nom |
 | Fusionner dans… | Photos, sous-dossiers et autres fichiers passent dans le dossier choisi, puis le dossier disparaît ; les photos nommées d'après lui sont renumérotées après le plus grand numéro du dossier d'arrivée |
-| Changer l'ordre des photos | Glisser-déposer (ou les flèches de chaque photo), puis les photos du dossier (sans ses sous-dossiers) sont renumérotées `<nom du dossier> - 001…` dans cet ordre, celui de l'écran Dossiers et des galeries (tri par défaut « ordre du dossier », par nom de fichier : donc l'ordre de l'atelier) |
+| Changer l'ordre des photos ([Modifier le dossier](#modifier-le-dossier)) | Les photos du dossier (sans ses sous-dossiers) sont renumérotées `<nom du dossier> - 001…` dans cet ordre, celui de l'écran Dossiers et des galeries (tri par défaut « ordre du dossier », par nom de fichier : donc l'ordre de l'atelier) |
 | Déplacer vers… (sélection) | Photos déplacées ; celles nommées d'après leur dossier sont renumérotées à la suite dans le dossier d'arrivée |
 | Supprimer (dossier ou sélection) | Fichiers déplacés dans la **corbeille** |
 

@@ -13,13 +13,13 @@ import {
   type TagRef,
   type TagResult,
 } from "./api";
-import { BatchDialog } from "./BatchDialog";
-import { batch, type BatchResult } from "./batch";
+import { batch } from "./batch";
+import { FolderEditor } from "./FolderEditor";
+import { folderEdit, type SaveResult } from "./folderEdit";
 import { OpDialog } from "./OpDialog";
 import { type OpInfo, type OpKind } from "./ops";
 import "./ops.css";
 import { useInfinite, usePager } from "./pager";
-import { Reorder } from "./Reorder";
 import { dateRange, FolderSortSelect, SIZES, store, Subfolders, Tree, useFolderSort } from "./folderParts";
 import { TagPicker } from "./TagPicker";
 import { people } from "../people/api";
@@ -43,12 +43,11 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   const [sort, setSort] = useFolderSort();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [items, setItems] = useState<PhotoItem[]>([]);
-  const [picker, setPicker] = useState<null | "selection" | "folder">(null);
+  const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<{ text: string; undo?: number[] } | null>(null);
-  const [batchOpen, setBatchOpen] = useState(false);
+  const [toast, setToast] = useState<{ text: string; undo?: () => Promise<unknown> } | null>(null);
+  const [editing, setEditing] = useState(false); // « Modifier le dossier »
   const [dialog, setDialog] = useState<Exclude<OpKind, "reorder"> | null>(null);
-  const [reordering, setReordering] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const anchor = useRef<number | null>(null);
   const slideshow = useSlideshow();
@@ -96,7 +95,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     setBusy(true);
     try {
       report(await library.applyTags(target, add, remove), what);
-      setPicker(null);
+      setPicker(false);
       setSelected(new Set());
       setRefresh((n) => n + 1);
     } catch (e) {
@@ -109,9 +108,8 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   // Après une opération sur les fichiers : notification avec « Annuler », puis le dossier où elle mène.
   const done = (op: OpInfo) => {
     setDialog(null);
-    setReordering(false);
     setSelected(new Set());
-    setToast({ text: `${op.summary} : fait.`, undo: op.undoable ? [op.id] : undefined });
+    setToast({ text: `${op.summary} : fait.`, undo: op.undoable ? () => batch.undoAll([op.id]) : undefined });
     setRefresh((n) => n + 1);
     setFiles((n) => n + 1);
     if (op.kind === "delete_folder" && detail) location.hash = href({ name: "folder", id: detail.parent_id ?? root?.id ?? detail.id });
@@ -129,28 +127,31 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     }
   };
 
-  const batchDone = (r: BatchResult) => {
-    setBatchOpen(false);
-    const skip = r.skipped ? ` ${r.skipped} conservée(s).` : "";
-    const bad = r.failed.length ? ` ${r.failed.length} en échec.` : "";
-    setToast({ text: `${photos(r.updated)} modifiée(s).${skip}${bad}`, undo: r.op_ids.length ? r.op_ids : undefined });
+  // Tout l'enregistrement de « Modifier le dossier » s'annule d'un coup.
+  const saved = (r: SaveResult) => {
+    setEditing(false);
+    setSelected(new Set());
+    const what = r.photos ? `${photos(r.photos)} modifiée${r.photos > 1 ? "s" : ""}` : "Dossier modifié";
+    const bad = r.failed.length ? ` ${photos(r.failed.length)} en échec : ${r.failed[0].error}.` : "";
+    setToast({ text: `${what}.${bad}`, undo: r.steps.length ? () => folderEdit.undo(r.steps) : undefined });
     setRefresh((n) => n + 1);
+    setFiles((n) => n + 1);
     onChanged?.(); // compteur « À dater » de la barre latérale
   };
 
-  const undoLast = async (ids: number[]) => {
+  const undoLast = async (undo: () => Promise<unknown>) => {
     setBusy(true);
     try {
-      await batch.undoAll(ids);
+      await undo();
       setToast({ text: "Opération annulée." });
     } catch (e) {
       setToast({ text: (e as Error).message });
     } finally {
       // Relu même en cas d'échec : une partie des opérations a pu être annulée. Les identifiants suivent les noms.
-      setReordering(false);
       setSelected(new Set());
       setRefresh((n) => n + 1);
       setFiles((n) => n + 1);
+      onChanged?.();
       setBusy(false);
     }
   };
@@ -254,9 +255,10 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                   <span className="sr-only">Tri</span>
                   <FolderSortSelect value={sort} onChange={setSort} />
                 </label>
-                {canEdit && (
-                  <button className="btn primary" onClick={() => setPicker("folder")} disabled={busy || detail.total === 0}>
-                    Taguer tout le dossier
+                {/* la racine n'a en général pas de photos à elle */}
+                {canEdit && (detail.rel_path !== "" || detail.count > 0) && (
+                  <button className="btn primary" onClick={() => setEditing(true)} disabled={busy || detail.total === 0}>
+                    Modifier le dossier
                   </button>
                 )}
                 {staff && detail.total > 0 && (
@@ -278,16 +280,6 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                       </svg>
                     </summary>
                     <div className="fd-menu-list" role="menu">
-                      <button
-                        role="menuitem"
-                        disabled={detail.total === 0}
-                        onClick={() => {
-                          if (menu.current) menu.current.open = false;
-                          setBatchOpen(true);
-                        }}
-                      >
-                        Dater et localiser…
-                      </button>
                       <button role="menuitem" disabled={detail.total === 0} onClick={() => identify({ folder: detail.id })}>
                         Identifier les personnes
                       </button>
@@ -308,18 +300,6 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                             Fusionner dans un autre dossier…
                           </button>
                         </>
-                      )}
-                      {detail.rel_path !== "" && detail.count > 1 && (
-                        <button
-                          role="menuitem"
-                          onClick={() => {
-                            if (menu.current) menu.current.open = false;
-                            setSort("name"); // l'ordre que l'on modifie est aussi celui de la grille, avant et après
-                            setReordering(true);
-                          }}
-                        >
-                          Changer l'ordre des photos…
-                        </button>
                       )}
                       <a role="menuitem" href={href({ name: "history", folder: detail.id })}>
                         Historique du dossier
@@ -352,16 +332,6 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
               </div>
             )}
 
-            {reordering ? (
-              <Reorder
-                folder={detail.id}
-                name={detail.name}
-                tile={SIZES[size] ?? SIZES[2]}
-                onDone={done}
-                onCancel={() => setReordering(false)}
-              />
-            ) : (
-            <>
             <Subfolders folders={detail.children} />
 
             <SelectableGrid
@@ -373,22 +343,11 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
               onItems={setItems}
               onToggle={toggle}
             />
-            </>
-            )}
           </>
         )}
       </main>
 
-      {batchOpen && detail && (
-        <BatchDialog
-          title="Dater et localiser le dossier"
-          scope={`Tout le dossier « ${title} », sous-dossiers compris`}
-          count={detail.total}
-          target={{ folder: detail.id }}
-          onDone={batchDone}
-          onClose={() => setBatchOpen(false)}
-        />
-      )}
+      {editing && detail && <FolderEditor folder={detail.id} onSaved={saved} onClose={() => setEditing(false)} />}
 
       {dialog && detail && folders && (
         <OpDialog kind={dialog} folder={detail} folders={folders} uids={[...selected]} onDone={done} onClose={() => setDialog(null)} />
@@ -399,7 +358,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
           <span className="count">
             {selected.size} sélectionnée{selected.size > 1 ? "s" : ""}
           </span>
-          <button className="btn primary" onClick={() => setPicker("selection")} disabled={busy}>
+          <button className="btn primary" onClick={() => setPicker(true)} disabled={busy}>
             Ajouter un tag
           </button>
           <button className="btn" onClick={() => identify({ uids: [...selected] })} disabled={busy}>
@@ -423,16 +382,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
       {picker && detail && (
         <TagPicker
           busy={busy}
-          target={picker === "selection" ? `Pour ${photos(selected.size).toLowerCase()} sélectionnée(s)` : `Pour tout le dossier « ${title} » (${photos(detail.total).toLowerCase()})`}
-          onClose={() => setPicker(null)}
-          onSubmit={(add) =>
-            apply(
-              picker === "selection" ? { uids: [...selected] } : { folder: detail.id },
-              add,
-              [],
-              add.length === 1 ? `« ${add[0].name} » ajouté` : `${add.length} tags ajoutés`,
-            )
-          }
+          target={`Pour ${photos(selected.size).toLowerCase()} sélectionnée(s)`}
+          onClose={() => setPicker(false)}
+          onSubmit={(add) => apply({ uids: [...selected] }, add, [], add.length === 1 ? `« ${add[0].name} » ajouté` : `${add.length} tags ajoutés`)}
         />
       )}
     </div>

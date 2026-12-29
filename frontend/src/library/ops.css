@@ -25,23 +25,6 @@
 
 .toast .undo { margin-left: 0; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 13px; }
 
-.reorder { display: flex; flex-direction: column; gap: 12px; }
-.reorder-bar { position: sticky; top: 60px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--accent); font-size: 13px; }
-.reorder-bar .grow { flex: 1; }
-.reorder-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 14px; }
-.reorder-check.bad { background: none; border-color: #7a3b2e; }
-.reorder-grid { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.reorder-item { position: relative; border-radius: 8px; overflow: hidden; background: var(--card); border: 1px solid var(--line-2); cursor: grab; }
-.reorder-item.dragging { opacity: .4; }
-.reorder-item img { display: block; width: 100%; object-fit: cover; }
-.ro-meta { display: flex; gap: 6px; align-items: baseline; padding: 4px 6px; font-size: 11px; }
-.ro-meta .n { font-weight: 700; color: var(--accent); }
-.ro-meta .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.ro-moves { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
-.reorder-item:hover .ro-moves, .reorder-item:focus-within .ro-moves { opacity: 1; }
-.ro-moves button { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--line-3); background: rgba(10, 11, 13, .8); color: var(--text); cursor: pointer; }
-.ro-moves button:disabled { opacity: .35; cursor: default; }
-
 .history { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; max-width: 980px; }
 .hist-item { display: flex; gap: 16px; justify-content: space-between; padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line-2); }
 .hist-item.st-undone, .hist-item.st-failed { opacity: .75; }

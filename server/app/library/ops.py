@@ -129,6 +129,7 @@ class Plan:
     warnings: list[str] = field(default_factory=list)
     # pour l'interface : dossier à afficher après l'opération
     target: str | None = None
+    same: bool = False  # ordre demandé : déjà celui du dossier
 
     def error(self, msg: str) -> None:
         if msg not in self.errors:
@@ -493,6 +494,7 @@ class Planner:
         for clash in sorted(finals & others):
             plan.error(f"« {clash} » existe déjà dans le dossier (fichier qui n'est pas une photo)")
         if not moves:
+            plan.same = True
             plan.error("l'ordre est déjà celui-ci")
             return plan
         # Deux temps : noms provisoires cachés, puis noms définitifs (aucune collision entre photos du dossier).

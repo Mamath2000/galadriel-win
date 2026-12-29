@@ -187,6 +187,17 @@ _add("operator", "GET", "/api/library/ops")
 _add("operator", "POST", "/api/library/ops", "/api/library/ops/preview")
 _add("operator", "POST", "/api/library/ops/{op_id}/undo", "/api/library/ops/{op_id}/undo/preview")
 
+# Écran « Modifier le dossier » (homelab#533) : tout enregistré, ou annulé, en une fois.
+_add("operator", "GET", "/api/library/folder-edit/{folder_id}")
+_add(
+    "operator",
+    "POST",
+    "/api/library/folder-edit",
+    "/api/library/folder-edit/names/preview",
+    "/api/library/folder-edit/preview",
+    "/api/library/folder-edit/undo",
+)
+
 # Corbeille : la consulter, comme le journal ; la vider est définitif, donc au propriétaire.
 _add("operator", "GET", "/api/library/trash", "/api/library/trash/{op_id}/{uid}/thumb/{size}")
 _add("owner", "POST", "/api/library/trash/empty")
@@ -276,6 +287,7 @@ EDITOR_ONLY: frozenset[tuple[str, str]] = frozenset(
                 "/api/atelier/",
                 "/api/people",
                 "/api/library/ops",
+                "/api/library/folder-edit",
                 "/api/library/trash",
                 "/api/library/albums",
                 "/api/library/publish",

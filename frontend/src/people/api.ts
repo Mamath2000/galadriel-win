@@ -9,6 +9,7 @@ export interface Job {
   total: number;
   faces: number;
   skipped: number;
+  off: number; // détection coupée : pas analysées
   failed: number;
   failed_examples: string[];
   stopped: boolean;

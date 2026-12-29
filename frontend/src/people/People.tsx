@@ -211,8 +211,9 @@ function Progress({ info, onStop }: { info: Overview; onStop: () => void }) {
       {!job.running && job.error && <p className="error">Identification interrompue : {job.error}</p>}
       {!job.running && job.phase === "done" && (
         <p className="ppl-note" role="status">
-          « {job.label} » : {nFaces(job.faces)} dans {photos(job.done - job.skipped - job.failed).toLowerCase()}
+          « {job.label} » : {nFaces(job.faces)} dans {photos(job.done - job.skipped - job.off - job.failed).toLowerCase()}
           {job.skipped > 0 && `, ${photos(job.skipped).toLowerCase()} déjà analysée${job.skipped > 1 ? "s" : ""}`}
+          {job.off > 0 && `, ${photos(job.off).toLowerCase()} laissée${job.off > 1 ? "s" : ""} de côté : détection coupée`}
           {job.stopped && ", arrêtée avant la fin"}
           {job.failed > 0 && `. ${photos(job.failed)} illisible${job.failed > 1 ? "s" : ""} : ${job.failed_examples.join(" ; ")}`}.
         </p>

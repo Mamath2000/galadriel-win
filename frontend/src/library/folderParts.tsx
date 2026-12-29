@@ -26,7 +26,7 @@ export type FolderSort = "name" | "date";
 
 /**
  * Tri des photos d'un dossier, commun à la bibliothèque et aux galeries. Par défaut l'ordre du dossier : les noms de
- * fichiers, que l'atelier et « Changer l'ordre des photos » numérotent dans l'ordre choisi. Clé distincte de l'ancien
+ * fichiers, que l'atelier et « Modifier le dossier » numérotent dans l'ordre choisi. Clé distincte de l'ancien
  * `gal.sort`, dont la valeur « date » n'était que l'ancien défaut.
  */
 export function useFolderSort(): [FolderSort, (v: FolderSort) => void] {

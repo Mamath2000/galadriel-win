@@ -56,6 +56,19 @@ Un destinataire ne voit aucun nom, ni à l'écran ni dans les fichiers, sauf si 
 personnes » ([Partages](comptes.md#partages)).
 :::
 
+## Couper la détection
+
+[Modifier le dossier](bibliotheque.md#modifier-le-dossier) coupe la détection pour un dossier ou pour des photos
+(homelab#533). Le réglage se voit sur le dossier et sur chaque photo, et se change quand on veut.
+
+- Un sous-dossier suit son parent et une photo suit son dossier, sauf réglage contraire. Régler un dossier efface les
+  réglages propres aux photos qui y sont directement, pas ceux de ses sous-dossiers.
+- Une photo coupée n'est jamais analysée, même ajoutée plus tard ou par « Identifier les personnes » sur un dossier parent.
+- Ses visages non identifiés disparaissent, noms seulement proposés compris.
+- Si des personnes y sont identifiées, GalWin demande quoi en faire. **Garder** : les noms et leurs tags restent, et ne sont
+  plus réévalués. **Supprimer** : les tags écrits par GalWin sont retirés, jamais ceux posés à la main.
+- Réactivée, la photo est « à analyser » : relancer « Identifier les personnes ». Les noms gardés restent.
+
 ## Règles
 
 - Deux visages d'une même photo ne sont jamais dans le même groupe.
@@ -81,7 +94,7 @@ moyenne d'au moins 0,36 entre deux groupes).
 
 | Emplacement (PC) | Contenu |
 |---|---|
-| `instances/<id>/state/people/people.db` | Visages, groupes, personnes, refus, exclusions. **Pas reconstructible** : à part de l'index, `make db-rebuild` n'y touche pas |
+| `instances/<id>/state/people/people.db` | Visages, groupes, personnes, refus, exclusions, détection coupée (par dossier et par photo). **Pas reconstructible** : à part de l'index, `make db-rebuild` n'y touche pas |
 | `instances/<id>/state/people/faces/` | Vignettes, refaites au besoin |
 | `<atelier>/.personnes/people.db` | Copie, écrite quelques secondes après un changement |
 

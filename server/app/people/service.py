@@ -26,6 +26,7 @@ from ..db.models import Photo, PhotoTag, Tag, TagCategory
 from ..library import writer
 from . import cluster, engine
 from .atelier import AtelierPeople
+from .detection import Detection
 from .store import Backup, Store
 
 log = logging.getLogger("galadriel.people")
@@ -58,6 +59,7 @@ class Job:
     total: int = 0
     faces: int = 0  # visages trouvés dans les photos nouvelles
     skipped: int = 0  # photos déjà analysées
+    off: int = 0  # photos laissées de côté : détection coupée
     failed: list[str] = field(default_factory=list)
     stopped: bool = False
     error: str | None = None
@@ -119,6 +121,7 @@ class People:
         self._write_failed: dict[tuple[int, str], str] = {}
         self._username: str | None = None
         self.atelier = AtelierPeople(self, atelier, previews)
+        self.detection = Detection(self)
 
     # --- cycle de vie ---
 
@@ -154,6 +157,13 @@ class People:
                 break
         if (t := self._writer()) is not None:
             t.join(timeout)
+
+    def flush_names(self, timeout: float) -> None:
+        """Attend que les noms soient écrits dans les photos, ou retirés (avant de déplacer des fichiers)."""
+        if (t := self._writer()) is not None:
+            t.join(timeout)
+            if t.is_alive():
+                raise PeopleBusy("l'écriture des noms n'est pas terminée")
 
     # --- analyse ---
 
@@ -220,9 +230,15 @@ class People:
                 rows = s.execute(
                     select(Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns).where(Photo.id.in_(batch))
                 ).all()
+            with self.store.tx() as c:
+                off = self.detection.off(c, rows)
             for row in sorted(rows, key=lambda r: r.rel_path):
                 if self._stop.is_set():
                     break
+                if row.id in off:
+                    job.off += 1
+                    job.done += 1
+                    continue
                 if not self._known(row):
                     if net is None:
                         job.phase = "models"
@@ -238,6 +254,7 @@ class People:
                 job.done += 1
             job.phase = "group"
             with self.store.tx() as c:
+                self.detection.refresh(c)  # réglage changé pendant l'analyse
                 self.group(c)
             job.phase = "analyze"
             if self._stop.is_set():
@@ -251,6 +268,8 @@ class People:
             mine = c.execute("SELECT * FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
             if mine is not None and mine["checked"] == checked:
                 return True
+            if mine is not None and not mine["checked"]:
+                return False  # jamais analysée : seulement un réglage de détection
         path = self.library / row.rel_path
         try:
             sig, orientation = engine.fingerprint(path)
@@ -259,7 +278,7 @@ class People:
         with self.store.tx() as c:
             if mine is None:
                 mine = c.execute("SELECT * FROM photo WHERE sig = ? AND missing = 1 LIMIT 1", (sig,)).fetchone()
-            if mine is None or mine["sig"] != sig or mine["orientation"] != orientation:
+            if mine is None or not mine["checked"] or mine["sig"] != sig or mine["orientation"] != orientation:
                 return False
             c.execute(
                 "UPDATE photo SET pid = ?, rel = ?, size = ?, mtime_ns = ?, checked = ?, missing = 0, refused = NULL"
@@ -399,6 +418,8 @@ class People:
                     " WHERE id = ?",
                     (hit.id, hit.rel_path, hit.size, hit.mtime_ns, m["id"]),
                 )
+        if self.detection.refresh(c):  # photo passée dans un dossier réglé autrement
+            self.settle(c)
 
     def _same_image(self, rel: str, sig: str) -> bool:
         try:
@@ -410,7 +431,8 @@ class People:
 
     def settle(self, c: sqlite3.Connection) -> None:
         """Après tout changement : groupes vides et personnes sans groupe retirés, puis personne proposée à chaque
-        groupe non confirmé."""
+        groupe non confirmé. Sur une photo coupée, il ne reste que les visages identifiés."""
+        self.detection.hide(c)
         c.execute("DELETE FROM grp WHERE NOT EXISTS (SELECT 1 FROM face WHERE face.grp = grp.id)")
         self._suggest(c)
         gone = [
@@ -688,9 +710,9 @@ class People:
             text[0] = f"{old} renommé en {clean}"
         return {**self._changed(text[0], user), "person": pid}
 
-    def undo(self, user: str | None):
-        """Défait la dernière action ; les noms écrits dans les photos suivent."""
-        summary = self.store.undo()
+    def undo(self, user: str | None, action: int | None = None):
+        """Défait la dernière action (`action` : si c'est bien elle) ; les noms écrits dans les photos suivent."""
+        summary = self.store.undo(action)
         if summary is None:
             raise PeopleError("rien à annuler")
         return self._changed(f"Annulé : {summary}", user)
@@ -836,9 +858,10 @@ class People:
                 ({"id": pid, "name": names[pid], **p} for pid, p in people.items()), key=lambda p: _key(p["name"])
             )
             out["excluded"] = c.execute(
-                "SELECT count(*) FROM face f JOIN photo p ON p.id = f.photo WHERE f.excluded = 1 AND p.missing = 0"
+                "SELECT count(*) FROM face f JOIN photo p ON p.id = f.photo"
+                " WHERE f.excluded = 1 AND p.missing = 0 AND p.muted = 0"
             ).fetchone()[0]
-            out["analyzed"] = c.execute("SELECT count(*) FROM photo WHERE missing = 0").fetchone()[0]
+            out["analyzed"] = c.execute("SELECT count(*) FROM photo WHERE missing = 0 AND checked <> ''").fetchone()[0]
             last = self.store.last_action(c)
             out["undo"] = last["summary"] if last else None
             add, remove = self._pending(c)
@@ -846,6 +869,20 @@ class People:
         return out
 
     def look(self, row) -> dict:
+        """Visages d'une photo de la bibliothèque (`_look`) ; `off` : détection coupée, restent les noms gardés."""
+        out = self._look(row)
+        if self.store.empty():
+            return out
+        with self.store.tx() as c:
+            off = bool(self.detection.off(c, [row]))
+        if off:
+            named = [f for f in out["faces"] if f["state"] == "confirmed" and not f["excluded"]]
+            return {**out, "status": "off", "error": None, "faces": named}
+        if out["status"] == "done" and not all(f["excluded"] or f["group"] for f in out["faces"]):
+            return {**out, "status": "new", "faces": []}  # réactivée : ses visages attendent la prochaine analyse
+        return out
+
+    def _look(self, row) -> dict:
         """Visages d'une photo de la bibliothèque (`row` : `id`, `rel_path`, `size`, `mtime_ns`) et ce qu'on sait d'eux,
         cadres dans le repère de l'image affichée. `status` : `done`, `waiting` (analyse en cours), `new` (jamais
         analysée, ou image remplacée depuis), `error`. Ne lance rien."""
@@ -868,7 +905,7 @@ class People:
                 sig, turned = engine.fingerprint(self.library / row.rel_path)
             except Exception:  # noqa: BLE001 - fichier absent ou illisible
                 return out
-            if mine is None or mine["sig"] != sig:
+            if mine is None or not mine["checked"] or mine["sig"] != sig:
                 return out
         with self.store.tx() as c:
             mine = c.execute("SELECT id, orientation FROM photo WHERE pid = ? AND missing = 0", (row.id,)).fetchone()
@@ -900,7 +937,7 @@ class People:
         with self._read() as c:
             rows = c.execute(
                 "SELECT f.id, p.pid, p.atelier FROM face f JOIN photo p ON p.id = f.photo"
-                " WHERE f.excluded = 1 AND p.missing = 0 ORDER BY f.id DESC"
+                " WHERE f.excluded = 1 AND p.missing = 0 AND p.muted = 0 ORDER BY f.id DESC"
             ).fetchall()
             return self._dress(rows)
 

@@ -334,7 +334,7 @@ class AtelierPeople:
         rows = c.execute(
             "SELECT f.id, f.x, f.y, f.w, f.h, f.excluded, f.grp, f.vector, g.state, n.id who, n.name FROM face f"
             " LEFT JOIN grp g ON g.id = f.grp LEFT JOIN person n ON n.id = coalesce(g.person, g.guess)"
-            " WHERE f.photo = ? ORDER BY f.x",
+            " WHERE f.photo = ? AND f.excluded <> 2 ORDER BY f.x",  # 2 : détection coupée
             (photo,),
         ).fetchall()
         twice = AtelierPeople._twice(c, rows)

@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, « Modifier le dossier »** : ce bouton de l'écran Dossiers ouvre un écran, en grille ou en liste, pour dater, localiser et taguer des photos choisies, les voir en grand, changer leur ordre et les ranger dans des sous-dossiers en les glissant. Tout se prépare, avec le détail avant et après, puis s'enregistre et s'annule en une fois. Il remplace « Taguer tout le dossier », « Dater et localiser… » et « Changer l'ordre des photos… ». Voir [Modifier le dossier](docs/bibliotheque.md#modifier-le-dossier). (homelab#533)
+- **GalWin, couper la détection des personnes** : pour un dossier ou des photos, depuis « Modifier le dossier ». Les visages non identifiés disparaissent ; si des personnes sont déjà identifiées, GalWin demande s'il faut garder ou supprimer leurs noms. Voir [Personnes](docs/personnes.md#couper-la-détection). (homelab#533)
+
 ### Corrigé
 
 - **GalWin : relier un PC quand le compte a la double authentification.** Après une mise à jour, la fenêtre pouvait garder l'ancienne page en mémoire pendant des heures : « Relier ce PC » ne demandait pas le code et ne disait rien. La fenêtre ouvre maintenant toujours la page de sa version ; le site et la console vérifient aussi la leur à chaque ouverture. (homelab#419)

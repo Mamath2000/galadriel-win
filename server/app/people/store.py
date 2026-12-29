@@ -14,7 +14,7 @@ import logging
 import secrets
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,18 +22,21 @@ from .. import fsutil
 
 log = logging.getLogger("galadriel.people")
 
-VERSION = 2
+VERSION = 3
 UNDO_DEPTH = 50
+_ANY = "SELECT 1 FROM photo UNION ALL SELECT 1 FROM folder_detect LIMIT 1"
 SCHEMA = """
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
 -- Photo analysée. `pid`, `rel`, `size`, `mtime_ns` : où elle se trouve dans l'index ; `sig` : empreinte de l'image
 -- seule, qui la fait reconnaître après un déplacement ; `checked` : « taille:date » du fichier déjà analysé.
 -- `atelier` : clé d'une photo de l'atelier (`people/atelier.py`), NULL dans la bibliothèque ; `pid` vaut alors 0.
+-- `detect` : détection réglée sur la photo (1 activée, 0 coupée), NULL si elle suit son dossier ; `muted` : coupée,
+-- tout compte fait (`people/detection.py`). `checked` vide : pas encore analysée.
 CREATE TABLE photo (
     id INTEGER PRIMARY KEY, pid INTEGER NOT NULL, rel TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,
     sig TEXT NOT NULL, orientation INTEGER NOT NULL, checked TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0,
-    refused TEXT, atelier TEXT
+    refused TEXT, atelier TEXT, detect INTEGER, muted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX photo_pid ON photo (pid);
 CREATE INDEX photo_sig ON photo (sig);
@@ -48,7 +51,8 @@ CREATE TABLE grp (
 );
 CREATE INDEX grp_person ON grp (person);
 
--- Visage. `grp` NULL : exclu par l'utilisateur, ou pas encore regroupé. Cadre normalisé dans l'image redressée.
+-- Visage. `grp` NULL : exclu (`excluded` 1, par l'utilisateur ; 2, détection coupée), ou pas encore regroupé.
+-- Cadre normalisé dans l'image redressée.
 CREATE TABLE face (
     id INTEGER PRIMARY KEY AUTOINCREMENT, photo INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL,
     h REAL NOT NULL, score REAL NOT NULL, vector BLOB NOT NULL, grp INTEGER, excluded INTEGER NOT NULL DEFAULT 0
@@ -69,6 +73,9 @@ CREATE TABLE written (photo INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (p
 CREATE TABLE skip (key TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE UNIQUE INDEX photo_atelier ON photo (atelier);
 
+-- Détection réglée sur un dossier, par son identité (`Folder.uid`) ; sans ligne, il suit son parent.
+CREATE TABLE folder_detect (uid TEXT PRIMARY KEY, off INTEGER NOT NULL) WITHOUT ROWID;
+
 CREATE TABLE action (id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT NOT NULL);
 CREATE TABLE undo (seq INTEGER PRIMARY KEY AUTOINCREMENT, action INTEGER NOT NULL, sql TEXT NOT NULL);
 """
@@ -76,6 +83,8 @@ CREATE TABLE undo (seq INTEGER PRIMARY KEY AUTOINCREMENT, action INTEGER NOT NUL
 UPGRADES = {
     1: "ALTER TABLE photo ADD COLUMN atelier TEXT; CREATE UNIQUE INDEX photo_atelier ON photo (atelier);"
     " CREATE TABLE skip (key TEXT PRIMARY KEY) WITHOUT ROWID;",
+    2: "ALTER TABLE photo ADD COLUMN detect INTEGER; ALTER TABLE photo ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;"
+    " CREATE TABLE folder_detect (uid TEXT PRIMARY KEY, off INTEGER NOT NULL) WITHOUT ROWID;",
 }
 # Tables dont les modifications s'annulent, et leurs colonnes.
 UNDOABLE = {
@@ -84,15 +93,19 @@ UNDOABLE = {
     "face": ("id", "grp", "excluded"),
     "refusal": ("face", "person"),
     "apart": ("cut", "face", "side"),
+    "photo": ("id", "detect", "muted"),
+    "folder_detect": ("uid", "off"),
 }
-KEYS = {"refusal": ("face", "person"), "apart": ("cut", "face")}
+KEYS = {"refusal": ("face", "person"), "apart": ("cut", "face"), "folder_detect": ("uid",)}
+ADDED = {2: ("photo", "folder_detect")}  # déclencheurs à créer en quittant cette version
 
 
-def _triggers() -> str:
+def _triggers(tables: Iterable[str] = tuple(UNDOABLE)) -> str:
     """Déclencheurs d'annulation : actifs seulement pendant une action (`meta.action`)."""
     out = []
     current = "(SELECT v FROM meta WHERE k = 'action')"
-    for table, cols in UNDOABLE.items():
+    for table in tables:
+        cols = UNDOABLE[table]
 
         def values(row: str, names: tuple[str, ...], sep: str) -> str:
             return f" || '{sep}' || ".join(f"'{c} = ' || quote({row}.{c})" for c in names)
@@ -108,7 +121,7 @@ def _triggers() -> str:
                 f"'UPDATE {table} SET ' || {values('old', rest, ', ')} || ' WHERE ' || {values('old', keys, ' AND ')}"
                 "); END;"
             )
-        if table == "face":  # un visage n'est ni créé ni supprimé par une action
+        if table in ("face", "photo"):  # ni créés ni supprimés par une action
             continue
         inserted = " || ', ' || ".join(f"quote(old.{c})" for c in cols)
         out.append(
@@ -157,7 +170,9 @@ class Store:
             raise RuntimeError(f"base des visages d'une version plus récente ({version}) : mettre GalWin à jour")
         if version:
             for v in range(version, VERSION):
-                c.executescript(f"BEGIN; {UPGRADES[v]} PRAGMA user_version = {v + 1}; COMMIT;")
+                c.executescript(
+                    f"BEGIN; {UPGRADES[v]} {_triggers(ADDED.get(v, ()))} PRAGMA user_version = {v + 1}; COMMIT;"
+                )
             return
         c.executescript(f"BEGIN; {SCHEMA} {_triggers()} PRAGMA user_version = {VERSION}; COMMIT;")
         c.execute("INSERT INTO meta VALUES ('uid', ?)", (secrets.token_hex(8),))
@@ -180,16 +195,20 @@ class Store:
     def last_action(c: sqlite3.Connection) -> sqlite3.Row | None:
         return c.execute("SELECT id, summary FROM action ORDER BY id DESC LIMIT 1").fetchone()
 
-    def undo(self) -> str | None:
-        """Défait la dernière action ; rend son résumé, None s'il n'y a rien à annuler."""
+    def undo(self, action: int | None = None) -> str | None:
+        """Défait la dernière action ; rend son résumé, None s'il n'y a rien à annuler (ou si ce n'est pas `action`)."""
         with self.tx() as c:
             last = self.last_action(c)
-            if last is None:
+            if last is None or action not in (None, last["id"]):
                 return None
             for row in c.execute("SELECT sql FROM undo WHERE action = ? ORDER BY seq DESC", (last["id"],)).fetchall():
                 c.execute(row["sql"])
             c.execute("DELETE FROM undo WHERE action = ?", (last["id"],))
             c.execute("DELETE FROM action WHERE id = ?", (last["id"],))
+            # Un groupe ou une personne disparu depuis (détection coupée par un déplacement) : à regrouper.
+            c.execute("UPDATE grp SET person = NULL, state = NULL WHERE person NOT IN (SELECT id FROM person)")
+            c.execute("UPDATE grp SET guess = NULL WHERE guess NOT IN (SELECT id FROM person)")
+            c.execute("UPDATE face SET grp = NULL WHERE grp NOT IN (SELECT id FROM grp)")
             return last["summary"]
 
     @staticmethod
@@ -199,11 +218,11 @@ class Store:
         c.execute("DELETE FROM action")
 
     def empty(self) -> bool:
-        """Vrai si aucune photo n'a été analysée ici (sans créer la base)."""
+        """Vrai si rien n'a été analysé ni réglé ici (sans créer la base)."""
         if not self.path.is_file():
             return True
         with self.tx() as c:
-            return c.execute("SELECT 1 FROM photo LIMIT 1").fetchone() is None
+            return c.execute(_ANY).fetchone() is None
 
 
 class Backup:
@@ -251,7 +270,7 @@ class Backup:
 
     def _write(self) -> None:
         with self.store.tx() as c:
-            if c.execute("SELECT 1 FROM photo LIMIT 1").fetchone() is None:
+            if c.execute(_ANY).fetchone() is None:
                 return  # rien à garder, et surtout rien à remplacer
             uid = c.execute("SELECT v FROM meta WHERE k = 'uid'").fetchone()[0]
         self.folder.mkdir(parents=True, exist_ok=True)

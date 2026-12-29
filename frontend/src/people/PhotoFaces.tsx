@@ -100,7 +100,7 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
 }
 
 /** Cadres posés sur l'image telle qu'elle est affichée. `ready` : image chargée. */
-export function PhotoFrames({ img, ready, faces }: { img: React.RefObject<HTMLImageElement | null>; ready: boolean; faces: PhotoFaces }) {
+export function PhotoFrames({ img, ready, faces, disabled = false }: { img: React.RefObject<HTMLImageElement | null>; ready: boolean; faces: PhotoFaces; disabled?: boolean }) {
   const [box, setBox] = useState<React.CSSProperties | null>(null);
   useEffect(() => {
     const el = img.current;
@@ -119,7 +119,7 @@ export function PhotoFrames({ img, ready, faces }: { img: React.RefObject<HTMLIm
   if (!box || !faces.shown || !faces.look?.faces.length) return null;
   return (
     <div className="ppl-over" style={box}>
-      <FaceFrames photo={WHOLE} faces={faces} disabled={false} />
+      <FaceFrames photo={WHOLE} faces={faces} disabled={disabled} />
     </div>
   );
 }

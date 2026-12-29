@@ -171,7 +171,7 @@ export function FacePanel({ photo, faces, disabled, library = false }: { photo: 
       {faces.error && <span className="error">{faces.error}</span>}
       {look?.status === "waiting" && <span className="at-meta" role="status">Recherche des visages…</span>}
       {look?.status === "error" && <span className="error">Visages non cherchés : {look.error}</span>}
-      {look?.status === "off" && <span className="at-meta">Ce groupe n'est pas identifié.</span>}
+      {look?.status === "off" && <span className="at-meta">{library ? "Détection coupée. Elle se règle dans « Modifier le dossier »." : "Ce groupe n'est pas identifié."}</span>}
       {look?.status === "new" && <span className="at-meta">Visages pas encore cherchés sur cette photo.</span>}
       {look?.status === "done" && !list.length && <span className="at-meta">Aucun visage trouvé.</span>}
       {list.map((f) => {
@@ -214,7 +214,7 @@ export function FacePanel({ photo, faces, disabled, library = false }: { photo: 
           </div>
         );
       })}
-      {look && look.status !== "waiting" && !(library && look.status === "done") && (
+      {look && look.status !== "waiting" && !(library && (look.status === "done" || look.status === "off")) && (
         <button className="btn small" disabled={disabled} onClick={faces.search}>
           {look.status === "new" ? "Identifier les personnes" : look.status === "off" ? "Détecter sur cette photo" : look.status === "error" ? "Réessayer" : "Chercher de nouveau"}
         </button>

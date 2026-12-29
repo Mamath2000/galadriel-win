@@ -119,6 +119,12 @@ def fill(app, name: str) -> dict:
     op = ok(
         admin.post("/api/library/ops", json={"kind": "create_folder", "parent": folders["2001"], "name": f"{mark}-op"})
     )
+    saved = ok(
+        admin.post(
+            "/api/library/folder-edit",
+            json={"folder": folders["2001"], "new": [{"key": "new-1", "name": f"{mark}-save"}]},
+        )
+    )
     # atelier : un lot ouvert (mêmes noms des deux côtés), un groupe, et un lot en attente dans la boîte d'arrivée
     inst.inbox.stable_seconds = 0
     jpeg(paths.inbox / "lot" / "x.jpg", name)
@@ -188,6 +194,7 @@ def fill(app, name: str) -> dict:
         "folders": folders,
         "tag": tag,
         "lone": lone[1]["faces"][0]["id"],
+        "steps": saved["steps"],
         "params": {
             "share_id": share["id"],
             "uid": uid,
@@ -318,6 +325,13 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/people/analyze"): {"folder": folders[""]},
         ("POST", "/api/library/ops"): op,
         ("POST", "/api/library/ops/preview"): op,
+        ("POST", "/api/library/folder-edit"): {"folder": folders["2002"], "new": [{"key": "new-1", "name": "intrus"}]},
+        ("POST", "/api/library/folder-edit/names/preview"): {"uids": [uid]},
+        ("POST", "/api/library/folder-edit/preview"): {
+            "folder": folders["2002"],
+            "photos": [{"uid": uid, "off": True}],
+        },
+        ("POST", "/api/library/folder-edit/undo"): {"steps": w["steps"]},
         ("POST", "/api/library/trash/empty"): {"ids": [w["params"]["op_id"]]},
         ("POST", "/api/shares"): {"name": "intrus", **scope},
         ("POST", "/api/shares/preview"): scope,

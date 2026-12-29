@@ -862,13 +862,17 @@ def test_a_database_of_the_first_version_is_upgraded(tmp_path):
     with store.tx() as c:
         c.execute("INSERT INTO person (name, key) VALUES ('Paul', 'paul')")
         c.executescript(
-            "DROP INDEX photo_atelier; ALTER TABLE photo DROP COLUMN atelier; DROP TABLE skip;"
+            "DROP TRIGGER undo_photo_u; DROP TABLE folder_detect; ALTER TABLE photo DROP COLUMN detect;"
+            " ALTER TABLE photo DROP COLUMN muted;"
+            " DROP INDEX photo_atelier; ALTER TABLE photo DROP COLUMN atelier; DROP TABLE skip;"
             " PRAGMA user_version = 1; BEGIN;"
         )
     with store.tx() as c:
         assert c.execute("SELECT name FROM person").fetchone()[0] == "Paul"
         assert c.execute("SELECT count(*) FROM photo WHERE atelier IS NULL").fetchone()[0] == 0
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 3
+        triggers = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+        assert {"undo_photo_u", "undo_folder_detect_i", "undo_folder_detect_u", "undo_folder_detect_d"} <= triggers
 
 
 def test_a_person_is_proposed_once_per_photo(workshop):

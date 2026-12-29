@@ -65,13 +65,14 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
   et ses parents sont dépliés. Chaque dossier affiche son nombre de photos, sous-dossiers compris.
 - **Fil d'Ariane**, nom du dossier, étendue des dates, nombre de photos et de sous-dossiers.
 - **Tags du dossier** : les tags de ses photos (sous-dossiers compris) avec leur nombre. « × » retire le tag de toutes
-  les photos du dossier (après confirmation), « + tag » ou **Taguer tout le dossier** l'ajoute à toutes.
+  les photos du dossier (après confirmation).
+- **Modifier le dossier** (GalWin) : dater, localiser, taguer, ranger, ordonner les photos et régler la détection des
+  personnes, en une fois. Voir [Modifier le dossier](bibliotheque.md#modifier-le-dossier).
 - **Sous-dossiers** en cartes (4 photos), puis les **photos** du dossier, sous-dossiers compris : taille réglable
   (5 crans), tri par date ou par nom, réglages mémorisés dans le navigateur.
 - **Sélection** : case en haut à gauche de chaque photo (Maj+clic : toute la plage), puis barre d'actions :
   **Ajouter un tag**, **Déplacer vers…**, **Supprimer…** (corbeille), Tout sélectionner, Désélectionner.
-- **Dossier ▾** (opérateur, propriétaire) : dater et localiser tout le dossier, nouveau sous-dossier, renommer, déplacer, fusionner, changer
-  l'ordre des photos, historique du dossier, supprimer. Voir [Organiser la bibliothèque](bibliotheque.md#organiser-la-bibliothèque).
+- **Dossier ▾** (opérateur, propriétaire) : identifier les personnes, nouveau sous-dossier, déplacer, fusionner, historique du dossier, supprimer. Voir [Organiser la bibliothèque](bibliotheque.md#organiser-la-bibliothèque).
 
 Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant proposé à la saisie reprend sa catégorie.
 **Les tags sont écrits dans les fichiers** : voir [Écriture dans les fichiers](bibliotheque.md#écriture-dans-les-fichiers).
