@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, photos } from "../library/api";
 import { Tile } from "../library/Tile";
 import { href, type Route } from "../router";
-import { atelier, type InboxLot, type LotSummary, type OpenJob, type OpenResult } from "./api";
+import { atelier, type InboxLot, type LotOrigin, type LotSummary, type OpenJob, type OpenResult } from "./api";
 import "./atelier.css";
 import { rememberLot } from "./Mosaic";
 import { LotPreview } from "./LotPreview";
@@ -139,16 +139,17 @@ function transferTime(iso: string | null): string {
   return `le ${at.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} vers ${time}`;
 }
 
-const ORIGINS = {
+const ORIGINS: Record<LotOrigin, { label: string; icon: ReactNode }> = {
   mobile: { label: "Mobile", icon: <><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></> },
   inbox: { label: "Boîte d'arrivée", icon: <><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1.5 3h5L16 13h5" /></> },
 };
 
-/** D'où viennent les photos d'un encart : pastille avec l'icône, et son nom. */
-function Origin({ from }: { from: keyof typeof ORIGINS }) {
+/** D'où viennent les photos : pastille et nom dans un encart, en petit sur la ligne d'un lot. */
+function Origin({ from, small }: { from: LotOrigin; small?: boolean }) {
+  const size = small ? 14 : 24;
   return (
-    <div className={`at-origin ${from}`}>
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <div className={`at-origin ${from}${small ? " small" : ""}`}>
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {ORIGINS[from].icon}
       </svg>
       <span>{ORIGINS[from].label}</span>
@@ -326,6 +327,7 @@ function LotRow({ lot, fresh, job, onChanged, onNote }: { lot: LotSummary; fresh
       <div className="at-grow">
         <div className="at-line">
           <span className="at-name">{lot.name}</span>
+          {lot.origins.map((o) => <Origin key={o} from={o} small />)}
           <span className="at-meta">
             {photos(lot.total)}
             {lot.grouped > 0 && ` · ${fmt(lot.grouped)} dans un groupe`}

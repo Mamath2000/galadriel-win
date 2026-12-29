@@ -105,7 +105,11 @@ export interface LotSummary {
   next: number | null; // rang de la première photo à vérifier
   errors: number;
   cover: { id: string; v: string }[]; // 4 premières photos et la version de leur vignette
+  origins: LotOrigin[]; // d'où viennent ses photos ; vide : pas noté (lot d'avant ce champ)
 }
+
+/** Reçues du serveur (synchro des téléphones), ou prises dans la boîte d'arrivée. */
+export type LotOrigin = "mobile" | "inbox";
 
 export type RawWb = "camera" | "auto" | "daylight";
 /** Développement d'un RAW (homelab#388) : balance des blancs et exposition en EV (-3 à +3). Absent = valeur d'origine. */

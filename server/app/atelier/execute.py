@@ -730,6 +730,7 @@ class PlanRun:
                 pl.lots.pop(lot, None)
                 pl.presets.pop(lot, None)
                 pl.arrived.pop(lot, None)
+                pl.origins.pop(lot, None)
 
             try:
                 self.atelier.update_plan(fn)

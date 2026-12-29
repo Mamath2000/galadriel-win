@@ -81,6 +81,11 @@ class Jobs:
                     del self._jobs[k]
             return [j.to_dict() for j in sorted(self._jobs.values(), key=lambda j: j.started)]
 
+    def placing(self) -> bool:
+        """Une ouverture déplace des photos dans l'atelier, ou ne les a pas encore toutes inscrites au plan."""
+        with self._lock:
+            return any(j.phase not in ("thumbs", "done", "error") for j in self._jobs.values())
+
     def start(self, lot: str, name: str, work: Callable[[Job], None]) -> Job:
         """Lance `work(job)` dans un fil à part ; `ValueError` si ce lot est déjà en cours d'ouverture."""
         with self._lock:

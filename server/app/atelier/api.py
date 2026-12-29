@@ -33,8 +33,8 @@ from ..metadata import exiftool_available
 from . import exif as exif_data
 from .execute import Busy, PlanRun, Prepared, blockers, is_ready, next_rank
 from .files import CropRatio, InvalidFile, PhotoEntry, PhotoFile, PhotoState, PhotoTag, Source, normalize_raw
-from .groups import Geo, Group, PartialDate, Plan, RetouchOptions, Waiting, check_photo_key
-from .inbox import Hint, Inbox, lot_id, raw_pairs
+from .groups import Geo, Group, Origin, PartialDate, Plan, RetouchOptions, Waiting, check_photo_key
+from .inbox import SYNC_MARKER, Hint, Inbox, lot_id, raw_pairs
 from .jobs import Job, Jobs
 from .previews import Previews, sneak_peek
 from .shots import Shot, source_of
@@ -255,6 +255,7 @@ def _lot_out(name: str, photos: list[PhotoEntry], plan: Plan) -> dict:
         "next": next((i for i, p in enumerate(photos) if p.data.state == PhotoState.TODO), None),
         "errors": sum(p.error is not None for p in photos),
         "cover": [{"id": p.id, "v": p.version} for p in photos[:4]],
+        "origins": plan.origins.get(name, []),  # `mobile`, `inbox` ; vide : pas noté (lot d'avant ce champ)
     }
 
 
@@ -425,7 +426,12 @@ def create_router(
 
         change(lambda pl: pl.set_lot_order(name, [e.stem for e in ordered]))
 
-    def insert_by_date(name: str, new: dict[str, datetime], progress: Callable[[int, int], None] | None = None) -> None:
+    def insert_by_date(
+        name: str,
+        new: dict[str, datetime],
+        progress: Callable[[int, int], None] | None = None,
+        origin: Origin | None = None,
+    ) -> None:
         """Place les nouvelles photos du lot à leur date, sans retrier les autres (homelab#480) : chacune juste avant
         la première photo du lot datée après elle, sinon à la fin. Date d'une photo : EXIF, sinon date du fichier.
 
@@ -453,6 +459,8 @@ def create_router(
                 order += [s, *slots.get(i, [])]
             pl.lots[name] = order
             pl.arrived[name] = datetime.now(UTC)
+            if origin and origin not in pl.origins.get(name, []):
+                pl.origins[name] = [*pl.origins.get(name, []), origin]
             keys = {f"{name}/{s}" for s in new}  # déjà au groupe de départ, sauf si on les a déplacées entre-temps
             moving = [g for g in pl.groups if g.start == name and keys.intersection(g.photos)]
             for g in moving:
@@ -478,8 +486,9 @@ def create_router(
         pairs = raw_pairs(found)
         return [d | {"photos": d["photos"] - pairs.get(lot.name, 0)} for lot in found for d in [lot.to_dict()]]
 
-    def forget_preset(pl: Plan, lot: str) -> None:
+    def forget_lot(pl: Plan, lot: str) -> None:
         pl.presets.pop(lot, None)
+        pl.origins.pop(lot, None)
         for g in pl.groups:
             if g.start == lot:
                 g.options = None
@@ -528,10 +537,10 @@ def create_router(
             job.atelier_lot = job.atelier_lots[-1]  # le mois le plus récent
             for o in opened.lots:
                 try:
-                    if not o.merged:  # nouveau lot : pas le profil d'un ancien lot de même nom, déjà exporté
-                        change(lambda pl, name=o.lot: forget_preset(pl, name))
+                    if not o.merged:  # nouveau lot : rien d'un ancien lot de même nom, déjà exporté
+                        change(lambda pl, name=o.lot: forget_lot(pl, name))
                     jobs.step(job, "dates")
-                    insert_by_date(o.lot, o.new, lambda done, total: jobs.step(job, "dates", done, total))
+                    insert_by_date(o.lot, o.new, lambda done, total: jobs.step(job, "dates", done, total), "inbox")
                 except (HTTPException, InvalidFile, ValueError, OSError) as err:
                     msg = f"lot « {o.lot} » créé, mais son ordre n'est pas enregistré : {getattr(err, 'detail', err)}"
                     raise ValueError(msg) from None
@@ -565,18 +574,27 @@ def create_router(
         """Photos arrivées dans l'atelier sans passer par l'analyse : déplacées par le serveur depuis sa boîte
         d'arrivée et reçues par Syncthing (homelab#507). L'écran Lots le demande avant de relire les lots : le moteur
         local les range à leur date, comme à l'ouverture d'un lot (`insert_by_date`). Plan illisible : rien n'est
-        écrit. Rend le nombre de photos rangées."""
+        écrit. Rend le nombre de photos rangées.
+
+        Pendant une analyse, rien : ses photos sont déjà dans l'atelier mais pas encore au plan, et passeraient pour
+        venir d'un mobile. D'où l'ordre : photos, puis analyse en cours, puis plan."""
+        found = {}
+        for name in atelier.lots():
+            try:
+                found[name] = atelier.photos(name)
+            except (ValueError, FileNotFoundError):  # nom inutilisable, dossier disparu
+                continue
+        if jobs.placing():
+            return {"placed": 0}
         try:
             raw = atelier.read_plan()
         except InvalidFile:
             return {"placed": 0}
+        # marqueur de Syncthing : l'atelier est relié au serveur, qui y dépose les photos des téléphones
+        origin: Origin | None = "mobile" if (atelier.root / SYNC_MARKER).exists() else None
         placed = 0
         waiting = {w.photo for w in raw.waiting}
-        for name in atelier.lots():
-            try:
-                photos = atelier.photos(name)
-            except (ValueError, FileNotFoundError):  # nom inutilisable, dossier disparu
-                continue
+        for name, photos in found.items():
             known = set(raw.lots.get(name, ()))
             # une photo au JSON illisible a sa place aussi (date du fichier), sans quoi elle finirait seule à la fin
             new = [e for e in photos if e.stem not in known and e.key not in waiting]
@@ -588,7 +606,7 @@ def create_router(
                 e.stem: (taken[e.id].taken if e.id in taken else None) or _file_date(e) or datetime.min for e in new
             }
             try:
-                insert_by_date(name, when)
+                insert_by_date(name, when, origin=origin)
                 placed += len(new)
             except HTTPException as err:
                 log.warning("lot %s : nouvelles photos non rangées (%s)", name, err.detail)

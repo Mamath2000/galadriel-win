@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 
 import pytest
-from conftest import authed, inst, make_linear_dng
+from conftest import authed, inst, make_linear_dng, open_lot
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -305,3 +305,44 @@ def test_the_last_lot_to_receive_photos_comes_first(app, paths):
     assert owner.post(f"/api/atelier/lots/{lid}/archive").status_code == 200
     arrived = json.loads((paths.atelier / "plan.json").read_text(encoding="utf-8"))["arrived"]
     assert set(arrived) == set(before[:-1])
+
+
+def test_each_lot_remembers_where_its_photos_come_from(app, paths, monkeypatch):
+    """Reçues du serveur (atelier relié par Syncthing) ou de la boîte d'arrivée du PC, ou les deux."""
+    owner = authed(app)
+    origins = lambda: {x["name"]: x["origins"] for x in owner.get("/api/atelier/lots").json()["lots"]}  # noqa: E731
+    phone, local = "2001-05 - test-op - Scans", datetime.now().strftime("%Y-%m") + " - Carte"
+
+    jpeg(paths.atelier / phone / "a.jpg")
+    owner.post("/api/atelier/arrivals")
+    assert origins() == {phone: []}  # PC non relié : on ne sait pas
+
+    (paths.atelier / ".stfolder").mkdir()
+    jpeg(paths.atelier / phone / "b.jpg")
+    owner.post("/api/atelier/arrivals")
+    assert origins() == {phone: ["mobile"]}
+
+    jpeg(paths.inbox / "Carte" / "c.jpg")
+    later(app, HOUR)
+    # pendant l'analyse, ses photos déjà déplacées ne passent pas pour celles d'un mobile
+    seen = []
+    invalidate = inst(app).atelier.invalidate
+
+    def moved(*args):
+        invalidate(*args)
+        if not seen:
+            seen.append((paths.atelier / local / "c.jpg").exists())
+            seen.append(owner.post("/api/atelier/arrivals").json())
+
+    monkeypatch.setattr(inst(app).atelier, "invalidate", moved)
+    open_lot(owner, "Carte")
+    assert seen == [True, {"placed": 0}]
+    assert origins() == {phone: ["mobile"], local: ["inbox"]}
+
+    jpeg(paths.atelier / local / "d.jpg")
+    owner.post("/api/atelier/arrivals")
+    assert origins()[local] == ["inbox", "mobile"]
+
+    lid = next(x["id"] for x in owner.get("/api/atelier/lots").json()["lots"] if x["name"] == local)
+    assert owner.post(f"/api/atelier/lots/{lid}/archive").status_code == 200
+    assert inst(app).atelier.read_plan().origins == {phone: ["mobile"]}  # lot parti : oublié

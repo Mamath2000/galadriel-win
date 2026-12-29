@@ -128,7 +128,7 @@ jamais par un chemin fourni par le client.
 
 | Route | Rôle |
 |---|---|
-| `GET /api/atelier/lots` | Lots de l'atelier, le dernier arrivé d'abord, photos dans l'ordre choisi à l'étape Trier : `total`, `checked`, `discarded`, `todo`, `grouped` (dans un autre groupe que celui de départ), `next` (rang de la première photo à valider), `errors` (JSON illisibles), `cover` (4 photos) ; `plan_error` si `plan.json` est illisible |
+| `GET /api/atelier/lots` | Lots de l'atelier, le dernier arrivé d'abord, photos dans l'ordre choisi à l'étape Trier : `total`, `checked`, `discarded`, `todo`, `grouped` (dans un autre groupe que celui de départ), `next` (rang de la première photo à valider), `errors` (JSON illisibles), `cover` (4 photos), `origins` (`mobile`, `inbox`) ; `plan_error` si `plan.json` est illisible |
 | `GET /api/atelier/lots/{id}` | Le lot, ses photos dans leur ordre (fichiers, réglages du JSON, groupe, `error`) et ses `groups` : celui de départ d'abord, puis par ordre de création (mêmes champs que `GET …/plan`) |
 | `PATCH /api/atelier/photos/{id}` | Modifie les champs envoyés du JSON (les autres restent tels quels) : `422` valeur invalide, `409` JSON ou `plan.json` illisible (jamais écrasés) |
 | `POST /api/atelier/photos/discard` | Met des photos de côté d'un coup (`ids`), en une seule écriture du plan ; `409` si un JSON est illisible, sans rien modifier |
@@ -519,7 +519,8 @@ enchaîner sans attendre le développement d'un RAW (une à deux secondes).
     "2026-11 - Pixel": ["20261128_140530", "20261128_140512", "20261128_140601"]
   },
   "presets": {"2026-11 - Pixel": "scans"},
-  "arrived": {"2026-11 - Pixel": "2026-11-28T15:02:11Z"}
+  "arrived": {"2026-11 - Pixel": "2026-11-28T15:02:11Z"},
+  "origins": {"2026-11 - Pixel": ["mobile"]}
 }
 ```
 
@@ -558,6 +559,10 @@ l'atelier. `presets` : dernier préréglage choisi dans le lot (`scans` ou `phon
 `arrived` : dernière arrivée de photos dans chaque lot (analyse, ou réception depuis le serveur). L'écran Lots montre en
 haut le dernier lot arrivé ; un lot sans cette date y est placé selon son fichier le plus récent. Une version de Galadriel
 antérieure à ce champ ne sait pas lire ce `plan.json`.
+
+`origins` : d'où viennent les photos de chaque lot, que l'écran Lots montre par une icône : `mobile` (reçues du serveur par
+Syncthing), `inbox` (boîte d'arrivée du PC), ou les deux. Un lot arrivé avant ce champ n'en a pas. Une version de
+Galadriel antérieure à ce champ ne sait pas lire ce `plan.json`.
 
 Consulter l'atelier n'écrit rien : les groupes de départ sont inscrits à l'analyse ou à la première modification.
 

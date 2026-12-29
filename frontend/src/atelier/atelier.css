@@ -386,6 +386,9 @@ p.at-warn { margin: 0; }
 .at-origin svg { box-sizing: content-box; padding: 10px; border-radius: 12px; background: var(--active); }
 .at-origin.mobile { color: #8fbcf0; }
 .at-origin.mobile svg { background: #182536; }
+.at-origin.small { width: auto; flex-direction: row; align-self: center; gap: 5px; padding: 2px 8px; border-radius: 6px; background: var(--active); font-size: 11px; }
+.at-origin.small.mobile { background: #182536; }
+.at-origin.small svg { padding: 0; background: none; }
 .at-strip { flex: none; padding: 8px 20px 12px; display: flex; gap: 6px; justify-content: center; overflow: hidden; }
 .at-strip-track { display: flex; width: max-content; animation: at-strip 30s linear infinite; }
 .at-strip-track .tile { width: 96px; height: 96px; flex: none; margin-right: 8px; border-radius: 6px; }

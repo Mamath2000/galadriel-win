@@ -905,6 +905,7 @@ def first_link(tmp: Path) -> None:
         engine.ok("POST", "/api/auth/login", {"username": "proprietaire", "password": local_password})
         assert engine.ok("POST", "/api/atelier/arrivals") == {"placed": 2}  # rangées à leur date dans le plan
         (row,) = engine.ok("GET", "/api/atelier/lots")["lots"]
+        assert row["origins"] == ["mobile"], row
         pids = [p["id"] for p in engine.ok("GET", f"/api/atelier/lots/{row['id']}")["photos"]]
         for pid in pids:
             engine.ok("PATCH", f"/api/atelier/photos/{pid}", {"state": "checked"})

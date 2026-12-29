@@ -285,12 +285,16 @@ class Aside(BaseModel):
         return check_photo_key(v)
 
 
+Origin = Literal["mobile", "inbox"]  # reçue du serveur (synchro des téléphones), ou de la boîte d'arrivée de ce PC
+
+
 class Plan(BaseModel):
     """`plan.json` : les groupes, communs à tous les lots (une photo appartient à un groupe au plus), et l'ordre des
     photos de chaque lot choisi à l'étape Trier (`lots` : lot → noms de base ; les photos absentes de la liste
     viennent après, par nom). `waiting` : zone d'attente, photos validées hors de tout groupe. `aside` : photos mises
     de côté pendant la retouche, et leur groupe. `presets` : dernier préréglage choisi dans chaque lot. `arrived` :
-    dernière arrivée de photos dans chaque lot, qui donne l'ordre de l'écran Lots."""
+    dernière arrivée de photos dans chaque lot, qui donne l'ordre de l'écran Lots. `origins` : d'où viennent les photos
+    de chaque lot, les deux s'il a été alimenté des deux côtés ; absent : pas noté."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -301,6 +305,7 @@ class Plan(BaseModel):
     lots: dict[str, list[str]] = {}
     presets: dict[str, str] = {}
     arrived: dict[str, datetime] = {}
+    origins: dict[str, list[Origin]] = {}
     # Plan figé (`freeze`, homelab#479) : groupe de chaque photo et rang dans son lot, calculés une fois.
     _owners: dict[str, Group] | None = PrivateAttr(None)
     _ranks: dict[str, dict[str, int]] = PrivateAttr(default_factory=dict)

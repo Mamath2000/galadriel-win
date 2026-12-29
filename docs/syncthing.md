@@ -95,8 +95,8 @@ Téléphone (Envoi seul) ──► arrivée du serveur (Réception seule) ──
   `plan.json` ni JSON de photo, que seul le PC écrit. « Traiter maintenant » (GalWin) le fait tout de suite ; les 30 s
   de stabilité restent.
 - **Photos en attente** (homelab#514) : l'étape Lots de GalWin dit où en sont les fichiers : en cours de réception sur le
-  serveur (moins de 30 s compris), reçus et en attente du délai avec l'heure prévue du transfert, en cours d'envoi vers
-  ce PC, ou illisibles et restés sur le serveur. « Traiter maintenant » est dans ce message, qui se met à jour seul et
+  serveur (moins de 30 s compris), reçus et en attente du délai avec l'heure prévue du transfert, en cours de réception
+  sur ce PC, ou illisibles et restés sur le serveur. Une icône les distingue de ceux de la boîte d'arrivée du PC. « Traiter maintenant » est dans ce message, qui se met à jour seul et
   disparaît quand il n'y a plus rien ; rien ne s'affiche si le PC n'est pas relié. Serveur injoignable : c'est dit, et
   « Traiter maintenant » est désactivé.
   Lancer GalWin ne déclenche pas le transfert.
