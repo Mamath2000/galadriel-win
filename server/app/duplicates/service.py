@@ -15,21 +15,25 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..atelier.files import Atelier, PhotoEntry, PhotoState
 from ..atelier.previews import Previews
 from ..db import Database
-from ..db.models import Photo
+from ..db.models import Favorite, Photo, PhotoTag
 from ..people.engine import ModelError, fingerprint
 from . import engine
-from .store import Store
+from .store import REFUSED, Store
 
 log = logging.getLogger("galadriel.duplicates")
 
 THRESHOLD = 0.40  # ressemblance à partir de laquelle on prévient, à régler sur les vraies photos
+MAX_PAIRS = 100_000  # paires gardées, les plus ressemblantes : au-delà, la bibliothèque a un autre problème
 SHOWN = 4  # photos de la bibliothèque montrées pour une photo de l'atelier
 STALE = 20.0  # secondes entre deux relectures des empreintes de la bibliothèque pendant leur calcul
+
+
+Known = tuple[list[tuple[int, str, str, str]], np.ndarray]
 
 
 @dataclass
@@ -48,6 +52,7 @@ class Duplicates:
         self.db, self.library, self.models = db, library, models
         self.atelier, self.previews = atelier, previews
         self.store = Store(folder / "prints.db")
+        self.refused = Store(folder / "refused.db", REFUSED, reset=False)
         self.job = Job()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -55,8 +60,10 @@ class Duplicates:
         self._closing = False
         self._want_library = False
         self._want_atelier = False
-        # empreintes de la bibliothèque en mémoire : [identifiants, chemins, dates], une ligne de matrice chacune
-        self._matrix: tuple[list[tuple[int, str, str]], np.ndarray] | None = None
+        # empreintes de la bibliothèque en mémoire : (identifiant, chemin, date, image), une ligne de matrice chacune
+        self._matrix: Known | None = None
+        self._pairs: tuple[Known, list[tuple[float, int, int]]] | None = None  # calculées pour cette matrice
+        self._pairs_lock = threading.Lock()
         self._matrix_at = 0.0
         self._changed = True
         self._matrix_lock = threading.Lock()
@@ -69,6 +76,11 @@ class Duplicates:
 
     def after_scan(self) -> None:
         self.wake(library=True, first=True)
+
+    def refresh(self) -> None:
+        """Après un export ou une opération sur la bibliothèque : calcule ce qui manque, sauf si l'utilisateur a arrêté
+        l'analyse."""
+        self.wake(library=not self.job.stopped)
 
     def wake(self, *, library: bool = False, first: bool = False) -> None:
         """Calcule ce qui manque, dans l'atelier, et dans la bibliothèque si `library`. Rien tant qu'aucun scan n'a
@@ -231,18 +243,18 @@ class Duplicates:
         """`started` : un scan a déjà lancé le calcul ; sans lui, l'atelier ne peut prévenir de rien."""
         return {**asdict(self.job), "started": self.store.exists()}
 
-    def _library(self) -> tuple[list[tuple[int, str, str]], np.ndarray]:
+    def _library(self) -> Known:
         with self._matrix_lock:
             fresh = self._matrix is not None and not self._changed
             if self._matrix is None or not fresh and self._due():
                 self._changed = False
                 with self.store.tx() as c:
                     rows = c.execute(
-                        "SELECT l.pid, l.rel, l.stamp, p.v FROM library l JOIN print p ON p.sig = l.sig"
+                        "SELECT l.pid, l.rel, l.stamp, l.sig, p.v FROM library l JOIN print p ON p.sig = l.sig"
                         " WHERE p.v IS NOT NULL ORDER BY l.pid"
                     ).fetchall()
-                vectors = np.frombuffer(b"".join(r[3] for r in rows), np.float32).reshape(len(rows), -1 if rows else 0)
-                self._matrix = [tuple(r[:3]) for r in rows], vectors
+                vectors = np.frombuffer(b"".join(r[4] for r in rows), np.float32).reshape(len(rows), -1 if rows else 0)
+                self._matrix = [tuple(r[:4]) for r in rows], vectors
                 self._matrix_at = time.monotonic()
             return self._matrix
 
@@ -279,16 +291,89 @@ class Duplicates:
         for eid, hits in found.items():
             twins = []
             for score, b in sorted(hits, reverse=True):
-                pid, rel, stamp = known[b]
-                p = photos.get(pid)
-                # l'index a pu être reconstruit : le même numéro désignerait une autre photo
-                if p is None or (p["rel"] != rel and p["stamp"] != stamp):
+                if (p := _current(photos, known[b])) is None:
                     continue
                 twins.append({**{k: p[k] for k in ("uid", "rel", "folder_id")}, "score": round(min(score, 1.0), 3)})
                 if len(twins) == SHOWN:
                     break
             if twins:
                 out[eid] = twins
+        return out
+
+    def pairs(self, limit: int) -> dict:
+        """Paires de photos de la bibliothèque qui se ressemblent, les plus ressemblantes d'abord, sans celles que
+        l'utilisateur a refusées. `total` : toutes les paires ; `pairs` : les premières."""
+        if not self.store.exists():
+            return {"total": 0, "pairs": []}
+        known, hits = self._found()
+        refused = self._refused()
+        photos = self._photos({known[i][0] for _, a, b in hits for i in (a, b)})
+        total, shown = 0, []
+        for score, a, b in hits:
+            pa, pb = _current(photos, known[a]), _current(photos, known[b])
+            if pa is None or pb is None or _pair(known[a][3], known[b][3]) in refused:
+                continue
+            total += 1
+            if len(shown) < limit:
+                same = known[a][3] == known[b][3]
+                shown.append({"score": round(min(score, 1.0), 3), "same": same, "photos": [pa["uid"], pb["uid"]]})
+        details = self._details({u for p in shown for u in p["photos"]})
+        for p in shown:
+            p["photos"] = [details[u] for u in p["photos"] if u in details]
+        return {"total": total, "pairs": [p for p in shown if len(p["photos"]) == 2]}
+
+    def _found(self) -> tuple[list[tuple[int, str, str, str]], list[tuple[float, int, int]]]:
+        """Toutes les paires au-dessus du seuil : quelques secondes pour 26 000 photos, donc gardées."""
+        with self._pairs_lock:
+            matrix = self._library()
+            if self._pairs is None or self._pairs[0] is not matrix:
+                self._pairs = matrix, _similar(matrix[1])
+            return matrix[0], self._pairs[1]
+
+    def _refused(self) -> set[tuple[str, str]]:
+        if not self.refused.exists():
+            return set()
+        with self.refused.tx() as c:
+            return set(c.execute("SELECT a, b FROM refused"))
+
+    def refuse(self, uids: list[str], refused: bool) -> None:
+        """« Pas un doublon », ou son annulation. `KeyError` : une photo n'a pas (ou plus) d'empreinte."""
+        with self.db.session() as s:
+            rels = {u: s.scalar(select(Photo.rel_path).where(Photo.uid == u)) for u in uids}
+        with self.store.tx() as c:
+            sigs = []
+            for u in uids:
+                row = c.execute("SELECT sig FROM library WHERE rel = ? AND sig != ''", (rels[u],)).fetchone()
+                if row is None:
+                    raise KeyError(u)
+                sigs.append(row[0])
+        with self.refused.tx() as c:
+            if refused:
+                c.execute("INSERT OR IGNORE INTO refused VALUES (?, ?)", _pair(*sigs))
+            else:
+                c.execute("DELETE FROM refused WHERE a = ? AND b = ?", _pair(*sigs))
+
+    def _details(self, uids: set[str]) -> dict[str, dict]:
+        """Ce qui aide à choisir laquelle garder."""
+        tags = select(func.count()).where(PhotoTag.photo_id == Photo.id).correlate(Photo).scalar_subquery()
+        out, todo = {}, sorted(uids)
+        with self.db.session() as s:
+            for i in range(0, len(todo), 500):
+                q = select(Photo, tags, Favorite.photo_id).outerjoin(Favorite, Favorite.photo_id == Photo.id)
+                for p, n, fav in s.execute(q.where(Photo.uid.in_(todo[i : i + 500]))):
+                    out[p.uid] = {
+                        "uid": p.uid,
+                        "rel": p.rel_path,
+                        "folder_id": p.folder_id,
+                        "size": p.size,
+                        "width": p.width,
+                        "height": p.height,
+                        "taken_at": p.taken_at.isoformat() if p.taken_at else None,
+                        "precision": p.date_precision.value if p.date_precision else None,
+                        "place": p.place,
+                        "tags": n,
+                        "favorite": fav is not None,
+                    }
         return out
 
     def _photos(self, pids: set[int]) -> dict[int, dict]:
@@ -304,6 +389,40 @@ class Duplicates:
                         "stamp": f"{r.size}:{r.mtime_ns}",
                     }
         return out
+
+
+def _pair(a: str, b: str) -> tuple[str, str]:
+    return (a, b) if a <= b else (b, a)
+
+
+def _current(photos: dict[int, dict], known: tuple[int, str, str, str]) -> dict | None:
+    """La photo de l'index dont c'est l'empreinte. L'index a pu être reconstruit, ou un numéro resservir :
+    il désignerait alors une autre photo."""
+    pid, rel, stamp, _ = known
+    p = photos.get(pid)
+    return p if p is not None and (p["rel"] == rel or p["stamp"] == stamp) else None
+
+
+def _similar(vectors: np.ndarray) -> list[tuple[float, int, int]]:
+    """Paires (a < b) au-dessus du seuil, la plus ressemblante d'abord. Par blocs : la comparaison entière demanderait
+    près de 3 Go pour 26 000 photos."""
+    parts: list[np.ndarray] = []
+    for i in range(0, len(vectors), 1024):
+        sims = vectors[i : i + 1024] @ vectors[i:].T
+        a, b = np.nonzero(sims >= THRESHOLD)
+        up = b > a
+        a, b = a[up], b[up]
+        parts.append(np.stack([sims[a, b].astype(np.float64), a + i, b + i]))
+        if sum(p.shape[1] for p in parts) > 2 * MAX_PAIRS:
+            parts = [_best(parts)]
+    if not parts:
+        return []
+    return [(float(s), int(a), int(b)) for s, a, b in _best(parts).T]
+
+
+def _best(parts: list[np.ndarray]) -> np.ndarray:
+    found = np.concatenate(parts, axis=1)
+    return found[:, np.lexsort((found[2], found[1], -found[0]))[:MAX_PAIRS]]
 
 
 def _stamp(e: PhotoEntry) -> str:

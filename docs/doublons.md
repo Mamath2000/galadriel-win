@@ -1,13 +1,13 @@
 ---
 title: Doublons
-description: Savoir dans l'atelier de GalWin qu'une photo est peut-être déjà dans la bibliothèque - empreintes, seuil, limites
+description: Doublons de photos dans GalWin - avertissement dans l'atelier, liste des paires de la bibliothèque, empreintes, seuil, limites
 sidebar_position: 9
 ---
 
 # Doublons
 
-Dans l'atelier de GalWin, une photo qui ressemble à une photo de la bibliothèque est signalée. C'est **un avertissement** : le tri, la retouche et
-l'export restent possibles, et rien n'est supprimé. Tout se passe **sur le PC** : aucune photo n'est envoyée, et le serveur n'a pas les routes
+GalWin prévient dans l'atelier qu'une photo est peut-être déjà dans la bibliothèque, et liste les photos de la bibliothèque qui se ressemblent.
+Rien n'est bloqué, et rien n'est supprimé tout seul. Tout se passe **sur le PC** : aucune photo n'est envoyée, et le serveur n'a pas les routes
 (`/api/duplicates*`, moteur local seulement).
 
 ## Première analyse
@@ -17,7 +17,7 @@ GalWin doit d'abord calculer l'empreinte de chaque photo de la bibliothèque. **
 - la première fois, tout est à faire : compter de l'ordre de 40 minutes pour 26 000 photos, selon le PC. On peut travailler pendant ce temps ;
 - ensuite, seules les photos nouvelles ou dont l'image a changé sont calculées, au scan suivant et après chaque export. Taguer, renommer ou déplacer une
   photo ne refait rien ;
-- l'avancement est sous l'état du scan, avec **Arrêter l'analyse**. Arrêtée, ou GalWin fermé, elle reprend où elle en était au lancement suivant.
+- l'avancement est sous l'état du scan, dans la colonne de gauche d'Explorer, avec **Arrêter l'analyse**. Arrêtée, ou GalWin fermé, elle reprend où elle en était au lancement suivant.
 
 Tant que cette analyse n'a jamais été lancée, rien n'est signalé, et Trier et grouper le rappelle.
 
@@ -29,6 +29,19 @@ Tant que cette analyse n'a jamais été lancée, rien n'est signalé, et Trier e
 Un clic montre les deux photos côte à côte, jusqu'à quatre photos ressemblantes, et **Mettre de côté**. Une photo mise de côté n'est plus signalée.
 Les photos de l'atelier ne sont pas comparées entre elles.
 
+## Dans la bibliothèque
+
+**Bibliothèque › Doublons** (`#/doublons`) montre les photos qui se ressemblent, deux par deux, les plus ressemblantes d'abord : dossier, date,
+dimensions, poids, tags et favori. « Même image » : seules les métadonnées diffèrent. Un clic ouvre la photo en grand. Pour chaque paire :
+
+- **Supprimer celle-ci** : la photo va à la [corbeille](bibliotheque.md#corbeille), avec son RAW et son XMP. Ses tags et son favori ne passent pas à
+  l'autre ;
+- **Pas un doublon** : la paire n'est plus proposée, même si les photos sont renommées, déplacées ou taguées. Pour des copies exactes, la réponse vaut
+  pour toutes les copies de cette image.
+
+Les deux s'annulent aussitôt dans le bandeau ; une suppression, plus tard, depuis la corbeille. Trois photos semblables donnent trois paires. Une copie
+faite avec « Dupliquer » pour recadrer autrement est proposée elle aussi.
+
 ## Fonctionnement
 
 - **Empreinte** : [SSCD](https://github.com/facebookresearch/sscd-copy-detection), un modèle de détection de copies (Meta, licence MIT), par OpenCV, sur
@@ -38,4 +51,5 @@ Les photos de l'atelier ne sont pas comparées entre elles.
   d'une même rafale peuvent être signalées.
 - **Images unies** (ciel, page blanche) : pas d'empreinte, elles se ressembleraient toutes.
 - **Stockage** : `state/duplicates/prints.db`, environ 2 Ko par photo. Il se recalcule : ni sauvegardé, ni copié sur le serveur, et peut être supprimé
-  GalWin fermé (la prochaine mise à jour de l'index refait tout).
+  GalWin fermé (la prochaine mise à jour de l'index refait tout). Les « Pas un doublon » sont à part, dans `refused.db`, sur ce PC seulement : ne pas
+  le supprimer.

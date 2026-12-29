@@ -338,7 +338,7 @@ export function Sort({ id, group }: { id: string; group?: string }) {
           {error && <p className="error at-sort-note">{error}</p>}
           {waiting > 0 && <p className="at-meta at-sort-note"><WaitingNote n={waiting} /></p>}
           {twins.missing && (
-            <p className="at-meta at-sort-note">Pour savoir si une photo est déjà dans la bibliothèque, lancez une première fois « Mettre à jour l'index ».</p>
+            <p className="at-meta at-sort-note">Pour savoir si une photo est déjà dans la bibliothèque, lancez une première fois « Mettre à jour l'index », dans Explorer.</p>
           )}
           {cur && locked && (
             <p className="at-inbox at-sort-note">

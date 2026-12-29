@@ -10,7 +10,7 @@ const percent = (t: Twin) => `${Math.round(t.score * 100)} %`;
 const folderOf = (t: Twin) => t.rel.split("/").slice(0, -1).join("/") || "racine de la bibliothèque";
 
 /** Relit `read` en boucle, plus souvent pendant un calcul. Une lecture en échec garde la dernière réponse. */
-function usePoll<T>(read: () => Promise<T>, busy: (v: T) => boolean, fast: number, slow: number): [T | null, (v: T) => void] {
+export function usePoll<T>(read: () => Promise<T>, busy: (v: T) => boolean, fast: number, slow: number): [T | null, (v: T) => void] {
   const [value, setValue] = useState<T | null>(null);
   const args = useRef({ read, busy });
   args.current = { read, busy };

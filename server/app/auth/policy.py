@@ -227,8 +227,8 @@ _add(
 )
 
 # Doublons (homelab#515) : empreintes, et photos de l'atelier peut-être déjà dans la bibliothèque.
-_add("operator", "GET", "/api/duplicates/atelier", "/api/duplicates/job")
-_add("operator", "POST", "/api/duplicates/stop")
+_add("operator", "GET", "/api/duplicates/atelier", "/api/duplicates/job", "/api/duplicates/pairs")
+_add("operator", "POST", "/api/duplicates/refuse", "/api/duplicates/stop")
 
 # Atelier d'import : opérateur (il manipule les fichiers bruts de la boîte d'arrivée).
 _add(

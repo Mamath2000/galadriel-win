@@ -151,7 +151,8 @@ def create_instance_app(
     include(duplicates_router(instance.duplicates))
     if settings.editor:
         scan_job.after = instance.duplicates.after_scan
-        runner.after = lambda: instance.duplicates.wake(library=True)
+        runner.after = instance.duplicates.refresh
+        instance.ops.notify = lambda _op: instance.duplicates.refresh()  # photos supprimées, déplacées ou restaurées
         instance.duplicates.resume()
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.

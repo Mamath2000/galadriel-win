@@ -24,6 +24,7 @@ import { ViewerProvider } from "./library/viewer";
 import { ShareForm } from "./shares/ShareForm";
 import { Shares } from "./shares/Shares";
 import { href, useRoute, type Route } from "./router";
+import { Duplicates } from "./duplicates/Duplicates";
 import { PrintsStatus } from "./duplicates/Twins";
 import { MyShares } from "./gallery/MyShares";
 import { Settings } from "./settings/Settings";
@@ -56,7 +57,7 @@ const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publ
 function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
   if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
   if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
-  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "trash" || route.name === "publish" || route.name === "people") {
+  if (route.name.startsWith("atelier") || route.name === "history" || route.name === "trash" || route.name === "duplicates" || route.name === "publish" || route.name === "people") {
     if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
     if (!canEdit) return "Cette page est réservée au propriétaire et aux opérateurs.";
   }
@@ -242,6 +243,10 @@ export default function App() {
         <main className="page">
           <Trash version={version} onChanged={changed} />
         </main>
+      ) : route.name === "duplicates" ? (
+        <main className="page">
+          <Duplicates version={version} onChanged={changed} />
+        </main>
       ) : route.name === "shares" ? (
         <Shares />
       ) : route.name === "share-form" ? (
@@ -357,6 +362,11 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
         {canEdit && (
           <a className="side-item" href={href({ name: "trash" })}>
             Corbeille
+          </a>
+        )}
+        {canEdit && (
+          <a className="side-item" href={href({ name: "duplicates" })}>
+            Doublons
           </a>
         )}
       </div>

@@ -172,3 +172,83 @@ def test_flat_image_has_no_print(tmp_path):
     e = object.__new__(engine.Engine)  # sans le réseau : une image unie s'arrête avant lui
     photo(tmp_path / "ciel.jpg", BLUE)
     assert e.vector(tmp_path / "ciel.jpg") is None
+
+
+def pairs(client, **q):
+    r = client.get("/api/duplicates/pairs", params=q)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def names(r):
+    return [{p["rel"].split("/")[-1] for p in pair["photos"]} for pair in r["pairs"]]
+
+
+def test_pairs_of_the_library(world):
+    i, client = world
+    assert pairs(client)["pairs"] == [] and not i.paths.duplicates.exists()
+    lib = i.paths.library
+    (lib / "2002").mkdir()
+    (lib / "2002/copie.jpg").write_bytes((lib / "2001/Noël/rouge.jpg").read_bytes())
+    photo(lib / "2002/proche.jpg", (200, 40, 30))
+    scan(i, client)
+    r = pairs(client)
+    assert r["total"] == 3 and names(r)[0] == {"rouge.jpg", "copie.jpg"}
+    assert [p["same"] for p in r["pairs"]] == [True, False, False]
+    assert {"width", "height", "size", "tags", "favorite"} <= set(r["pairs"][0]["photos"][0])
+    assert pairs(client, limit=1)["total"] == 3 and len(pairs(client, limit=1)["pairs"]) == 1
+
+
+def test_refused_pair_never_comes_back(world):
+    i, client = world
+    lib = i.paths.library
+    photo(lib / "2002/proche.jpg", (200, 40, 30))
+    scan(i, client)
+    [pair] = pairs(client)["pairs"]
+    uids = [p["uid"] for p in pair["photos"]]
+    assert client.post("/api/duplicates/refuse", json={"uids": uids}).status_code == 200
+    assert pairs(client)["total"] == 0
+    # renommée, et empreintes recalculées depuis rien : la réponse tient
+    (lib / "2002/proche.jpg").rename(lib / "2002/autre.jpg")
+    i.duplicates.store.path.unlink()
+    scan(i, client)
+    assert pairs(client)["total"] == 0
+    # annulée
+    uids = [
+        p["uid"] for p in client.get("/api/library/photos").json()["items"] if p["name"] in ("autre.jpg", "rouge.jpg")
+    ]
+    assert client.post("/api/duplicates/refuse", json={"uids": uids, "refused": False}).status_code == 200
+    assert pairs(client)["total"] == 1
+    assert client.post("/api/duplicates/refuse", json={"uids": [uids[0], "0" * 16]}).status_code == 404
+
+
+def test_deleted_then_restored(world):
+    i, client = world
+    photo(i.paths.library / "2002/proche.jpg", (200, 40, 30))
+    scan(i, client)
+    [pair] = pairs(client)["pairs"]
+    gone = pair["photos"][0]
+    op = client.post("/api/library/ops", json={"kind": "delete_photos", "uids": [gone["uid"]]})
+    assert op.status_code == 200, op.text
+    assert not (i.paths.library / gone["rel"]).exists()
+    assert pairs(client)["total"] == 0
+    i.duplicates.wait()
+    assert client.post(f"/api/library/ops/{op.json()['id']}/undo").status_code == 200
+    i.duplicates.wait()
+    assert (i.paths.library / gone["rel"]).exists() and pairs(client)["total"] == 1
+
+
+def test_pairs_by_blocks(monkeypatch):
+    """Plusieurs blocs : mêmes paires que la comparaison entière, chacune une fois."""
+    from app.duplicates import service
+
+    v = np.random.default_rng(1).normal(size=(2500, 8)).astype(np.float32)
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    monkeypatch.setattr(service, "THRESHOLD", 0.95)
+    found = service._similar(v)
+    a, b = np.nonzero(np.triu(v @ v.T >= 0.95, 1))
+    assert len(a) > 100 and {(x, y) for _, x, y in found} == set(zip(a.tolist(), b.tolist(), strict=True))
+    assert [s for s, _, _ in found] == sorted((s for s, _, _ in found), reverse=True)
+    monkeypatch.setattr(service, "MAX_PAIRS", 10)
+    assert service._similar(v) == found[:10]
+    assert service._similar(np.zeros((0, 0), np.float32)) == []

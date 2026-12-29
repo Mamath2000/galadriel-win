@@ -158,6 +158,9 @@ def fill(app, name: str) -> dict:
     ok(admin.post("/api/people/analyze", json={"folder": folders[""]}))
     inst.people.wait()
     lone = admin.get("/api/people/groups?lone=true").json()
+    # doublons : la bibliothèque est analysée, sans quoi une paire ne peut pas être refusée
+    inst.duplicates.after_scan()
+    inst.duplicates.wait()
     ok(admin.post("/api/people/actions", json={"kind": "attach", "groups": [lone[0]["id"]], "name": f"{mark} P"}))
     inst.people.wait()
     inst.people.backup.flush()
@@ -189,6 +192,7 @@ def fill(app, name: str) -> dict:
         "reader": viewer,
         "share": share,
         "pids": pids,
+        "uids": [p["uid"] for p in admin.get("/api/library/photos").json()["items"][:2]],
         "other": other["id"],  # second groupe validé
         "users": users,
         "folders": folders,
@@ -318,6 +322,7 @@ def bodies(w: dict) -> dict[tuple[str, str], dict]:
         ("POST", "/api/library/albums"): {"name": "intrus", "tags": [tag]},
         ("POST", "/api/library/albums/preview"): {"tags": [tag]},
         ("PUT", "/api/library/albums/{album_id}"): {"name": "intrus renommé", "tags": [tag]},
+        ("POST", "/api/duplicates/refuse"): {"uids": w["uids"]},
         ("POST", "/api/library/tags/apply"): {"uids": [uid], "add": [{"name": "intrus"}]},
         ("POST", "/api/library/edit"): {"uids": [uid], "place": "intrus"},
         ("PATCH", "/api/library/photos/{uid}"): {"description": "intrus", "rotate": 90},
