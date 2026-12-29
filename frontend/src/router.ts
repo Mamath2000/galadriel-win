@@ -82,7 +82,7 @@ export function parse(hash: string): Route {
     case "reglages": // ancienne adresse
     case "administration": // ancienne adresse
       if (a === "telephones") return { name: "account" }; // ancienne adresse : le téléphone est propre à chaque compte
-      return { name: "settings", section: SETTINGS[a ?? ""] ?? "users" };
+      return { name: "settings", section: SETTINGS[a ?? ""] ?? "about" };
     case "a-dater":
       return { name: "undated" };
     case "recherche":
