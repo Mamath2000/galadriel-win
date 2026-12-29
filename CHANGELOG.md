@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.5 - 2026-12-29
+
 ### Ajouté
 
 - **Version affichée sur le site** : la version installée sur le serveur est écrite en bas du menu des Paramètres, comme dans GalWin.
