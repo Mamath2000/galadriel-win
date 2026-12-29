@@ -11,6 +11,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **Confirmations dans l'interface** : valider tout un groupe, supprimer un album, retirer un tag d'un dossier, fermer un éditeur sans enregistrer ou tout abandonner demandaient confirmation dans une boîte du navigateur. C'est maintenant une fenêtre de Galadriel, dont le bouton dit ce qu'il fait.
 - **GalWin : relier un PC quand le compte a la double authentification.** Après une mise à jour, la fenêtre pouvait garder l'ancienne page en mémoire pendant des heures : « Relier ce PC » ne demandait pas le code et ne disait rien. La fenêtre ouvre maintenant toujours la page de sa version ; le site et la console vérifient aussi la leur à chaque ouverture. (homelab#419)
 
 ## 1.1.1 - 2026-12-29

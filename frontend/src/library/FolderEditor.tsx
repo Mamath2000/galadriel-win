@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askConfirm } from "../confirm";
 import { people, type Job } from "../people/api";
 import { FacesToggle, PhotoFrames, usePhotoFaces, type PhotoFaces } from "../people/PhotoFaces";
 import { fmt, library, photos } from "./api";
@@ -269,12 +270,26 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       setBusy(false);
     }
   };
-  const close = () => {
+  const close = async () => {
     if (busy) return;
-    if (!dirty || confirm("Fermer sans enregistrer ? Les modifications préparées seront perdues.")) p.onClose(named.current);
+    const question = {
+      title: "Fermer sans enregistrer ?",
+      text: "Les modifications préparées seront perdues.",
+      action: "Fermer sans enregistrer",
+      cancel: "Continuer",
+      danger: true,
+    };
+    if (!dirty || (await askConfirm(question))) p.onClose(named.current);
   };
-  const drop = () => {
-    if (!confirm("Abandonner toutes les modifications préparées ?")) return;
+  const drop = async () => {
+    const question = {
+      title: "Abandonner toutes les modifications ?",
+      text: "Tout ce qui a été préparé sera perdu ; les photos restent comme elles sont.",
+      action: "Tout abandonner",
+      cancel: "Continuer",
+      danger: true,
+    };
+    if (!(await askConfirm(question))) return;
     setPlan(emptyPlan());
     setReview(false);
     if (typeof open === "string") void show(p.folder);
@@ -299,7 +314,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       else if (typing) (typing as HTMLElement).blur();
       else if (big && faces.selected !== null) faces.select(null);
       else if (big) setBig(null);
-      else close();
+      else void close();
     } else if (big && !ask && !typing && (e.key === "ArrowLeft" || e.key === "ArrowRight")) step(e.key === "ArrowLeft" ? -1 : 1);
   };
   const box = useRef<HTMLDivElement>(null);

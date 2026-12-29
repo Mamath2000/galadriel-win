@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
+import { askConfirm } from "../confirm";
 import { href } from "../router";
 import { library, photos, type AlbumInfo, type AlbumPreview, type TagInfo } from "./api";
 import { PhotoGrid } from "./PhotoGrid";
@@ -242,7 +243,9 @@ function AlbumEditor(p: {
   };
 
   const remove = async () => {
-    if (!a || !confirm(`Supprimer l'album « ${a.name} » ? Les photos et leurs tags ne sont pas touchés.`)) return;
+    if (!a) return;
+    const question = { title: `Supprimer l'album « ${a.name} » ?`, text: "Les photos et leurs tags ne sont pas touchés.", action: "Supprimer l'album", danger: true };
+    if (!(await askConfirm(question))) return;
     setBusy(true);
     try {
       await library.deleteAlbum(a.id);

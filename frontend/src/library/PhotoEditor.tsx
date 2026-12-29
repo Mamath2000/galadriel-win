@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlaceInput, type PlaceValue } from "../atelier/PlaceInput";
+import { askConfirm } from "../confirm";
 import { library, MONTHS, type PhotoDetail, type TagCategory, type TagRef } from "./api";
 import { css, IDENTITY, isIdentity, mirrorH, mirrorV, sideways, turn, type Orient } from "./orient";
 import { MiniMap } from "./MiniMap";
@@ -126,8 +127,15 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
     setError(null);
   };
 
-  const close = useCallback(() => {
-    if (dirty && !window.confirm("Abandonner les modifications non enregistrées ?")) return;
+  const close = useCallback(async () => {
+    const question = {
+      title: "Abandonner les modifications ?",
+      text: "Elles ne sont pas enregistrées.",
+      action: "Abandonner",
+      cancel: "Continuer",
+      danger: true,
+    };
+    if (dirty && !(await askConfirm(question))) return;
     p.onClose();
   }, [dirty, p]);
 
@@ -176,7 +184,7 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
         undo();
         e.preventDefault();
       } else if (e.key === "Escape") {
-        closeRef.current();
+        void closeRef.current();
         e.preventDefault();
       }
     };

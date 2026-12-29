@@ -286,6 +286,19 @@ a.side-item:hover { color: var(--text); }
 .seg label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Confirmation (confirm.tsx) : <dialog> modal, au-dessus de tout */
+.dialog.ask { width: calc(100% - 32px); max-width: 480px; margin: auto; color: var(--text); gap: 20px; outline: none; animation: ask-in .14s ease-out; }
+.dialog.ask::backdrop { background: rgba(5, 6, 8, .66); }
+.ask-body { display: flex; gap: 16px; }
+.ask-body > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.ask-body h2 { font-size: 18px; line-height: 1.35; }
+.ask-body .dialog-sub { font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.ask-icon { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-bg); color: var(--accent); }
+.ask-icon.danger { background: #331d17; color: #f0a58a; }
+.ask .dialog-actions { flex-wrap: wrap; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .dialog.ask { animation: none; } }
+
 /* Visionneuse (écran 6) */
 .viewer { position: fixed; inset: 0; z-index: 40; display: flex; background: #0a0b0d; color: var(--text); }
 .vw-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }

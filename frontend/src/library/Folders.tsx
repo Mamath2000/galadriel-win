@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
+import { askConfirm } from "../confirm";
 import { useSharing } from "./hostWindow";
 import { href } from "../router";
 import {
@@ -175,9 +176,14 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     setDialog(kind);
   };
 
-  const removeFolderTag = (t: FolderDetail["tags"][number]) => {
+  const removeFolderTag = async (t: FolderDetail["tags"][number]) => {
     if (!detail) return;
-    const ok = confirm(`Retirer « ${t.name} » des ${t.count} photos du dossier « ${detail.name || "Archives"} » ? Les fichiers seront modifiés.`);
+    const ok = await askConfirm({
+      title: `Retirer le tag « ${t.name} » ?`,
+      text: `${t.count > 1 ? `${t.count} photos du dossier « ${detail.name || "Archives"} » le perdent` : `Une photo du dossier « ${detail.name || "Archives"} » le perd`}. Les fichiers seront modifiés.`,
+      action: "Retirer le tag",
+      danger: true,
+    });
     if (ok) apply({ folder: detail.id }, [], [{ name: t.name, category: t.category }], `« ${t.name} » retiré`);
   };
 

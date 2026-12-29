@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { askConfirm } from "../confirm";
 import { fmt, photos as nPhotos } from "../library/api";
 import { href } from "../router";
 import { atelier, formatGroupDate, optionsText, type AtelierPhoto, type Group, type LotDetail } from "./api";
@@ -6,7 +7,7 @@ import "./atelier.css";
 import { rememberLot, TileImage, WaitingNote } from "./Mosaic";
 import { OptionsDialog } from "./OptionsDialog";
 import { Steps } from "./Steps";
-import { checkAllText, Verify } from "./Verify";
+import { checkAllQuestion, Verify } from "./Verify";
 
 /** Atelier, étape 3 : on retouche groupe par groupe (homelab#487). Sans groupe : choisir lequel. Tant que la retouche
  * d'un groupe n'a pas commencé (options choisies et une photo validée), l'ouvrir demande ses options. */
@@ -19,7 +20,7 @@ export function Retouch({ id, group, n }: { id: string; group?: string; n?: numb
   const stale = useRef(false);
   const [busy, setBusy] = useState(false);
   const checkAll = async (g: Group) => {
-    if (!confirm(checkAllText(g.unchecked))) return;
+    if (!(await askConfirm(checkAllQuestion(g.unchecked)))) return;
     setBusy(true);
     setError(null);
     try {

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askConfirm, type Question } from "../confirm";
 import type { TagRef } from "../library/api";
 import "../library/editor.css";
 import { mirrorH, mirrorV, turn, type Orient, type Turn } from "../library/orient";
@@ -297,7 +298,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   };
   /** « Valider tout le groupe » : les photos restantes, sans les ouvrir, puis retour aux groupes du lot. */
   const checkAll = async (left: number) => {
-    if (!commitDraft() || !confirm(checkAllText(left))) return;
+    if (!commitDraft() || !(await askConfirm(checkAllQuestion(left)))) return;
     await saver.flush();
     try {
       const { failed } = await atelier.checkGroup(gid);
@@ -593,8 +594,11 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
 }
 
 /** Confirmation de « Valider tout le groupe ». */
-export const checkAllText = (n: number) =>
-  `Valider ${n > 1 ? `les ${n} photos restantes` : "la photo restante"} sans ${n > 1 ? "les " : "l'"}ouvrir ? Une photo jamais recadrée reste entière.`;
+export const checkAllQuestion = (n: number): Question => ({
+  title: `Valider ${n > 1 ? `les ${n} photos restantes` : "la photo restante"} sans ${n > 1 ? "les " : "l'"}ouvrir ?`,
+  text: "Une photo jamais recadrée reste entière.",
+  action: n > 1 ? `Valider les ${n} photos` : "Valider la photo",
+});
 
 /** Tags de `from` que `to` n'a pas encore, ni par elle-même ni par son groupe. */
 function newTags(from: AtelierPhoto, to: AtelierPhoto): TagRef[] {
