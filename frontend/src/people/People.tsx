@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { libraryWritten } from "../auth/http";
 import { fmt, photos } from "../library/api";
 import { href, type PeopleView } from "../router";
 import { DRAG, people, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
@@ -6,6 +7,7 @@ import { useFacePhoto } from "./FacePhoto";
 import { FaceStrip } from "./FaceStrip";
 import { Faces, GroupCard, nFaces, plural } from "./GroupCard";
 import { PersonPicker } from "./PersonPicker";
+import { SidePanel } from "../SidePanel";
 import "./people.css";
 
 /** Ce que montre la partie droite de l'écran. */
@@ -65,6 +67,7 @@ export function People({ view }: { view?: PeopleView }) {
       if (next) {
         setInfo((before) => {
           if (before?.job.running && !next.job.running) void refresh();
+          if (before?.names.writing && !next.names.writing) libraryWritten(); // les noms sont dans les photos
           return next;
         });
       }
@@ -98,7 +101,7 @@ export function People({ view }: { view?: PeopleView }) {
   const ready = shown && shown.view === current ? shown : null;
   return (
     <div className="body">
-      <aside className="side ppl-side" aria-label="Personnes" onClick={() => setMessage(null)}>
+      <SidePanel id="people" title="Personnes" label="Personnes" hint="Masquer les personnes" width={280} onClick={() => setMessage(null)}>
         <nav className="side-list" aria-label="Visages à traiter">
           <a className="ppl-todo" href={href({ name: "people", view: "loose" })} aria-current={current === "loose" ? "page" : undefined}>
             À rattacher <span className="n">{info ? fmt(info.loose) : "…"}</span>
@@ -108,7 +111,7 @@ export function People({ view }: { view?: PeopleView }) {
           </a>
         </nav>
         <nav className="side-list" aria-label="Personnes nommées">
-          <h2>Personnes</h2>
+          <h2>Personnes nommées</h2>
           {info?.people.map((p) => (
             <a
               key={p.id}
@@ -137,7 +140,7 @@ export function People({ view }: { view?: PeopleView }) {
         <a className="side-item" href={href({ name: "people", view: "excluded" })} aria-current={current === "excluded" ? "page" : undefined}>
           Visages exclus <span className="n">{info ? fmt(info.excluded) : "…"}</span>
         </a>
-      </aside>
+      </SidePanel>
 
       <main className="page">
         {info && <Progress info={info} onStop={() => void people.stop()} />}

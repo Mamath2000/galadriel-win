@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { libraryWritten } from "../auth/http";
 import { store } from "../library/folderParts";
 import { people, type Action, type Look } from "./api";
 import { FaceFrames, FacePanel, type Faces } from "./AtelierFaces";
@@ -89,6 +90,7 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
       if (seen === asked.current && !(names && (names.writing || names.pending))) break;
     }
     following.current = false;
+    libraryWritten();
     named.current();
   };
 

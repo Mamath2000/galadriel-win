@@ -1,5 +1,4 @@
 /* Personnes : groupes de visages et rattachements. */
-.ppl-side { width: 280px; }
 .ppl-todo { display: flex; justify-content: space-between; align-items: center; min-height: 46px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-3); font-size: 15px; font-weight: 600; }
 .ppl-todo + .ppl-todo { margin-top: 4px; }
 .ppl-todo .n { color: var(--accent); }
@@ -55,11 +54,6 @@
 .ppl-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
 .ppl-chip { padding: 4px 14px 4px 5px; }
 .ppl-chip img { border-radius: 50%; object-fit: cover; }
-
-@media (max-width: 900px) {
-  .body:has(> .ppl-side) { flex-direction: column; }
-  .side.ppl-side { display: flex; position: static; width: 100%; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-}
 
 /* Personnes dans Retoucher */
 .ppl-frame { position: absolute; z-index: 1; border: 2px solid var(--accent); border-radius: 6px; pointer-events: none; }

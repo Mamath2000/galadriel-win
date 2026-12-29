@@ -79,6 +79,7 @@ class ScanJob:
         self._thread: threading.Thread | None = None
         self._stats: ScanStats | None = None
         self._error: str | None = None
+        self._scanned_at: str | None = self.report()["scanned_at"]  # dernier scan, connu aussi après un redémarrage
 
     @property
     def running(self) -> bool:
@@ -100,6 +101,7 @@ class ScanJob:
                 self._waiting = False
                 scanner = self._factory()
                 self._stats = scanner.scan(progress=self._progress)
+                self._scanned_at = self._stats.finished_at
                 self._keep(scanner.report, self._stats)
             if self.after is not None:
                 self.after()
@@ -153,4 +155,5 @@ class ScanJob:
             "waiting": self.running and self._waiting,
             "stats": self._stats.as_dict() if self._stats else None,
             "error": self._error,
+            "scanned_at": self._scanned_at,
         }

@@ -6,8 +6,7 @@ sidebar_position: 5
 
 # Interface
 
-Thème sombre, une barre du haut commune : les vues (Explorer, Chronologie, Dossiers, Personnes, Atelier, Partages, Publier) et la
-recherche. Chaque écran a sa propre adresse (`#/…`), qu'on peut mettre en favori ou partager ; le retour arrière du
+Thème sombre, un [menu à gauche](#menu) commun à tous les écrans et la recherche en haut. Chaque écran a sa propre adresse (`#/…`), qu'on peut mettre en favori ou partager ; le retour arrière du
 navigateur fonctionne.
 
 :::info Serveur visualiseur (homelab#509)
@@ -37,8 +36,30 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Revoir un groupe | `#/atelier/groupe/<id>` | L'ordre de ses photos, qui donne les numéros des fichiers ; modifier ses propriétés |
 | Partagés avec moi | `#/mes-partages` | Les partages ouverts au compte, de son instance et des autres, avec leur origine (tous les rôles) : voir [Galerie de partage](#galerie-de-partage) |
 
-La colonne de gauche donne le nombre de photos, de favoris et de photos sans date, les albums, et le bouton
-**Mettre à jour l'index** (scan de la bibliothèque, avec sa progression).
+## Menu
+
+Le même sur tous les écrans (homelab#536), en trois groupes : **Regarder** (Explorer, Chronologie, Dossiers, Personnes),
+**Travailler** (Atelier, À dater, Doublons, Corbeille, Historique) et **Partager** (Partages, Partagés avec moi). Chaque
+entrée suit le rôle du compte ; celles de l'atelier et des modifications ne sont que dans GalWin, celles des partages
+demandent un PC relié au serveur.
+
+En bas, sur tous les écrans :
+
+- **Publier** (GalWin relié, propriétaire) : le nombre de photos en attente, ou « Tout est publié ». Le bouton ouvre l'écran
+  Publier, qui montre ce qui partira. Le nombre est recalculé au lancement, après une modification et à la fin d'une
+  publication ; « Modifications à publier », sans nombre : des favoris ou des dossiers seulement.
+- **Index** : son état et l'heure du dernier scan, sa progression pendant un scan. Au clic, le détail et, pour le
+  propriétaire, **Mettre à jour** (scan de la bibliothèque) et **Voir le rapport**.
+- **Paramètres** (propriétaire).
+
+Le chevron réduit le menu en icônes, avec le nom au survol ; c'est le cas d'office dans une fenêtre de moins de 1280 px.
+
+**Panneau de l'écran** : les dossiers, les années et les personnes sont dans un panneau à côté du menu. On règle sa largeur
+en glissant son bord, ou avec les flèches gauche et droite ; un double-clic (ou Entrée) l'ajuste pour lire les noms en
+entier. Il se masque, et un bouton à gauche de la recherche le rouvre. Largeur et masquage sont gardés écran par écran, dans
+le navigateur, comme l'état du menu.
+
+À 900 px et moins (téléphone), le menu et le panneau sont des tiroirs, ouverts par les boutons du haut.
 
 ## Galerie de partage
 
@@ -62,7 +83,7 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
 
 ## Dossiers
 
-- **Arborescence** à gauche, repliable (les dossiers dépliés sont mémorisés dans le navigateur) ; le dossier courant
+- **Arborescence** dans le [panneau](#menu), repliable (les dossiers dépliés sont mémorisés dans le navigateur) ; le dossier courant
   et ses parents sont dépliés. Chaque dossier affiche son nombre de photos, sous-dossiers compris.
 - **Fil d'Ariane**, nom du dossier, étendue des dates, nombre de photos et de sous-dossiers.
 - **Tags du dossier** : les tags de ses photos (sous-dossiers compris) avec leur nombre. « × » retire le tag de toutes
@@ -167,7 +188,7 @@ Les photos d'une année, **par mois puis par dossier** (l'événement : « 1977 
 
 - **Mois inconnu** en tête : les photos datées de l'année seulement.
 - **Frise** à droite : les mois et leur densité ; le mois à l'écran est signalé par une bulle, un clic y mène.
-- **Années** : précédente et suivante dans l'en-tête, toutes les années dans la colonne de gauche.
+- **Années** : précédente et suivante dans l'en-tête, toutes les années dans le [panneau](#menu).
 - **Filtres** (gardés dans l'adresse, appliqués aussi aux comptes et à la frise) :
 
 | Filtre | `?filtre=` | Photos |

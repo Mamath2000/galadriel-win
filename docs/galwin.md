@@ -135,8 +135,8 @@ Une fois le PC appairé, l'atelier du moteur local **est** le dossier atelier de
 dans les deux sens (`inbox/<id>/.atelier/` sur le serveur, `<home>/data/inbox/galwin/.atelier` sur le PC, ou le
 dossier `atelier` de `config.json`, passé au moteur par `GALADRIEL_ATELIER_GALWIN`).
 
-**Relier le PC au serveur se fait dans la fenêtre**, sans rien écrire à la main : *Paramètres › Serveur* (la roue
-dentée) demande l'adresse du serveur, l'identifiant et le mot de passe du propriétaire, puis « Relier ce PC ». Le mot de
+**Relier le PC au serveur se fait dans la fenêtre**, sans rien écrire à la main : *Paramètres › Serveur* (en bas
+du menu) demande l'adresse du serveur, l'identifiant et le mot de passe du propriétaire, puis « Relier ce PC ». Le mot de
 passe ne sert que le temps de l'appel, jamais gardé ; l'adresse et l'identifiant sont enregistrés dans `config.json`.
 La liaison est facultative (voir [Installation](#installation)). Si le serveur connaît déjà un autre PC (PC
 réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent qu'À propos, Serveur,

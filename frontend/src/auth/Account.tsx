@@ -40,7 +40,6 @@ export function Account() {
           <h1>{user.name || user.username}</h1>
         </div>
         <div className="ac-actions">
-          {/* seul accès sur un écran étroit, où la colonne de gauche et son icône sont masquées */}
           {isOwner && <a className="btn" href={href({ name: "settings", section: "about" })}>Paramètres de la photothèque</a>}
           <button className="btn" onClick={logout}>Déconnexion</button>
         </div>

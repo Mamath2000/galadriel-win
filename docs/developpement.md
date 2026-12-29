@@ -67,7 +67,8 @@ L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](
 | `server/app/atelier/` | Fichiers de l'atelier : JSON par photo, `plan.json`, groupes (`groups.py`), ouverture (`inbox.py`), exécution du plan (`execute.py`), routes `/api/atelier` (`api.py`) |
 | `tools/bench_library.py` | Banc d'essai de l'API (`make bench`) |
 | `server/tests/` | Tests pytest (les tests d'export sont ignorés sans exiftool) ; `test_isolation.py` : étanchéité de toutes les routes entre deux instances |
-| `frontend/src/App.tsx`, `router.ts`, `theme.css` | Socle de l'interface : barre du haut, navigation (routage par `#/…`), colonne Bibliothèque, thème sombre |
+| `frontend/src/App.tsx`, `router.ts`, `theme.css` | Socle de l'interface : barre du haut, navigation (routage par `#/…`), thème sombre |
+| `frontend/src/Menu.tsx`, `SidePanel.tsx`, `menu.css` | [Menu de gauche](interface.md#menu), et panneau réglable des écrans Dossiers, Chronologie et Personnes |
 | `frontend/console.html`, `src/console/` | Interface de la console, construite à part (`vite build --mode console`), palette dans `console.css` |
 | `frontend/src/library/` | Consultation : Explorer (décennies, années, mois), chronologie (`Timeline.tsx`), recherche, pages dossier et tag, grille de photos à défilement continu, client de l'API |
 | `frontend/src/atelier/` | Atelier : écrans Lots, Trier, Retoucher, Groupes et ordre d'un groupe, outil de recadrage (`CropTool.tsx`), client de l'API |

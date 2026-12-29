@@ -128,6 +128,19 @@ def test_scans_of_two_instances_take_turns():
     assert two.status() == {**two.status(), "running": False, "waiting": False, "error": None}
 
 
+def test_the_time_of_the_last_scan_survives_a_restart(tmp_path):
+    scanner = SlowScanner()
+    scanner.scan = lambda progress=None: ScanStats(finished_at="2026-12-29T18:42:00")
+    report = tmp_path / "scan.json"
+    job = ScanJob(lambda: scanner, threading.Lock(), report=report)
+    assert job.status()["scanned_at"] is None
+    assert job.start()
+    job.wait(5)
+    assert job.status()["scanned_at"] == "2026-12-29T18:42:00"
+    again = ScanJob(lambda: scanner, threading.Lock(), report=report).status()
+    assert again["stats"] is None and again["scanned_at"] == "2026-12-29T18:42:00"
+
+
 def test_a_scan_blocked_by_its_own_instance_leaves_its_place():
     slots = ScanSlots(1)
     a, b = SlowScanner(), SlowScanner()

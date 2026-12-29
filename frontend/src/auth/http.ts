@@ -13,6 +13,14 @@ export const BACKUP_IN_PROGRESS = "galadriel:backup-in-progress";
 /** Un partage répond 401 : ni session, ni cookie d'ouverture encore valable. */
 export const SHARE_UNAUTHORIZED = "galadriel:share-unauthorized";
 
+/** Des fichiers de la bibliothèque ont pu changer : le menu recompte ce qui reste à publier (homelab#536). */
+export const LIBRARY_WRITTEN = "galadriel:library-written";
+export const libraryWritten = () => void window.dispatchEvent(new Event(LIBRARY_WRITTEN));
+
+/** Une écriture de l'API de la bibliothèque, hors aperçus, scan (qui a son propre suivi) et publication. */
+const writes = (url: string, method = "GET") =>
+  method !== "GET" && url.startsWith("/api/library/") && !/\/preview$|^\/api\/library\/(scan|publish)/.test(url);
+
 export function watchSession(): void {
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
@@ -22,6 +30,7 @@ export function watchSession(): void {
       // un refus de partage (mot de passe, ouverture expirée) ne dit rien de la session : la galerie s'en charge
       if (r.status === 401 && url !== "/api/shared/open") window.dispatchEvent(new Event(SHARE_UNAUTHORIZED));
     } else if (url.startsWith("/api/") && !url.startsWith("/api/auth/")) {
+      if (r.ok && writes(url, init?.method)) libraryWritten();
       if (r.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED));
       else if (r.status === 503) {
         const body = await r.clone().json().catch(() => null);

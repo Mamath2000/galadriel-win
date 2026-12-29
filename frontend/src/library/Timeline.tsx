@@ -4,6 +4,7 @@ import { library, MONTHS, photos, type PhotoFilter, type PhotoItem, type YearDet
 import { useInfinite, usePager } from "./pager";
 import { Tile } from "./Tile";
 import { useViewer } from "./viewer";
+import { SidePanel } from "../SidePanel";
 
 const ABBR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
 const ROW = 128; // hauteur d'une rangée de la grille (px), gap compris à part
@@ -114,24 +115,21 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
 
   return (
     <div className="body tl">
-      <aside className="side" aria-label="Années">
-        <div className="side-list">
-          <h2>Années</h2>
-          <div className="year-chips">
-            {years?.map((y) => (
-              <a
-                key={y.year}
-                className="year-chip"
-                href={href({ name: "timeline", year: y.year, filter: props.filter })}
-                aria-current={y.year === year ? "page" : undefined}
-                aria-label={`${y.year}, ${photos(y.count).toLowerCase()}`}
-              >
-                {y.year}
-              </a>
-            ))}
-          </div>
+      <SidePanel id="years" title="Années" label="Années" hint="Masquer les années" width={232}>
+        <div className="year-chips">
+          {years?.map((y) => (
+            <a
+              key={y.year}
+              className="year-chip"
+              href={href({ name: "timeline", year: y.year, filter: props.filter })}
+              aria-current={y.year === year ? "page" : undefined}
+              aria-label={`${y.year}, ${photos(y.count).toLowerCase()}`}
+            >
+              {y.year}
+            </a>
+          ))}
         </div>
-      </aside>
+      </SidePanel>
 
       <main className="page tl-main">
         {error && <p className="error">{error}</p>}

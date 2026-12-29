@@ -17,7 +17,7 @@ GalWin doit d'abord calculer l'empreinte de chaque photo de la bibliothèque. **
 - la première fois, tout est à faire : compter de l'ordre de 40 minutes pour 26 000 photos, selon le PC. On peut travailler pendant ce temps ;
 - ensuite, seules les photos nouvelles ou dont l'image a changé sont calculées, au scan suivant et après chaque export. Taguer, renommer ou déplacer une
   photo ne refait rien ;
-- l'avancement est sous l'état du scan, dans la colonne de gauche d'Explorer, avec **Arrêter l'analyse**. Arrêtée, ou GalWin fermé, elle reprend où elle en était au lancement suivant.
+- l'avancement est dans la bulle **Index**, en bas du menu, avec **Arrêter l'analyse**. Arrêtée, ou GalWin fermé, elle reprend où elle en était au lancement suivant.
 
 Tant que cette analyse n'a jamais été lancée, rien n'est signalé, et Trier et grouper le rappelle.
 

@@ -157,7 +157,7 @@ jamais par un chemin fourni par le client.
 
 ## Écrans
 
-Onglet **Atelier** de la barre du haut. Le parcours se fait en quatre étapes, rappelées en haut de chaque écran :
+**Atelier**, dans le [menu](interface.md#menu). Le parcours se fait en quatre étapes, rappelées en haut de chaque écran :
 
 ```
 1 Lots ─► 2 Trier et grouper ─► 3 Retoucher ─► 4 Groupes (et export)
