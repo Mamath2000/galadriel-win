@@ -23,6 +23,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **GalWin, photos venant des mobiles** : l'étape Lots annonce « Réception de N fichiers sur ce PC » au lieu de « en cours d'envoi vers ce PC », qui laissait croire que le PC envoyait ses photos. Une icône distingue les photos venant des mobiles de celles de la boîte d'arrivée. (homelab#514)
 - **E-mail des photos en attente** : plus de bouton « Ouvrir l'atelier », qui menait au site, où l'atelier est fermé : il est dans GalWin. (homelab#472)
 - **Publier, dossier illisible** : les photos d'un dossier ou d'un fichier présent mais illisible étaient annoncées comme supprimées. Elles gardent l'état de la dernière publication, et l'écran nomme ce qui n'a pas pu être lu.
 - **Scan, dossier remplacé par un autre** : un dossier supprimé, puis un autre renommé à sa place avec les mêmes noms de photos, faisait échouer tout le scan.
