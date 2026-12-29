@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.2 - 2026-12-29
+
 ### Ajouté
 
 - **GalWin, photo peut-être déjà dans la bibliothèque** : dans l'atelier, une photo qui ressemble à une photo de la bibliothèque est signalée, même recadrée, tournée, en noir et blanc ou numérisée une seconde fois ; un clic montre les deux côte à côte. Rien n'est bloqué. Lancez d'abord « Mettre à jour l'index » : à la suite du scan, GalWin analyse toute la bibliothèque une fois (compter de l'ordre de 40 minutes pour 26 000 photos), puis seulement les photos nouvelles. Tout se fait sur le PC, après le téléchargement d'un modèle de 98 Mo. Voir [Doublons](docs/doublons.md). (homelab#515)
