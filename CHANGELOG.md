@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.8 - 2026-12-30
+
 ### Ajouté
 
 - **Vidéos** : elles suivent le même parcours que les photos, de la boîte d'arrivée au partage, et leur fichier n'est jamais modifié ni converti (MP4, MOV, M4V, 3GP, AVI, MKV, WebM, MTS…).
