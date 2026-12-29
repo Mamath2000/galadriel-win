@@ -18,11 +18,12 @@ SETUP = b"MZ" + bytes(range(256)) * 4000
 
 def main() -> int:
     release: dict = {}
+    code = [200]
 
     class GitHub(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             body = json.dumps(release).encode() if self.path == "/latest" else SETUP
-            self.send_response(200)
+            self.send_response(code[0] if self.path == "/latest" else 200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -72,6 +73,33 @@ def main() -> int:
         assert not up.check(), "fichier d'un autre site : pas proposé"
         assert install()["running"] is False and up.installer is None, "rien à installer"
         print("OK version égale, plus ancienne, préversion, sans installeur sûr : rien de proposé")
+
+        def ask() -> tuple[bool, str, str | None]:
+            r = up.check_now()
+            return r["ok"], r["answer"], r["state"]["latest"]
+
+        publish("0.9.10")
+        assert ask() == (True, "GalWin est à jour.", None)
+        publish("0.10.0", assets=[])
+        ok, answer, latest = ask()
+        assert ok and latest is None and "0.10.0" in answer and "pas encore prêt" in answer, answer
+        publish("0.10.0")
+        assert ask() == (True, "", "0.10.0")
+        for status, text in ((403, "limite"), (429, "limite"), (500, "500")):
+            code[0] = status
+            ok, answer, latest = ask()
+            assert not ok and text in answer and latest == "0.10.0", (status, answer)
+        code[0] = 200
+        api, up.api = up.api, "http://127.0.0.1:1/latest"
+        ok, answer, _ = ask()
+        assert not ok and "ne répond pas" in answer, answer
+        up.api = api
+        up._set(running=True)
+        publish("0.11.0")
+        up.check()
+        assert ask() == (True, "", "0.10.0"), "version changée sous un téléchargement"
+        up._set(running=False)
+        print("OK recherche à la demande : à jour, disponible, installeur absent, limite de GitHub, hors ligne")
 
         publish("0.10.0")
         assert up.check() and up.status()["latest"] == "0.10.0"

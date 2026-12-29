@@ -47,7 +47,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<unknown> } | null>(null);
-  const [editing, setEditing] = useState(false); // « Modifier le dossier »
+  const [editing, setEditing] = useState<number | null>(null); // dossier ouvert dans « Modifier le dossier »
   const [dialog, setDialog] = useState<Exclude<OpKind, "reorder"> | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const anchor = useRef<number | null>(null);
@@ -130,7 +130,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
 
   // Tout l'enregistrement de « Modifier le dossier » s'annule d'un coup.
   const saved = (r: SaveResult) => {
-    setEditing(false);
+    setEditing(null);
     setSelected(new Set());
     const what = r.photos ? `${photos(r.photos)} modifiée${r.photos > 1 ? "s" : ""}` : "Dossier modifié";
     const bad = r.failed.length ? ` ${photos(r.failed.length)} en échec : ${r.failed[0].error}.` : "";
@@ -263,7 +263,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
                 </label>
                 {/* la racine n'a en général pas de photos à elle */}
                 {canEdit && (detail.rel_path !== "" || detail.count > 0) && (
-                  <button className="btn primary" onClick={() => setEditing(true)} disabled={busy || detail.total === 0}>
+                  <button className="btn primary" onClick={() => setEditing(detail.id)} disabled={busy || detail.total === 0}>
                     Modifier le dossier
                   </button>
                 )}
@@ -353,7 +353,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
         )}
       </main>
 
-      {editing && detail && <FolderEditor folder={detail.id} onSaved={saved} onClose={(named) => { setEditing(false); if (named) setRefresh((n) => n + 1); }} />}
+      {editing !== null && <FolderEditor folder={editing} onSaved={saved} onClose={(named) => { setEditing(null); if (named) setRefresh((n) => n + 1); }} />}
 
       {dialog && detail && folders && (
         <OpDialog kind={dialog} folder={detail} folders={folders} uids={[...selected]} onDone={done} onClose={() => setDialog(null)} />

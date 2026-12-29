@@ -21,6 +21,31 @@ const QUICK: { label: string; mark?: MarkKey; test: (s: Shown) => boolean }[] = 
   { label: "Sans tag", mark: "tags", test: (s) => !s.tags.length },
 ];
 
+/** Retour (Retour arrière dans GalWin, Alt+←, souris) tant que la fenêtre est ouverte : `up`, au lieu de changer la page
+ * dessous. Une étape d'historique est posée à l'ouverture ; un retour la quitte, on y revient, puis `up` décide. Rend
+ * de quoi la retirer, à appeler avant de fermer. */
+function useBack(up: () => void): () => void {
+  const act = useRef(up);
+  act.current = up;
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let returning = false;
+    const on = () => {
+      if (!returning) history.forward();
+      else act.current();
+      returning = !returning;
+    };
+    history.pushState(null, "");
+    addEventListener("popstate", on);
+    stop.current = () => removeEventListener("popstate", on);
+    return stop.current;
+  }, []);
+  return useCallback(() => {
+    stop.current?.();
+    history.back();
+  }, []);
+}
+
 /** « Modifier le dossier » (homelab#533) : dater, localiser, taguer, ranger et ordonner les photos, régler la détection
  * des personnes. Tout se prépare ici ; rien n'est écrit avant « Enregistrer ». */
 export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => void; onClose: (named: boolean) => void }) {
@@ -263,7 +288,11 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       const body = desk.body();
       const check = await folderEdit.check(body);
       setProblems(check.problems);
-      if (!check.problems.length) p.onSaved(await folderEdit.save(body));
+      if (!check.problems.length) {
+        const done = await folderEdit.save(body);
+        leave();
+        p.onSaved(done);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -279,8 +308,21 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       cancel: "Continuer",
       danger: true,
     };
-    if (!dirty || (await askConfirm(question))) p.onClose(named.current);
+    if (dirty && !(await askConfirm(question))) return;
+    leave();
+    p.onClose(named.current);
   };
+  /** Un cran en arrière : Échap, ou retour. */
+  const up = () => {
+    if (ask) setAsk(null);
+    else if (review) setReview(false);
+    else if (big && faces.selected !== null) faces.select(null);
+    else if (big) setBig(null);
+    else void close();
+  };
+  const leave = useBack(() => {
+    if (!picking) up(); // la fenêtre des tags est par-dessus
+  });
   const drop = async () => {
     const question = {
       title: "Abandonner toutes les modifications ?",
@@ -318,12 +360,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     if (picking) return; // la fenêtre des tags a ses propres touches
     const typing = (e.target as HTMLElement).closest?.("input, select, textarea");
     if (e.key === "Escape") {
-      if (ask) setAsk(null);
-      else if (review) setReview(false);
-      else if (typing) (typing as HTMLElement).blur();
-      else if (big && faces.selected !== null) faces.select(null);
-      else if (big) setBig(null);
-      else void close();
+      if (typing && !ask && !review) (typing as HTMLElement).blur();
+      else up();
     } else if (big && !ask && !typing && (e.key === "ArrowLeft" || e.key === "ArrowRight")) step(e.key === "ArrowLeft" ? -1 : 1, !e.repeat);
   };
   const box = useRef<HTMLDivElement>(null);

@@ -371,7 +371,9 @@ dossiers comme ailleurs. Ne pas donner la même bibliothèque aux deux : GalWin 
 poste qui a lancé le dépôt avant cette séparation renomme une fois `GalWin` en `GalWin-dev`, avant d'installer.
 
 **Mise à jour** (`client/galwin/update.py`) : au lancement, puis toutes les 12 heures, GalWin lit la dernière release du
-dépôt. Une version plus récente est annoncée en haut de la fenêtre. « Installer et rouvrir » télécharge l'installeur,
+dépôt. « Rechercher une mise à jour », dans les Paramètres sous la version installée, le fait tout de suite et dit le
+résultat ; une version disponible s'y installe aussi, même après un « Plus tard » (absent d'un GalWin lancé depuis le
+dépôt). Une version plus récente est annoncée en haut de la fenêtre. « Installer et rouvrir » télécharge l'installeur,
 vérifie l'empreinte SHA-256 que donne GitHub, arrête le moteur et Syncthing, remplace le programme et rouvre GalWin.
 C'est refusé pendant un export ou une publication. Rien ne s'installe sans le clic. Seules les versions **promues** sont
 proposées (`make docker-promote`) : mettre à jour le serveur d'abord, les PC ensuite.

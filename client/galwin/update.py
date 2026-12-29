@@ -1,9 +1,10 @@
 """Mise à jour de GalWin en un clic (homelab#511).
 
 La dernière version **promue** (`make docker-promote`) est lue dans les releases du dépôt GitHub, au lancement puis
-toutes les 12 heures ; une version dev y est une préversion, que cette adresse ne rend jamais. « Installer » télécharge
-l'installeur, vérifie l'empreinte SHA-256 que GitHub en donne, ferme GalWin proprement (moteur, Syncthing), puis lance
-l'installeur, qui remplace la version et rouvre GalWin. Réglages et photos ne sont pas dans le dossier du programme.
+toutes les 12 heures, ou à la demande (Paramètres, homelab#535) ; une version dev y est une préversion, que cette
+adresse ne rend jamais. « Installer » télécharge l'installeur, vérifie l'empreinte SHA-256 que GitHub en donne, ferme
+GalWin proprement (moteur, Syncthing), puis lance l'installeur, qui remplace la version et rouvre GalWin. Réglages et
+photos ne sont pas dans le dossier du programme.
 
 Rien ne s'installe sans le clic. Seule cette lecture est faite sans rien demander ; elle n'envoie rien de l'utilisateur.
 """
@@ -16,6 +17,7 @@ import re
 import shutil
 import subprocess
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -46,11 +48,13 @@ class Updater:
         *,
         api: str = API,
         downloads: str = DOWNLOADS,
+        installable: bool = True,  # faux depuis le dépôt : aucun installeur n'y serait lancé
     ) -> None:
         self.folder, self.current, self.busy = home / "updates", current, busy
-        self.api, self.downloads = api, downloads
+        self.api, self.downloads, self.installable = api, downloads, installable
         self._lock = threading.Lock()
         self._found: dict | None = None  # version, page, url, sha256, size
+        self._unready: str | None = None  # version publiée, mais sans installeur (il arrive quelques minutes après)
         self._state = {"running": False, "progress": None, "message": ""}
         self.installer: Path | None = None
 
@@ -74,8 +78,9 @@ class Updater:
         with urllib.request.urlopen(urllib.request.Request(self.api, headers=HEADERS), timeout=20) as r:
             release = json.loads(r.read())
         latest, mine = parse(str(release.get("tag_name"))), parse(self.current)
-        found = None
+        found = unready = None
         if latest and mine and latest > mine and not release.get("prerelease") and not release.get("draft"):
+            unready = ".".join(map(str, latest))
             for a in release.get("assets", ()):
                 digest = re.fullmatch(r"sha256:([0-9a-f]{64})", a.get("digest") or "")
                 url = a.get("browser_download_url", "")
@@ -89,8 +94,38 @@ class Updater:
                         "size": int(a.get("size") or 0),
                     }
         with self._lock:
-            self._found = found
+            if not self._state["running"]:  # jamais changée sous un téléchargement
+                self._found, self._unready = found, None if found else unready
         return found is not None
+
+    def check_now(self) -> dict:
+        """« Rechercher une mise à jour » : l'état, et `answer`, à montrer tel quel (vide : version à installer)."""
+        with self._lock:
+            running = self._state["running"]
+            if not running:
+                self._state["message"] = ""  # l'échec d'une installation précédente
+        if running:
+            return {"ok": True, "answer": "", "state": self.status()}
+        ok, answer = False, ""
+        try:
+            if not self.check():
+                answer = "GalWin est à jour."
+                if self._unready:
+                    answer = (
+                        f"GalWin {self._unready} est publié, mais son installeur n'est pas encore prêt : "
+                        "réessayez dans quelques minutes."
+                    )
+            ok = True
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                answer = "Vérification impossible : GitHub limite le nombre de demandes. Réessayez dans une heure."
+            else:
+                answer = f"Vérification impossible : GitHub a répondu une erreur ({e.code})."
+        except OSError:  # hors ligne, délai dépassé
+            answer = "Vérification impossible : GitHub ne répond pas. Vérifiez la connexion à Internet."
+        except Exception as e:  # noqa: BLE001 - la fenêtre reçoit toujours une réponse
+            answer = f"Vérification impossible ({type(e).__name__})."
+        return {"ok": ok, "answer": answer, "state": self.status()}
 
     def status(self) -> dict:
         with self._lock:
@@ -99,6 +134,7 @@ class Updater:
                 "current": self.current,
                 "latest": f and f["version"],
                 "page": f and f["page"],
+                "installable": self.installable,
                 **self._state,
             }
 

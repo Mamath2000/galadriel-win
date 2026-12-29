@@ -1,6 +1,11 @@
 /* --- Paramètres de l'instance : menu des sections et contenu --- */
 .st-layout { display: flex; gap: 28px; align-items: flex-start; }
 .st-nav { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; }
+.st-version { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.st-version p { margin: 0; }
+.st-nav .st-version a { display: inline; padding: 0; border: 0; background: none; color: var(--accent); }
+.st-version .error { color: #f0a58a; }
+.st-nav .st-version .btn { padding: 0 10px; }
 .st-nav a { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 10px; border: 1px solid transparent; }
 .st-nav a:hover { background: var(--field); }
 .st-nav a[aria-current="page"] { background: var(--card); border-color: var(--line-2); }

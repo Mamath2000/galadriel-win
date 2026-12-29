@@ -539,6 +539,10 @@ def open_window(
             """Version installée, et nouvelle version à proposer (homelab#511)."""
             return updater.status()
 
+        def update_check(self) -> dict:
+            """Paramètres, « Rechercher une mise à jour » (homelab#535) : tout de suite, sans rien installer."""
+            return updater.check_now()
+
         def update_install(self) -> dict:
             """Bouton « Installer » : téléchargement, puis GalWin se ferme et l'installeur prend la suite."""
             return updater.start(on_ready=win.destroy)
@@ -622,7 +626,8 @@ def main() -> int:
             else:
                 if a.browser:
                     raise ImportError
-                open_window(engine, home, cfg, publisher, link, services, updater or Updater(home, version()))
+                updater_shown = updater or Updater(home, version(), installable=False)
+                open_window(engine, home, cfg, publisher, link, services, updater_shown)
         except ImportError:
             print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
             webbrowser.open(engine.page)

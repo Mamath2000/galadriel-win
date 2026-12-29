@@ -23,6 +23,7 @@ interface HostApi {
   folders_status?: () => Promise<FoldersStatus>;
   folders_save?: (values: SetupValues, confirmed: boolean) => Promise<FoldersAnswer>;
   update_status?: () => Promise<UpdateStatus>;
+  update_check?: () => Promise<UpdateCheck>;
   update_install?: () => Promise<UpdateStatus>;
 }
 
@@ -34,6 +35,15 @@ export interface UpdateStatus {
   running: boolean; // téléchargement en cours ; GalWin se ferme ensuite tout seul
   progress: number | null; // pourcentage
   message: string; // pourquoi l'installation n'a pas eu lieu
+  installable?: boolean; // faux pour un GalWin lancé depuis le dépôt : rien à y chercher ni installer
+}
+
+/** Réponse à « Rechercher une mise à jour » (homelab#535) ; `answer`, à montrer tel quel, est vide s'il y a une version
+ * à installer. */
+export interface UpdateCheck {
+  ok: boolean; // faux : vérification impossible
+  answer: string;
+  state: UpdateStatus | null;
 }
 
 /** Les dossiers choisis à l'installation de GalWin, et où vit l'archive. */
@@ -301,8 +311,13 @@ export function hostFullscreen(on: boolean): boolean {
   return true;
 }
 
-/** Mise à jour de GalWin : son état, et le bouton qui l'installe. Null hors de GalWin. */
-export function useHostUpdate(): { state: UpdateStatus; install: () => void } | null {
+/** L'état de la mise à jour vient de changer : le bandeau et les Paramètres le montrent tous les deux tout de suite. */
+const UPDATE_CHANGED = "galwin-update";
+const updateChanged = (state: UpdateStatus) => void window.dispatchEvent(new CustomEvent(UPDATE_CHANGED, { detail: state }));
+
+/** Mise à jour de GalWin : son état, la recherche à la demande (null si elle n'a pas lieu d'être) et l'installation.
+ * Null hors de GalWin. */
+export function useHostUpdate(): { state: UpdateStatus; check: (() => Promise<UpdateCheck>) | null; install: () => void } | null {
   useHostReady();
   const on = typeof hostApi()?.update_status === "function";
   const [state, setState] = useState<UpdateStatus | null>(null);
@@ -313,13 +328,29 @@ export function useHostUpdate(): { state: UpdateStatus; install: () => void } | 
     const read = () => hostApi()!.update_status!().then((s) => !stop && setState(s)).catch(() => {});
     void read();
     const t = window.setInterval(read, running ? 500 : 30_000);
+    const changed = (e: Event) => setState((e as CustomEvent<UpdateStatus>).detail);
+    window.addEventListener(UPDATE_CHANGED, changed);
     return () => {
       stop = true;
       window.clearInterval(t);
+      window.removeEventListener(UPDATE_CHANGED, changed);
     };
   }, [on, running]);
   if (!state) return null;
-  return { state, install: () => void hostApi()?.update_install?.().then(setState).catch(() => {}) };
+  const check = async (): Promise<UpdateCheck> => {
+    try {
+      const found = await hostApi()!.update_check!();
+      if (found.state) updateChanged(found.state);
+      return found;
+    } catch (e) {
+      return { ok: false, answer: String(e), state: null };
+    }
+  };
+  return {
+    state,
+    check: state.installable && typeof hostApi()?.update_check === "function" ? check : null,
+    install: () => void hostApi()?.update_install?.().then(updateChanged).catch(() => {}),
+  };
 }
 
 /** Peut-on partager ? Toujours sur le site ; dans GalWin, une fois ce PC relié au serveur, qui tient les partages. */

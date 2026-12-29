@@ -4,6 +4,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, rechercher une mise à jour** : dans les Paramètres, sous la version installée, un bouton cherche une nouvelle version tout de suite, sans attendre la vérification des 12 heures, et l'installe en un clic, même après un « Plus tard ». (homelab#535)
+
+### Corrigé
+
+- **GalWin, « Modifier le dossier », touche Retour arrière** : elle changeait de dossier sous la fenêtre, qui mélangeait alors deux dossiers. Elle remonte maintenant d'un cran, comme Échap : de la photo en grand à la grille, puis fermeture, avec une confirmation si des modifications sont en attente.
+
 ## 1.1.5 - 2026-12-29
 
 ### Ajouté

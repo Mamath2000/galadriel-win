@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Accounts } from "../auth/Accounts";
 import { useAuth } from "../auth/AuthProvider";
 import { hostFolders, hostServer, useHostReady, useHostUpdate } from "../library/hostWindow";
@@ -28,7 +29,6 @@ const ON_THIS_PC: SettingsSection[] = ["status", "log"];
 export function Settings({ section }: { section: SettingsSection }) {
   const { instance, version } = useAuth();
   useHostReady();
-  const update = useHostUpdate();
   const sections = hostServer() ? [SERVER, ...(hostFolders() ? [FOLDERS] : []), ...SECTIONS.filter((s) => ON_THIS_PC.includes(s.name))] : SECTIONS;
   const current = sections.find((s) => s.name === section) ?? sections[0];
   const Screen = current.screen;
@@ -48,10 +48,46 @@ export function Settings({ section }: { section: SettingsSection }) {
               <span>{s.what}</span>
             </a>
           ))}
-          {update ? <p className="hint">GalWin {update.state.current}</p> : version && <p className="hint">Galadriel {version}</p>}
+          <Version site={version} />
         </nav>
         <div className="st-body"><Screen /></div>
       </div>
     </main>
+  );
+}
+
+/** Version installée ; dans GalWin, chercher une mise à jour tout de suite et l'installer (homelab#535), même après un
+ *  « Plus tard » dans le bandeau. */
+function Version({ site }: { site: string | null }) {
+  const update = useHostUpdate();
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; answer: string } | null>(null);
+  if (!update) return site ? <p className="hint">Galadriel {site}</p> : null;
+  const { current, latest, page, running, progress, message } = update.state;
+  const { check } = update;
+  const search = async () => {
+    if (!check) return;
+    setChecking(true);
+    setResult(null);
+    setResult(await check());
+    setChecking(false);
+  };
+  return (
+    <div className="st-version" role="status">
+      <p className="hint">GalWin {current}</p>
+      {running ? (
+        <p className="hint">Téléchargement de GalWin {latest}… {progress ?? 0} %. GalWin va se fermer, puis se rouvrir tout seul.</p>
+      ) : (
+        check && (
+          <>
+            {latest && <p className="hint">GalWin {latest} est disponible.{page && <> <a href={page} target="_blank" rel="noreferrer">Nouveautés</a></>}</p>}
+            {message && <p className="hint error">{message}</p>}
+            {result?.answer && !(result.ok && latest) && <p className={result.ok ? "hint" : "hint error"}>{result.answer}</p>}
+            {latest && <button className="btn small primary" onClick={update.install}>Installer et rouvrir</button>}
+            <button className="btn small" disabled={checking} onClick={() => void search()}>{checking ? "Recherche…" : "Rechercher une mise à jour"}</button>
+          </>
+        )
+      )}
+    </div>
   );
 }
