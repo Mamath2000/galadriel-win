@@ -63,6 +63,8 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
 - **Personnes** (`app/people/`, moteur local seulement, [docs/personnes.md](docs/personnes.md)) : `state/people/people.db` est un travail humain,
   jamais reconstruit ni vidé ; toute modification passe par `Store.action()` (annulable), et les tags des photos sont déduits de cet état
   (`_write_names`), jamais écrits directement. Aucun nom écrit sans confirmation, aucune photo envoyée hors du PC.
+- **Doublons** (`app/duplicates/`, moteur local seulement, homelab#515, [docs/doublons.md](docs/doublons.md)) : `state/duplicates/prints.db` se recalcule ; un
+  avertissement seulement, jamais de suppression automatique. Les tests n'ont pas le modèle (`NoPrint`, `conftest.py`).
 - **Toute route de l'API est classée dans `server/app/auth/policy.py`** (public, session, shared, reader,
   operator, owner) : une route non classée est refusée à tout le monde, propriétaire compris, et `tests/test_auth_policy.py` échoue. Les droits
   sont vérifiés par le serveur ; l'interface ne fait que masquer. Les tests créent leur client avec `authed(app)` (`conftest.py`).

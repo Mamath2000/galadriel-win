@@ -68,6 +68,7 @@ class ScanJob:
         name: str = "",
         report: Path | None = None,
     ):
+        self.after: Callable[[], None] | None = None  # appelé après un scan réussi, verrou rendu
         self._factory = factory
         self._slots = slots or ScanSlots()
         self._name = name  # instance, pour les journaux
@@ -100,6 +101,8 @@ class ScanJob:
                 scanner = self._factory()
                 self._stats = scanner.scan(progress=self._progress)
                 self._keep(scanner.report, self._stats)
+            if self.after is not None:
+                self.after()
         except Exception as e:  # noqa: BLE001 - l'erreur est rapportée par status()
             log.exception("scan en échec (instance %s)", self._name or "?")
             self._error = str(e)

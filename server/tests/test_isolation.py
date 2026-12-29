@@ -433,6 +433,7 @@ def test_no_write_reaches_another_instance(twins, ids_of):
         b["instance"].plan_run.wait(60)
         b["instance"].scan_job.wait(60)
         b["instance"].people.wait(60)
+        b["instance"].duplicates.wait(60)
     assert snapshot(app, a) == before_a
     # le test mord : avec ses propres identifiants, beta réussit toutes ces écritures (son groupe, exporté, n'existe
     # plus au moment de le supprimer ; ses propres photos sont déjà dans sa bibliothèque, il n'y a rien à importer)

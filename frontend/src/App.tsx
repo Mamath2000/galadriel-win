@@ -24,6 +24,7 @@ import { ViewerProvider } from "./library/viewer";
 import { ShareForm } from "./shares/ShareForm";
 import { Shares } from "./shares/Shares";
 import { href, useRoute, type Route } from "./router";
+import { PrintsStatus } from "./duplicates/Twins";
 import { MyShares } from "./gallery/MyShares";
 import { Settings } from "./settings/Settings";
 import { SlideshowProvider } from "./library/Slideshow";
@@ -378,6 +379,7 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
         ) : scan?.error ? (
           <span className="error">{scan.error}</span>
         ) : null}
+        {canEdit && <PrintsStatus />}
         {isOwner && (
           <button className="btn small" onClick={() => setReport(true)} disabled={running}>
             Rapport de scan

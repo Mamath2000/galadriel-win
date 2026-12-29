@@ -24,6 +24,7 @@ from .auth.twofactor_api import create_policy_router
 from .config import Settings
 from .db import Database
 from .db.core import User
+from .duplicates.api import create_router as duplicates_router
 from .errors import install_validation_handler
 from .instance import Instance
 from .library.api import create_router as library_router
@@ -136,6 +137,7 @@ def create_instance_app(
             instance.recent_places,
             geonames=geo,
             people=instance.people.atelier if settings.editor else None,
+            duplicates=instance.duplicates if settings.editor else None,
         )
     )
 
@@ -144,6 +146,13 @@ def create_instance_app(
     if settings.editor:
         runner.people = instance.people.atelier
         instance.people.resume()
+
+    # Doublons (homelab#515), moteur local seulement : empreintes calculées après chaque scan et chaque export.
+    include(duplicates_router(instance.duplicates))
+    if settings.editor:
+        scan_job.after = instance.duplicates.after_scan
+        runner.after = lambda: instance.duplicates.wake(library=True)
+        instance.duplicates.resume()
 
     # Archive envoyée par GalWin (homelab#507) : originaux, RAW et JSON, en ajout seulement.
     include(archive_router(paths.archive))

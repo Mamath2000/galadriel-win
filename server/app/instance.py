@@ -24,6 +24,7 @@ from .atelier.previews import Previews
 from .atelier.transfer import Transfer
 from .config import Roots
 from .db import Database, sqlite_url
+from .duplicates import Duplicates
 from .geo.recent import RecentPlaces
 from .library import Scanner
 from .library.job import ScanJob, ScanSlots
@@ -80,6 +81,11 @@ class InstancePaths:
     def people(self) -> Path:
         """Visages, groupes et personnes, et leurs vignettes : un travail humain, à part de l'index reconstructible."""
         return self.state / "people"
+
+    @property
+    def duplicates(self) -> Path:
+        """Empreintes des photos, pour repérer les doublons (homelab#515) : se recalculent."""
+        return self.state / "duplicates"
 
     @property
     def people_backup(self) -> Path:
@@ -250,6 +256,10 @@ class Instance:
             atelier=self.atelier,
             previews=self.previews,
         )
+        # Doublons (moteur local de GalWin) : le premier scan calcule les empreintes, rien avant lui.
+        self.duplicates = Duplicates(
+            db, paths.library, paths.duplicates, models or paths.state / "models", self.atelier, self.previews
+        )
         self.transfer = Transfer(self.inbox)  # vers l'atelier du PC GalWin, s'il y en a un (homelab#507)
 
     def scanner(self, *, make_thumbs: bool = True) -> Scanner:
@@ -259,6 +269,7 @@ class Instance:
     def close(self) -> None:
         """À l'arrêt : tâches de fond terminées, puis base fermée."""
         self.people.close()
+        self.duplicates.close()
         self.db.dispose()
 
     def recover(self) -> None:

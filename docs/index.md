@@ -20,6 +20,7 @@ PhotoPrism ou Nextcloud indexent. Les photos prises avec le téléphone passent 
 - Index de la bibliothèque (schéma, dates, albums, sauvegarde) : [Base de données](base-de-donnees.md).
 - Atelier d'import (JSON par photo, plan des groupes) : [Atelier d'import](atelier.md).
 - Personnes sur les photos (visages, groupes, tags) : [Personnes](personnes.md).
+- Photos peut-être déjà dans la bibliothèque : [Doublons](doublons.md).
 - Écrans de consultation (Explorer, chronologie, recherche) : [Interface](interface.md).
 - Plusieurs instances étanches (console, rôles, partage, sauvegarde, chiffrement) : [Architecture multi-instance](architecture.md).
 - Sauvegarde PBS par Homelab Manager (ce qui part, gel, restauration) : [Sauvegarde](sauvegarde.md).

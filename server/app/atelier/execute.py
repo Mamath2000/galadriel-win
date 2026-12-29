@@ -32,7 +32,7 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -434,6 +434,7 @@ class PlanRun:
         self.previews = previews
         self.exiftool = exiftool
         self.people: AtelierPeople | None = None  # personnes sur les photos : moteur local de GalWin seulement
+        self.after: Callable[[], None] | None = None  # appelé après une exécution (empreintes des photos exportées)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._status: RunStatus | None = None
@@ -586,6 +587,8 @@ class PlanRun:
             status.current = None
             status.finished_at = datetime.now().replace(microsecond=0).isoformat()
             self.write_lock.release()
+            if self.after is not None:
+                self.after()
 
     def _group(self, p: Prepared, result: GroupResult, status: RunStatus, et: ExifTool, touched: set[str]) -> None:
         folder = self.library / p.group.path
