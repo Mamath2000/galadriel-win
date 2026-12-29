@@ -67,7 +67,8 @@ personnes » ([Partages](comptes.md#partages)).
 - Ses visages non identifiés disparaissent, noms seulement proposés compris.
 - Si des personnes y sont identifiées, GalWin demande quoi en faire. **Garder** : les noms et leurs tags restent, et ne sont
   plus réévalués. **Supprimer** : les tags écrits par GalWin sont retirés, jamais ceux posés à la main.
-- Réactivée, la photo est « à analyser » : relancer « Identifier les personnes ». Les noms gardés restent.
+- Réactivée, la photo est « à analyser » : « Analyser » dans « Modifier le dossier », une fois enregistré, ou « Identifier les
+  personnes ». Les noms gardés restent.
 
 ## Règles
 

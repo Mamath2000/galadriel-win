@@ -238,10 +238,18 @@ Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran 
 
 - **Grille ou liste** (miniatures réduites, une ligne par photo). Les sous-dossiers sont en haut, un seul est ouvert à la
   fois ; ce qui est préparé dans l'un reste quand on passe à l'autre.
-- **Sélection** : clic, Maj + clic pour une suite, ou « Tout », « Sans date », « Sans lieu », « Sans tag », « À analyser ».
-- **Panneau de droite** : date (à la précision connue), lieu, position GPS, tags, [détection des
-  personnes](personnes.md#couper-la-détection), rangement. Un champ laissé vide ne change rien ; pour vider, « Effacer ».
-  Choisir un lieu proposé donne sa position aux photos qui n'en ont pas.
+- **Pictos** sous chaque photo : date, heure, position GPS, personnes, tags. En couleur : renseigné (ou photo analysée) ;
+  estompé : absent (ou à analyser) ; barré : détection des personnes coupée. La valeur s'affiche au survol.
+- **Sélection** : clic, Maj + clic pour une suite, ou « Tout », « Sans date », « Sans heure », « Sans GPS », « À analyser »,
+  « Sans tag ».
+- **Panneau de droite** : date, heure, position GPS, nom du lieu, [détection des
+  personnes](personnes.md#couper-la-détection), tags, rangement. Une donnée absente de toutes les photos choisies se saisit
+  directement ; la même partout, elle s'affiche ; sinon elle est notée « Différentes », avec l'étendue. Le crayon la modifie.
+- **Date et heure** se modifient séparément : changer le jour garde l'heure de chaque photo, sauf si la nouvelle date n'a
+  pas de jour. Choisir un lieu proposé donne sa position aux photos qui n'en ont pas.
+- **Analyser** cherche tout de suite les personnes sur les photos choisies qui ne l'ont pas encore été. On peut continuer à
+  préparer pendant ce temps ; « Enregistrer » attend la fin de l'analyse. Une photo dont la détection vient d'être réactivée
+  s'analyse après l'enregistrement.
 - **Glisser** une photo ou la sélection : entre deux photos pour changer l'ordre, sur un sous-dossier pour l'y ranger, sur
   « Nouveau sous-dossier » pour en créer un. Le panneau permet la même chose sans glisser. « Trier par date » ordonne le dossier ouvert.
 - **Photo en grand** : visages encadrés, informations du fichier, le même panneau pour elle seule, flèches pour passer à la suivante.

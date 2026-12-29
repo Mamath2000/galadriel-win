@@ -277,3 +277,14 @@ def test_a_new_folder_can_be_muted_and_undone(w):
     assert w.view(f"{PLAGE}/Privé")["off"] and w.photo(f"{PLAGE}/Privé", "l1.jpg")["detection"]["off"]
     w.undo(saved)
     assert w.files() == tree and not (w.lib / PLAGE / "Privé").exists()
+
+
+def test_nothing_is_written_during_an_analysis(w, monkeypatch):
+    """Des fichiers déplacés pendant qu'on les analyse seraient comptés illisibles."""
+    p1 = w.uids(PLAGE, "p1.jpg")[0]
+    monkeypatch.setattr(w.people.job, "running", True)
+    r = w.client.post(URL, json={"folder": w.id(PLAGE), "photos": [{"uid": p1, "date": "2001"}]})
+    assert r.status_code == 409 and "analyse" in r.json()["detail"]
+    assert w.ops() == 0
+    monkeypatch.setattr(w.people.job, "atelier", True)  # celle de l'atelier ne touche pas à la bibliothèque
+    w.save(PLAGE, photos=[{"uid": p1, "date": "2001"}])

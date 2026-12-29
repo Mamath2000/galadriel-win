@@ -396,6 +396,9 @@ def create_router(edit: FolderEdit, scan_job: ScanJob | None = None) -> APIRoute
     def _call(fn: Callable[[], Any], writes: bool = False):
         if writes and scan_job is not None and scan_job.running:
             raise HTTPException(409, "un scan est en cours")
+        job = edit.people.job  # des fichiers déplacés pendant qu'on les analyse seraient comptés illisibles
+        if writes and job.running and not job.atelier:
+            raise HTTPException(409, "une analyse des personnes est en cours : attendre sa fin, ou l'arrêter")
         try:
             return fn()
         except LookupError as e:

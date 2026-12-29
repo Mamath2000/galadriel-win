@@ -128,8 +128,9 @@ export function PhotoPeople({ faces }: { faces: PhotoFaces }) {
   return <FacePanel photo={WHOLE} faces={faces} disabled={false} library />;
 }
 
-/** Affiche ou masque les cadres ; le choix est gardé. */
+/** Affiche ou masque les cadres ; le choix est gardé. Rien tant qu'aucun visage n'a été trouvé. */
 export function FacesToggle({ faces }: { faces: PhotoFaces }) {
+  if (!faces.look?.faces.length) return null;
   return (
     <button
       className={`icon-btn ${faces.shown ? "fav" : ""}`}

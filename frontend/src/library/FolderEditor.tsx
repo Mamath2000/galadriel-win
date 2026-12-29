@@ -1,29 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FacesToggle, PhotoFrames, usePhotoFaces } from "../people/PhotoFaces";
+import { people, type Job } from "../people/api";
+import { PhotoFrames, usePhotoFaces } from "../people/PhotoFaces";
 import { fmt, library, photos } from "./api";
-import { Desk, emptyPlan, folderEdit, showDate, type EditView, type Key, type Plan, type SaveResult, type Shown } from "./folderEdit";
+import { Desk, emptyPlan, folderEdit, showDate, showGps, timeOf, type EditView, type Key, type Plan, type SaveResult, type Shown } from "./folderEdit";
 import { EditorPanel } from "./FolderEditorPanel";
+import { facesText, Mark, Marks, type MarkKey } from "./folderMarks";
 import { store } from "./folderParts";
 import "./folderEdit.css";
 
 const TYPE = "application/x-galadriel-photos";
 const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n > 1 ? many : one}`;
 
-export function facesText(s: Shown): string {
-  const names = s.names.join(", ");
-  if (s.off) return names ? `${names} (détection coupée)` : "Détection coupée";
-  if (s.todo) return names ? `${names} (à analyser)` : "À analyser";
-  const more = s.photo.detection.faces - s.names.length;
-  if (!s.photo.detection.faces) return "Aucun visage";
-  return [names, more > 0 ? `${more} à identifier` : ""].filter(Boolean).join(", ");
-}
-
-const QUICK: { label: string; test: (s: Shown) => boolean }[] = [
+const QUICK: { label: string; mark?: MarkKey; test: (s: Shown) => boolean }[] = [
   { label: "Tout", test: () => true },
-  { label: "Sans date", test: (s) => !s.date },
-  { label: "Sans lieu", test: (s) => !s.place && !s.gps },
-  { label: "Sans tag", test: (s) => !s.tags.length },
-  { label: "À analyser", test: (s) => s.todo },
+  { label: "Sans date", mark: "date", test: (s) => !s.date },
+  { label: "Sans heure", mark: "time", test: (s) => !timeOf(s.date) },
+  { label: "Sans GPS", mark: "gps", test: (s) => !s.gps },
+  { label: "À analyser", mark: "people", test: (s) => s.todo },
+  { label: "Sans tag", mark: "tags", test: (s) => !s.tags.length },
 ];
 
 /** « Modifier le dossier » (homelab#533) : dater, localiser, taguer, ranger et ordonner les photos, régler la détection
@@ -45,7 +39,55 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
+  const [job, setJob] = useState<Job | null>(null); // analyse des personnes en cours, ou qui vient de finir
   const anchor = useRef<string | null>(null);
+
+  // --- analyse des personnes : en tâche de fond ; à la fin, les visages des photos déjà lues sont relus ---
+
+  const running = !!job?.running;
+  const opened = useRef<number[]>([]);
+  opened.current = Object.keys(views).filter((k) => !k.startsWith("new-")).map(Number);
+  useEffect(() => {
+    // Lancée depuis un autre écran : on la suit aussi.
+    people.job().then((j) => j.running && !j.atelier && setJob(j)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    let live = true;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const next = await people.job();
+        if (!next.running) {
+          const fresh = await Promise.all(opened.current.map((id) => folderEdit.view(id)));
+          if (!live) return;
+          setViews((all) => {
+            const out = { ...all };
+            for (const v of fresh) if (out[v.id]) out[v.id] = Desk.refreshed(out[v.id], v);
+            return out;
+          });
+        }
+        if (live) setJob(next);
+        if (!next.running) return;
+      } catch {
+        // le moteur est occupé : on redemande
+      }
+      if (live) timer = window.setTimeout(tick, 700);
+    };
+    timer = window.setTimeout(tick, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [running]);
+  const analyze = async (uids: string[]) => {
+    setError(null);
+    try {
+      setJob(await people.analyze({ uids }));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
     folderEdit
@@ -203,7 +245,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   // --- enregistrer, fermer ---
 
   const save = async () => {
-    if (!desk || !dirty || busy) return;
+    if (!desk || !dirty || busy || running) return;
     setBusy(true);
     setError(null);
     try {
@@ -350,6 +392,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         const hit = shown.filter(q.test);
                         return (
                           <button key={q.label} className="mini" disabled={!hit.length} onClick={() => select(hit.map((s) => s.photo.uid))}>
+                            {q.mark && <Mark of={q.mark} />}
                             {q.label} ({fmt(hit.length)})
                           </button>
                         );
@@ -371,6 +414,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   shown={shown}
                   uid={big}
                   list={list}
+                  rev={running ? 1 : 0}
                   onStep={step}
                   onOpen={(u) => {
                     setBig(u);
@@ -388,7 +432,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                       <tr>
                         <th className="c-box"><span className="sr-only">Sélection</span></th>
                         <th className="c-img"><span className="sr-only">Image</span></th>
-                        <th>Photo</th><th>Date</th><th>Lieu</th><th>Tags</th><th>Personnes</th>
+                        <th>Photo</th><th className="c-marks">Renseigné</th><th>Date</th><th>Lieu</th><th>Tags</th><th>Personnes</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -407,8 +451,9 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                               </button>
                             </td>
                             <th scope="row" title={name}>{s.changed && <span className="fe-dot" title="Modifiée" />}{name}</th>
+                            <td className="c-marks"><Marks of={s} /></td>
                             <td className={s.date ? "" : "none"}>{showDate(s.date)}</td>
-                            <td className={s.place || s.gps ? "" : "none"} title={s.place ?? undefined}>{s.place || (s.gps ? "GPS seulement" : "Sans lieu")}</td>
+                            <td className={s.place || s.gps ? "" : "none"} title={s.place ?? undefined}>{s.place || showGps(s.gps) || "Sans lieu"}</td>
                             <td className={s.tags.length ? "" : "none"} title={s.tags.map((t) => t.name).join(", ")}>{s.tags.map((t) => t.name).join(", ") || "Sans tag"}</td>
                             <td className={s.names.length ? "" : "none"} title={facesText(s)}>{facesText(s)}</td>
                           </tr>
@@ -434,13 +479,14 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                               <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
                             </svg>
                           </button>
-                          <span className="fe-faces">{facesText(s)}</span>
+                          {(s.names.length > 0 || (!s.off && !s.todo && s.photo.detection.faces > 0)) && <span className="fe-faces">{facesText(s)}</span>}
                         </div>
                         <div className="fe-cap">
                           <span className={s.date ? "" : "none"}>{showDate(s.date)}</span>
                           {s.changed && <span className="fe-mod">modifiée</span>}
                         </div>
-                        <div className="fe-sub">{[s.place || (s.gps ? "GPS seulement" : "Sans lieu"), s.tags.map((t) => t.name).join(", ")].filter(Boolean).join(" · ")}</div>
+                        <Marks of={s} />
+                        {(s.place || s.tags.length > 0) && <div className="fe-sub">{[s.place, s.tags.map((t) => t.name).join(", ")].filter(Boolean).join(" · ")}</div>}
                       </div>
                     );
                   })}
@@ -458,6 +504,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   open={open}
                   orderable={orderable}
                   busy={busy}
+                  analyzing={running}
+                  onAnalyze={(on) => void analyze(on)}
                   onChange={change}
                   onDetect={(off) => void detect({ uids }, off)}
                   onPut={(key) => put(uids, key)}
@@ -492,13 +540,25 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
           </div>
         )}
 
+        {job && (
+          <div className="fe-job" role="status">
+            {running && <progress max={job.total || 1} value={job.done} aria-label="Avancement de l'analyse" />}
+            <span className={job.error ? "error" : ""}>{jobText(job)}</span>
+            {running ? (
+              <button className="mini" onClick={() => void people.stop().catch(() => {})}>Arrêter</button>
+            ) : (
+              <button className="mini" onClick={() => setJob(null)}>Masquer</button>
+            )}
+          </div>
+        )}
+
         <footer className="fe-foot">
           <span className="fe-sum" role="status">{busy ? "Travail en cours…" : summary || (dirty ? "Modifications préparées" : "Aucune modification")}</span>
           <button className="btn" disabled={!dirty} aria-expanded={review} onClick={() => setReview(!review)}>
             {review ? "Masquer le détail" : "Voir le détail"}
           </button>
           <button className="btn" disabled={!dirty || busy} onClick={drop}>Tout abandonner</button>
-          <button className="btn primary" disabled={!dirty || busy} onClick={() => void save()}>Enregistrer</button>
+          <button className="btn primary" disabled={!dirty || busy || running} title={running ? "Possible dès la fin de l'analyse" : undefined} onClick={() => void save()}>Enregistrer</button>
         </footer>
 
         {review && desk && dirty && (
@@ -551,6 +611,15 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   );
 }
 
+function jobText(j: Job): string {
+  if (j.running && j.phase === "models") return "Préparation de la reconnaissance…";
+  if (j.running) return `Analyse des personnes : ${fmt(j.done)} / ${photos(j.total).toLowerCase()}, ${plural(j.faces, "visage")}`;
+  if (j.error) return `Analyse interrompue : ${j.error}`;
+  const read = j.done - j.skipped - j.off - j.failed;
+  const bad = j.failed ? ` ${photos(j.failed)} illisible${j.failed > 1 ? "s" : ""} : ${j.failed_examples.join(" ; ")}.` : "";
+  return `Analyse ${j.stopped ? "arrêtée" : "terminée"} : ${j.faces ? plural(j.faces, "visage") : "aucun visage"} dans ${photos(read).toLowerCase()}.${bad}`;
+}
+
 /** Ce qui change sur les dossiers eux-mêmes. */
 function foldersChanged(d: Desk): { id: string; title: string; text: string; revert: (d: Desk) => Plan; fresh?: string }[] {
   return [
@@ -594,14 +663,15 @@ export function OnOff(p: { off: boolean; mixed: boolean; disabled: boolean; onCh
 }
 
 /** Une photo en grand ; le panneau de droite ne porte que sur elle. Les noms s'y lisent sans se modifier. */
-function Big(p: { shown: Shown[]; uid: string; list: boolean; onStep: (by: number) => void; onOpen: (uid: string) => void; onBack: () => void }) {
+function Big(p: { shown: Shown[]; uid: string; list: boolean; rev: number; onStep: (by: number) => void; onOpen: (uid: string) => void; onBack: () => void }) {
   const i = p.shown.findIndex((s) => s.photo.uid === p.uid);
   const s = p.shown[i];
   const img = useRef<HTMLImageElement>(null);
   const [ready, setReady] = useState<string | null>(null);
-  const read = usePhotoFaces(p.uid, 0, () => {});
+  const read = usePhotoFaces(p.uid, p.rev, () => {});
   const keep = (f: { state: string | null }) => !s?.off || (f.state === "confirmed" && s.names.length > 0);
   const faces = { ...read, look: read.look && { ...read.look, faces: read.look.faces.filter(keep) } };
+  const seen = faces.look?.faces.length ?? 0;
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     strip.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -613,7 +683,12 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; onStep: (by: numbe
         <button className="mini" onClick={p.onBack}>Retour à la {p.list ? "liste" : "grille"}</button>
         <strong>{s.photo.name}</strong>
         <span className="at-meta">{fmt(i + 1)} / {fmt(p.shown.length)}</span>
-        <span className="fe-right"><FacesToggle faces={faces} /></span>
+        <Marks of={s} />
+        {seen > 0 && (
+          <button className="mini fe-right" aria-pressed={faces.shown} onClick={faces.toggle}>
+            {faces.shown ? "Masquer les visages" : `Montrer les visages (${fmt(seen)})`}
+          </button>
+        )}
       </div>
       <div className="fe-stage">
         <button className="icon-btn" aria-label="Photo précédente" disabled={i === 0} onClick={() => p.onStep(-1)}>‹</button>

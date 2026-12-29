@@ -35,6 +35,7 @@ export interface Draft {
   date?: string | null;
   place?: string | null;
   gps?: [number, number] | null;
+  near?: boolean; // `gps` vient du lieu choisi : un autre lieu la remplace (pas envoyé)
   add?: TagRef[];
   remove?: TagRef[];
   off?: boolean;
@@ -71,12 +72,18 @@ export const folderEdit = {
 const sameTag = (a: TagRef, b: TagRef) => a.category === b.category && a.name.toLowerCase() === b.name.toLowerCase();
 export const hasTag = (list: TagRef[], t: TagRef) => list.some((x) => sameTag(x, t));
 
-/** Date d'une photo telle que l'API l'attend : AAAA, AAAA-MM, AAAA-MM-JJ ou AAAA-MM-JJ HH:MM. */
+/** Date d'une photo telle que l'API l'attend : AAAA, AAAA-MM, AAAA-MM-JJ ou AAAA-MM-JJ HH:MM:SS. */
 export function dateOf(p: PhotoItem): string | null {
   if (!p.taken_at || !p.precision) return null;
-  const length = { year: 4, month: 7, day: 10, time: 16 }[p.precision];
+  const length = { year: 4, month: 7, day: 10, time: 19 }[p.precision];
   return p.taken_at.slice(0, length).replace("T", " ");
 }
+
+/** Jour (ou mois, ou année) et heure d'une date : ils se modifient séparément. */
+export const dayOf = (text: string | null) => text?.slice(0, 10) ?? null;
+export const timeOf = (text: string | null) => (text && text.length > 10 ? text.slice(11, 16) : null);
+/** Change le jour et garde l'heure ; sans jour précis, il n'y a plus d'heure. */
+export const withDay = (text: string | null, day: string) => day + (day.length === 10 && text && text.length > 10 ? text.slice(10) : "");
 
 /** Date de l'API, en toutes lettres. */
 export function showDate(text: string | null): string {
@@ -90,26 +97,30 @@ export interface DateFields {
   year: string;
   month: string;
   day: string;
-  time: string;
 }
 
-export function fieldsOf(text: string | null): DateFields {
-  const [day = "", time = ""] = (text ?? "").split(" ");
-  const [y = "", m = "", d = ""] = day.split("-");
-  return { year: y, month: m && String(Number(m)), day: d && String(Number(d)), time };
+export function fieldsOf(day: string | null): DateFields {
+  const [y = "", m = "", d = ""] = (day ?? "").split("-");
+  return { year: y, month: m && String(Number(m)), day: d && String(Number(d)) };
 }
 
 /** Date saisie ; `null` si tout est vide, `undefined` si elle est incomplète ou impossible. */
-export function readDate({ year, month, day, time }: DateFields): string | null | undefined {
-  if (!year && !month && !day && !time) return null;
-  if (!/^\d{4}$/.test(year) || (day && !month) || (time && !day)) return undefined;
+export function readDate({ year, month, day }: DateFields): string | null | undefined {
+  if (!year && !month && !day) return null;
+  if (!/^\d{4}$/.test(year) || (day && !month)) return undefined;
   const [m, d] = [Number(month || 1), Number(day || 1)];
   const real = new Date(Date.UTC(2000, m - 1, d));
   real.setUTCFullYear(Number(year), m - 1, d);
   if (real.getUTCMonth() !== m - 1 || real.getUTCDate() !== d) return undefined;
-  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return undefined;
   const two = (v: string) => v.padStart(2, "0");
-  return year + (month && `-${two(month)}`) + (day && `-${two(day)}`) + (time && ` ${time}`);
+  return year + (month && `-${two(month)}`) + (day && `-${two(day)}`);
+}
+
+/** Heure saisie (« 15:30 », « 9h05 ») ; `null` si vide, `undefined` si illisible. */
+export function readTime(text: string): string | null | undefined {
+  if (!text.trim()) return null;
+  const m = /^\s*([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)\s*$/.exec(text);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : undefined;
 }
 
 /** « 45.6286, -1.0281 » ; `null` si vide, `undefined` si illisible. */
@@ -249,6 +260,12 @@ export class Desk {
 
   // --- modifications : chacune rend un nouveau plan ---
 
+  /** Un dossier après une analyse : visages et noms relus, photos inchangées. */
+  static refreshed(old: EditView, fresh: EditView): EditView {
+    const now = new Map(fresh.photos.map((p) => [p.uid, p.detection]));
+    return { ...old, photos: old.photos.map((p) => ({ ...p, detection: now.get(p.uid) ?? p.detection })) };
+  }
+
   /** Le même bureau, avec un autre plan : pour enchaîner deux modifications. */
   on(plan: Plan): Desk {
     return Desk.of(this.root, this.views, plan);
@@ -267,6 +284,7 @@ export class Desk {
       if (d.date === dateOf(s.photo)) delete d.date;
       if (d.place === (s.photo.place ?? null)) delete d.place;
       if (d.gps !== undefined && showGps(d.gps) === showGps(gpsOf(s.photo))) delete d.gps;
+      if (!d.gps || !d.near) delete d.near;
       if (!d.add?.length) delete d.add;
       if (!d.remove?.length) delete d.remove;
       if (Object.keys(d).length) drafts[uid] = d;
@@ -414,7 +432,7 @@ export class Desk {
     const targets = [...new Set(Object.values(this.plan.moves))];
     return {
       folder: this.root.id,
-      photos: Object.entries(this.plan.drafts).map(([uid, d]) => ({ uid, ...d })),
+      photos: Object.entries(this.plan.drafts).map(([uid, { near: _near, ...d }]) => ({ uid, ...d })),
       new: this.plan.created.map(({ key, name }) => ({ key, name: name.trim() })),
       moves: targets.map((folder) => ({ folder, uids: this.keep(folder) })),
       orders: this.reordered.map((folder) => ({ folder, uids: this.plan.orders[folder] })),
