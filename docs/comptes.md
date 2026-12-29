@@ -60,6 +60,7 @@ l'index », ou bouton de Mon compte sur un écran étroit.
 
 | Écran | Contenu | Route |
 |---|---|---|
+| **À propos** | Écran ouvert en premier : version installée, dépôt, nouveautés, documentation, licence et logiciels utilisés | |
 | **Utilisateurs** | Comptes et rôles (ci-dessus) | `/api/users` |
 | **Sécurité** | [Double authentification](#double-authentification) obligatoire, durée des appareils de confiance | `GET` / `PUT /api/settings/security` |
 | **Synchro mobile** | Activer la synchro, voir et retirer les téléphones de chacun | `GET` / `PUT /api/settings/sync` |

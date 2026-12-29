@@ -403,7 +403,7 @@ function Sidebar({ route, summary, scan, onScan, canEdit, isOwner }: { route: Ro
           </button>
         )}
         {isOwner && (
-          <a className="icon-btn side-gear" href={href({ name: "settings", section: "users" })} title="Paramètres de la photothèque" aria-label="Paramètres de la photothèque">
+          <a className="icon-btn side-gear" href={href({ name: "settings", section: "about" })} title="Paramètres de la photothèque" aria-label="Paramètres de la photothèque">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.1l-.1.1a2 2 0 11-2.8-2.9l.1-.1a1.7 1.7 0 00-1.2-2.8H3a2 2 0 110-4h.1a1.7 1.7 0 001.1-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 001.8.3 1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 002.9 1.2l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.2a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
