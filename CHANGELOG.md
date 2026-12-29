@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.6 - 2026-12-29
+
 ### Ajouté
 
 - **Paramètres › À propos** : la version installée, qui quitte le bas du menu, le dépôt, les nouveautés, la documentation, la licence et les logiciels utilisés, sur le site comme dans GalWin. (homelab#535)
