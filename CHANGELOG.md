@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Menu à gauche, le même sur tous les écrans** : Regarder, Travailler et Partager, à la place des titres du haut. Il se réduit en icônes. En bas, partout : les photos à publier, l'état de l'index avec l'heure du dernier scan, et les Paramètres. (homelab#536)
+- **Panneau des dossiers, des années et des personnes réglable** : on élargit en glissant son bord, un double-clic l'ajuste pour lire les noms en entier, et il se masque. Sur téléphone, le menu et ce panneau s'ouvrent par un bouton. (homelab#536)
+
 ## 1.1.6 - 2026-12-29
 
 ### Ajouté

@@ -204,6 +204,7 @@ export interface ScanStatus {
   running: boolean;
   waiting?: boolean; // lancé, mais un autre scan ou une écriture est en cours sur le serveur
   error: string | null;
+  scanned_at: string | null; // fin du dernier scan ; null : jamais fait
   stats: {
     seen: number;
     added: number;

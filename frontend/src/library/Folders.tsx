@@ -27,6 +27,7 @@ import { people } from "../people/api";
 import { Tile } from "./Tile";
 import { useViewer } from "./viewer";
 import { useSlideshow } from "./Slideshow";
+import { SidePanel } from "../SidePanel";
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label]));
 
@@ -137,7 +138,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     setToast({ text: `${what}.${bad}`, undo: r.steps.length ? () => folderEdit.undo(r.steps) : undefined });
     setRefresh((n) => n + 1);
     setFiles((n) => n + 1);
-    onChanged?.(); // compteur « À dater » de la barre latérale
+    onChanged?.(); // compteur « À dater » du menu
   };
 
   const undoLast = async (undo: () => Promise<unknown>) => {
@@ -192,10 +193,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
 
   return (
     <div className="body">
-      <aside className="side tree-side" aria-label="Arborescence">
-        <h2>Archives</h2>
+      <SidePanel id="folders" title="Dossiers" label="Arborescence" hint="Masquer les dossiers" width={340}>
         {folders && root && <Tree folders={folders} root={root.id} current={current} />}
-      </aside>
+      </SidePanel>
 
       <main className="page fd-main">
         {error && <p className="error">{error}</p>}

@@ -77,8 +77,6 @@ a.side-item:hover { color: var(--text); }
 .side-item[aria-current="page"] { background: var(--active); color: var(--text); font-weight: 600; }
 .side-item.accent { color: var(--accent); }
 .side-note { padding: 4px 10px; font-size: 13px; color: var(--muted); line-height: 1.4; }
-.side-gear { width: 34px; height: 34px; color: var(--muted); }
-.side-foot { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
 
 .page { flex: 1; min-width: 0; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 18px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }

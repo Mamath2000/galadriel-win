@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { library, type FoundPhoto, type PublishPhotos, type PublishPreview } from "./api";
 import { FoundPhotos } from "./FoundPhotos";
 import { hostPublisher, useHostLinked, useServerProblem, type PublishStatus } from "./hostWindow";
+import type { Publication } from "./usePublication";
 
 const STEPS: Record<PublishStatus["step"], string> = {
   "": "",
@@ -14,62 +15,32 @@ const STEPS: Record<PublishStatus["step"], string> = {
 
 /** « Publier » (GalWin, homelab#508) : ce qui partira vers le serveur depuis la dernière publication, et le bouton qui
  * l'envoie. Les personnes qui regardent les photos sur le serveur ne voient les changements qu'après. */
-export function Publish() {
+export function Publish({ publication }: { publication: Publication }) {
   const publisher = hostPublisher();
   const linked = useHostLinked();
   const problem = useServerProblem();
-  const [preview, setPreview] = useState<PublishPreview | null>(null);
+  const { preview, status, error, reload, start } = publication;
   const [listed, setListed] = useState<PublishPhotos | null>(null);
-  const [status, setStatus] = useState<PublishStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    const failed = (e: unknown) => setError((e as Error).message);
-    library
-      .publishPreview()
-      .then((p) => {
-        setPreview(p);
-        setListed(null);
-        if (p.pending) library.publishPhotos().then(setListed).catch(failed);
-      })
-      .catch(failed);
-  }, []);
-
-  useEffect(load, [load]);
-
-  // suivi de la publication en cours (aussi après être revenu sur l'écran)
+  // à l'ouverture, recompté : des fichiers ont pu changer hors de GalWin ; les photos sont nommées ensuite
+  const [fresh, setFresh] = useState(false);
   useEffect(() => {
-    if (!publisher) return;
-    let stop = false;
-    let t: number | undefined;
-    const poll = () => {
-      publisher
-        .status()
-        .then((s) => {
-          if (stop) return;
-          setStatus((before) => {
-            if (before?.running && !s.running) load(); // finie : l'aperçu repart de la publication
-            return s;
-          });
-          t = window.setTimeout(poll, s.running ? 1500 : 5000);
-        })
-        .catch(() => {
-          if (!stop) t = window.setTimeout(poll, 5000);
-        });
-    };
-    poll();
+    void reload().then(() => setFresh(true));
+  }, [reload]);
+  useEffect(() => {
+    setListed(null);
+    setListError(null);
+    if (!fresh || !preview?.pending) return;
+    let live = true;
+    library
+      .publishPhotos()
+      .then((l) => live && setListed(l))
+      .catch((e) => live && setListError((e as Error).message));
     return () => {
-      stop = true;
-      window.clearTimeout(t);
+      live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load]);
-
-  const start = () => {
-    if (!publisher) return;
-    setError(null);
-    publisher.start().then(setStatus).catch((e) => setError(String(e)));
-  };
+  }, [fresh, preview]);
 
   const running = !!status?.running;
   return (
@@ -92,7 +63,7 @@ export function Publish() {
       {!publisher && <p className="error">La publication se fait depuis GalWin, sur le PC du propriétaire.</p>}
       {publisher && linked === false && <p className="at-meta">Ce PC n'est pas relié à un serveur : il n'y a rien à publier.</p>}
       {problem && !running && <p className="error" role="status">{problem} La publication attend.</p>}
-      {error && <p className="error">{error}</p>}
+      {(error || listError) && <p className="error">{error || listError}</p>}
       {running && (
         <p className="at-meta" role="status">
           {STEPS[status!.step]}

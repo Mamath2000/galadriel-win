@@ -55,8 +55,8 @@ l'adresse e-mail d'un propriétaire : sinon, une session volée suffirait à la 
 Ce qui est propre à chacun est dans **Mon compte** (son nom, en haut à droite) : profil en lecture seule, téléphone
 ([Syncthing](syncthing.md)), notifications, mot de passe, double authentification, clés d'accès et sessions.
 
-Ce qui concerne la photothèque est dans ses **Paramètres**, pour le propriétaire seulement : icône sous « Mettre à jour
-l'index », ou bouton de Mon compte sur un écran étroit.
+Ce qui concerne la photothèque est dans ses **Paramètres**, pour le propriétaire seulement : en bas du
+[menu](interface.md#menu), ou bouton de Mon compte.
 
 | Écran | Contenu | Route |
 |---|---|---|
@@ -72,7 +72,7 @@ Le journal ne montre jamais le contenu d'un e-mail.
 ## Partages
 
 Un **partage** ouvre des dossiers (sous-dossiers compris) et / ou des tags **en lecture seule** à des comptes nommés
-de l'instance et, en option, à qui connaît un **lien secret** (Partages, menu du haut, ou « Partager ce dossier » dans un
+de l'instance et, en option, à qui connaît un **lien secret** (Partages, dans le menu, ou « Partager ce dossier » dans un
 dossier ; propriétaire seulement). Le propriétaire les crée sur le site ou dans GalWin : ce sont les mêmes, ceux du serveur
 (voir [GalWin](galwin.md#partages)).
 
@@ -116,7 +116,7 @@ dossier ; propriétaire seulement). Le propriétaire les crée sur le site ou da
 Une consultation en lecture seule, limitée au partage, sans la navigation de l'application. Les adresses sont dans
 [Interface](interface.md#galerie-de-partage).
 
-- **Compte nommé** : « Partagés avec moi » dans la barre du haut, quelle que soit son instance.
+- **Compte nommé** : « Partagés avec moi » dans le menu, quelle que soit son instance.
 - **Lien secret** : aucun compte. L'adresse garde le jeton, un favori ou un rechargement rouvre le partage (mot de passe
   redemandé s'il y en a un) ; une ouverture expirée est renouvelée toute seule.
 - **Dossiers** (arborescence, fil d'Ariane, sous-dossiers, mosaïque, tri, taille), **années** puis mois (y compris

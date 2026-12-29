@@ -1,0 +1,103 @@
+/* Menu de gauche et panneau des écrans (homelab#536). Les galeries de partage et la console n'en ont pas : elles gardent
+   `.topbar` et `.side` de theme.css. */
+.app { display: flex; }
+.app > .shell { flex: 1; min-width: 0; }
+.icon { flex: none; }
+
+/* --- menu ---------------------------------------------------------------- */
+.menu {
+  position: sticky; top: 0; z-index: 12; align-self: flex-start; flex: none; width: 224px; height: 100vh;
+  display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--line);
+}
+.menu-head { flex: none; display: flex; align-items: center; height: 60px; padding: 0 8px 0 20px; }
+.menu-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.menu-fold { margin-left: auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.menu-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px 12px; display: flex; flex-direction: column; gap: 18px; }
+.menu-group { display: flex; flex-direction: column; gap: 1px; }
+.menu-title { padding: 0 10px 6px; font-size: 12px; color: var(--muted); }
+.menu-row {
+  position: relative; flex: none; display: flex; align-items: center; gap: 11px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: none; font-size: 14px; color: var(--text-2); text-align: left; cursor: pointer;
+}
+.menu-row:hover, .menu-fold:hover, .panel-head button:hover { background: var(--field); color: var(--text); }
+.menu-row[aria-current="page"] { background: var(--active); color: var(--text); font-weight: 600; }
+.menu-row[aria-current="page"] .icon { color: var(--accent); }
+.menu-row.ok .icon { color: #7fd1a0; }
+.menu-row.busy .icon { color: var(--accent); }
+.menu-row.bad { color: #f0a58a; }
+.menu-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-n { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.menu-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 12px 10px; border-top: 1px solid var(--line); }
+
+.menu-publish { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #5b4a24; border-radius: 12px; background: var(--accent-bg); }
+.menu-publish .btn { height: 36px; justify-content: center; color: var(--accent-ink); }
+.menu-pending { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.35; }
+.menu-pending strong, .menu-pending div > span { display: block; }
+.menu-pending div > span { color: var(--text-2); }
+.menu-count { flex: none; display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 7px; border-radius: 15px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.menu-badge { position: absolute; top: 2px; right: 0; min-width: 10px; height: 10px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; text-align: center; }
+.menu-badge:not(:empty) { min-width: 18px; height: 18px; padding: 0 5px; line-height: 18px; }
+
+.menu-index { position: relative; }
+.menu-progress { position: absolute; left: 10px; right: 10px; bottom: 1px; height: 2px; border-radius: 1px; overflow: hidden; background: var(--line-3); }
+.menu-progress > span { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.menu-progress.unknown > span { width: 30%; }
+.menu-bubble {
+  position: absolute; left: calc(100% + 20px); bottom: 0; z-index: 5; width: 320px; padding: 18px; display: flex; flex-direction: column; gap: 14px;
+  border: 1px solid var(--line-3); border-radius: 14px; background: var(--field); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); font-size: 13px; line-height: 1.5; color: var(--text-2);
+}
+.menu-bubble > strong { font-size: 15px; color: var(--text); }
+.menu-bubble p { margin: 0; }
+.menu-bubble > .btn { align-self: flex-start; }
+.menu-acts { display: flex; gap: 8px; }
+.menu-acts .btn { flex: 1; justify-content: center; padding: 0 10px; white-space: nowrap; color: var(--text); }
+
+/* en icônes : les noms restent lus par les lecteurs d'écran, et s'affichent au survol (title) */
+.menu.icons { width: 64px; }
+.menu.icons .menu-head { justify-content: center; padding: 0; }
+.menu.icons .menu-fold { width: 44px; height: 44px; margin: 0; }
+.menu.icons .menu-list { padding: 0 10px 8px; gap: 8px; }
+.menu.icons .menu-group + .menu-group { padding-top: 8px; border-top: 1px solid var(--line); }
+.menu.icons .menu-title, .menu.icons .menu-n { display: none; }
+.menu.icons .menu-row { height: 40px; justify-content: center; padding: 0; }
+.menu.icons .menu-label { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); }
+.menu.icons .menu-foot { gap: 2px; }
+
+/* --- barre du haut : recherche, et sur le site le compte ------------------ */
+.app-bar { gap: 12px 16px; }
+.app-bar .search { justify-content: flex-start; }
+.app-bar .menu-open { display: none; }
+.panel-slot, .panel-button { display: contents; }
+.panel-open { padding: 0 12px; gap: 8px; color: var(--text-2); }
+
+/* --- panneau d'un écran --------------------------------------------------- */
+.panel {
+  position: sticky; top: 0; z-index: 11; align-self: flex-start; flex: none; max-width: 50vw; height: 100vh;
+  display: flex; flex-direction: column; background: #101317; border-right: 1px solid var(--line);
+}
+.panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 12px 0 18px; font-size: 15px; font-weight: 600; }
+.panel-head button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; display: flex; flex-direction: column; gap: 22px; }
+.panel-body > * { flex: none; }
+.panel-body h2 { margin: 0; padding: 0 10px 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.panel-grip { position: absolute; top: 0; bottom: 0; right: -6px; width: 12px; display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none; }
+.panel-grip::after { content: ""; width: 4px; height: 44px; border-radius: 2px; background: #4a5361; }
+.panel-grip:hover::after, .panel-grip:focus-visible::after { background: var(--accent); }
+.panel-grip:focus-visible { outline: none; }
+
+/* --- fenêtre étroite et téléphone : deux tiroirs --------------------------- */
+.drawer-backdrop { position: fixed; inset: 0; z-index: 30; padding: 0; border: 0; background: rgba(5, 6, 8, .6); }
+@media (max-width: 900px) {
+  .menu { display: none; }
+  .menu.open, .panel { display: flex; position: fixed; left: 0; top: 0; bottom: 0; z-index: 31; align-self: stretch; height: auto; box-shadow: 8px 0 30px rgba(0, 0, 0, .5); }
+  .menu.open { width: min(280px, 86vw); }
+  .panel { width: min(360px, 90vw); max-width: none; }
+  .menu-row { height: 44px; }
+  .menu-bubble { left: 0; right: 0; bottom: calc(100% + 6px); width: auto; }
+  .app-bar .menu-open { display: inline-flex; padding: 0 10px; }
+  /* le compte tient sur la ligne des boutons, la recherche dessous */
+  .app-bar .instance-name { display: none; }
+  .app-bar .user-menu { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  .panel .tree li { min-height: 44px; }
+  .panel .tree .chev { width: 40px; height: 44px; }
+}
