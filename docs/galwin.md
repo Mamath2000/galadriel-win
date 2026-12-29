@@ -139,7 +139,7 @@ dossier `atelier` de `config.json`, passé au moteur par `GALADRIEL_ATELIER_GALW
 dentée) demande l'adresse du serveur, l'identifiant et le mot de passe du propriétaire, puis « Relier ce PC ». Le mot de
 passe ne sert que le temps de l'appel, jamais gardé ; l'adresse et l'identifiant sont enregistrés dans `config.json`.
 La liaison est facultative (voir [Installation](#installation)). Si le serveur connaît déjà un autre PC (PC
-réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent que Serveur,
+réinstallé ou changé), l'écran propose « Remplacer l'ancien PC ». Dans GalWin, les Paramètres ne montrent qu'À propos, Serveur,
 [Dossiers](#changer-les-dossiers), État et Journal : les comptes et la synchro des téléphones se règlent sur le serveur.
 
 **Double authentification** (homelab#419) : si le compte du propriétaire l'a, la fenêtre demande ensuite le code de
