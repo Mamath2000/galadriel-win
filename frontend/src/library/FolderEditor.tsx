@@ -296,10 +296,19 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     else select(selected);
   };
 
-  const step = (by: number) => {
+  /** Photo vue : ses noms sûrs sont acceptés, comme « Valider, suivante » dans l'atelier. */
+  const accept = () => {
+    if (!big || !desk || busy || muted) return;
+    const { name } = desk.show(big).photo;
+    named.current = true; // sans attendre l'écriture : on peut fermer juste après
+    faces.accept((why) => setError(`${name}, noms non acceptés : ${why}`));
+  };
+  /** `seen` : faux quand la touche reste enfoncée, les photos défilent sans être vues. */
+  const step = (by: number, seen = true) => {
     const i = shown.findIndex((s) => s.photo.uid === big);
     const next = shown[i + by]?.photo.uid;
     if (i < 0 || !next) return;
+    if (by > 0 && seen) accept();
     setBig(next);
     setFormRev((n) => n + 1);
   };
@@ -315,7 +324,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
       else if (big && faces.selected !== null) faces.select(null);
       else if (big) setBig(null);
       else void close();
-    } else if (big && !ask && !typing && (e.key === "ArrowLeft" || e.key === "ArrowRight")) step(e.key === "ArrowLeft" ? -1 : 1);
+    } else if (big && !ask && !typing && (e.key === "ArrowLeft" || e.key === "ArrowRight")) step(e.key === "ArrowLeft" ? -1 : 1, !e.repeat);
   };
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -443,6 +452,11 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   faces={faces}
                   busy={busy}
                   onStep={step}
+                  onDone={() => {
+                    accept();
+                    setBig(null);
+                    setFormRev((n) => n + 1);
+                  }}
                   onOpen={(u) => {
                     setBig(u);
                     setFormRev((n) => n + 1);
@@ -532,6 +546,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   orderable={orderable}
                   busy={busy}
                   faces={big ? faces : null}
+                  accepted={shown.at(-1)?.photo.uid === big ? "Accepté par « Terminer »" : "Accepté en passant à la suivante"}
                   analyzing={running}
                   onAnalyze={(on) => void analyze(on)}
                   onChange={change}
@@ -691,7 +706,7 @@ export function OnOff(p: { off: boolean; mixed: boolean; disabled: boolean; onCh
 }
 
 /** Une photo en grand ; le panneau de droite ne porte que sur elle. */
-function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces; busy: boolean; onStep: (by: number) => void; onOpen: (uid: string) => void; onBack: () => void }) {
+function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces; busy: boolean; onStep: (by: number) => void; onDone: () => void; onOpen: (uid: string) => void; onBack: () => void }) {
   const i = p.shown.findIndex((s) => s.photo.uid === p.uid);
   const s = p.shown[i];
   const img = useRef<HTMLImageElement>(null);
@@ -709,6 +724,9 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces;
         <span className="at-meta">{fmt(i + 1)} / {fmt(p.shown.length)}</span>
         <Marks of={s} />
         <span className="fe-right"><FacesToggle faces={p.faces} /></span>
+        {i === p.shown.length - 1 && (
+          <button className="btn small primary" disabled={p.busy} title="Accepte les noms sûrs de cette photo, la dernière" onClick={p.onDone}>Terminer</button>
+        )}
       </div>
       <div className="fe-stage">
         <button className="icon-btn" aria-label="Photo précédente" disabled={i === 0} onClick={() => p.onStep(-1)}>‹</button>

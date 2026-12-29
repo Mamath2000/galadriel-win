@@ -185,6 +185,7 @@ export function EditorPanel(p: {
   orderable: boolean;
   busy: boolean;
   faces: PhotoFaces | null; // visages de la photo en grand
+  accepted: string; // ce qui accepte leurs noms sûrs
   analyzing: boolean;
   onAnalyze: (uids: string[]) => void;
   onChange: (f: (d: Desk) => Plan, form?: boolean) => void;
@@ -346,8 +347,8 @@ export function EditorPanel(p: {
         {todo.length > ready.length && <span className="at-meta">{ready.length ? `${todo.length - ready.length} de plus après « Enregistrer »` : "Analyse possible après « Enregistrer »"} : leur détection était coupée.</span>}
         {p.faces && !cuts && (p.faces.error || (p.faces.look?.status === "done" && p.faces.look.faces.length > 0)) && (
           <>
-            <PhotoPeople faces={p.faces} />
-            <span className="at-meta">Les noms sont écrits tout de suite, sans attendre « Enregistrer ». Ils s'annulent dans Personnes.</span>
+            <PhotoPeople faces={p.faces} accepted={p.accepted} />
+            <span className="at-meta">Un nom accepté est écrit tout de suite, sans attendre « Enregistrer ». Il s'annule dans Personnes.</span>
           </>
         )}
       </div>

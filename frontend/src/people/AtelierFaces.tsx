@@ -156,8 +156,9 @@ export function FaceFrames({ photo, faces, disabled }: { photo: Placed; faces: F
   );
 }
 
-/** `library` : dans la visionneuse, sans validation de la photo : un nom proposé s'y confirme toujours d'un clic. */
-export function FacePanel({ photo, faces, disabled, library = false }: { photo: Placed; faces: Faces; disabled: boolean; library?: boolean }) {
+/** `library` : photo de la bibliothèque. `accepted` : ce qui accepte les noms sûrs ; sans lui (visionneuse), un nom proposé
+ * se confirme toujours d'un clic. */
+export function FacePanel({ photo, faces, disabled, library = false, accepted }: { photo: Placed; faces: Faces; disabled: boolean; library?: boolean; accepted?: string }) {
   const { look } = faces;
   const [known, setKnown] = useState<PersonInfo[]>([]);
   useEffect(() => {
@@ -188,12 +189,12 @@ export function FacePanel({ photo, faces, disabled, library = false }: { photo: 
               ) : f.excluded ? (
                 <span>Pas de tag</span>
               ) : f.state === "auto" ? (
-                <span>{library ? "Proposé : à confirmer" : "Accepté à la validation"}</span>
+                <span>{accepted ?? "Proposé : à confirmer"}</span>
               ) : f.state === "guess" ? (
                 <span>Pas sûr : à confirmer</span>
               ) : null}
             </div>
-            {ask && f.person && (f.state === "guess" || (library && f.state === "auto")) && (
+            {ask && f.person && (f.state === "guess" || (!accepted && f.state === "auto")) && (
               <button className="btn small primary" disabled={disabled} onClick={() => void faces.act({ kind: "name", faces: [f.id], person: f.person!.id })}>
                 Oui
               </button>

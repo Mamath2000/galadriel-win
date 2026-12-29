@@ -35,6 +35,9 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
    visage, « Oui » confirme un nom proposé. Si la photo n'a jamais été analysée, « Identifier les personnes » le fait pour elle
    seule. Un bouton masque les cadres. Une photo tournée garde ses cadres ; une image remplacée est à identifier de nouveau.
 
+5. Dans [Modifier le dossier](bibliotheque.md#modifier-le-dossier), photo en grand : passer à la photo suivante accepte les noms
+   sûrs affichés ; seuls les noms suivis d'un « ? » demandent un « Oui ».
+
 **Un nom n'est écrit dans les photos qu'une fois confirmé.** Il devient un tag `Personnes|<nom>`, comme un tag posé à la
 main, inscrit à l'historique. Les photos taguées apparaissent comme modifiées dans « Publier ».
 

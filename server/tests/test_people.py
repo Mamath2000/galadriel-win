@@ -537,6 +537,21 @@ def test_a_photo_shows_its_faces_once_identified(world):
     assert world.client.get("/api/people/photos/inconnue").status_code == 404
 
 
+@needs_exiftool
+def test_sure_names_accepted_on_the_seen_photo_only(world):
+    """« Modifier le dossier », photo suivante : le nom sûr est écrit dans la photo vue, et dans elle seule."""
+    world.analyze("Plage")
+    world.act("attach", groups=[world.group_of("p1.jpg")["id"]], name="Paul")
+    world.analyze("Montagne")
+    [face] = see_photo(world, "m1.jpg")["faces"]
+    assert face["state"] == "auto" and face["person"]["name"] == "Paul"
+    assert world.names("m1.jpg") == set()
+    world.act("confirm", pairs=[[face["id"], face["person"]["id"]]])
+    assert see_photo(world, "m1.jpg")["faces"][0]["state"] == "confirmed"
+    assert world.names("m1.jpg") == {"Paul"}
+    assert see_photo(world, "m2.jpg")["faces"][0]["state"] == "auto" and world.names("m2.jpg") == set()
+
+
 def test_a_photo_that_cannot_be_identified_says_why(world, monkeypatch):
     del FakeEngine.shown["p1.jpg"]
     assert identify(world, "p1.jpg")["error"] == "photo illisible"

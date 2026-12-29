@@ -253,8 +253,10 @@ Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran 
 - **Glisser** une photo ou la sélection : entre deux photos pour changer l'ordre, sur un sous-dossier pour l'y ranger, sur
   « Nouveau sous-dossier » pour en créer un. Le panneau permet la même chose sans glisser. « Trier par date » ordonne le dossier ouvert.
 - **Photo en grand** : informations du fichier, le même panneau pour elle seule, flèches pour passer à la suivante. Les
-  visages y sont encadrés et se nomment, se corrigent ou s'ignorent comme dans la visionneuse. Ces noms sont écrits tout de
-  suite, sans attendre « Enregistrer », et s'annulent dans l'écran Personnes. Pas de cadres quand la détection est coupée.
+  visages y sont encadrés et se nomment, se corrigent ou s'ignorent comme dans la visionneuse. **Passer à la photo suivante**
+  (flèche à l'écran ou touche →), ou « Terminer » sur la dernière, accepte les noms sûrs affichés ; un nom suivi d'un « ? » attend
+  un « Oui ». Revenir en arrière, cliquer dans la frise ou garder la touche enfoncée n'accepte rien. Ces noms sont écrits tout
+  de suite, sans attendre « Enregistrer », et s'annulent dans l'écran Personnes. Pas de cadres quand la détection est coupée.
 - **Voir le détail** : avant et après pour chaque photo, avec « Rétablir ».
 
 À l'enregistrement, tout est contrôlé d'abord (nom déjà pris, position GPS sur une photo avec XMP annexe, qui est refusée…).

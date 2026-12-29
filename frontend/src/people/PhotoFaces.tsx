@@ -14,6 +14,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface PhotoFaces extends Faces {
   shown: boolean;
   toggle: () => void;
+  /** En passant à la photo suivante (« Modifier le dossier ») : les noms sûrs affichés sont acceptés. `failed` : la photo
+   * n'est plus à l'écran, c'est à l'appelant de dire l'échec. */
+  accept: (failed: (why: string) => void) => void;
 }
 
 /** `uid` : null si l'on ne peut pas modifier la photo. `rev` : change quand l'image a changé. `onNamed` : les noms sont
@@ -72,19 +75,31 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
     return ok;
   }, []);
 
-  const act = async (a: Action) => {
-    if (!(await run(() => people.act(a)))) return;
-    // les tags sont écrits en tâche de fond : la photo affichée est relue ensuite
-    for (let i = 0; i < 20; i++) {
+  const asked = useRef(0);
+  const following = useRef(false);
+  /** Les tags sont écrits en tâche de fond : la photo affichée est relue ensuite, une seule fois si l'on enchaîne. */
+  const follow = async () => {
+    asked.current++;
+    if (following.current) return;
+    following.current = true;
+    for (let i = 0, seen = asked.current; i < 20; i++) {
       await wait(500);
+      if (seen !== asked.current) [seen, i] = [asked.current, 0];
       const names = await people.poll().then((o) => o.names, () => null);
-      if (!names || !(names.writing || names.pending)) break;
+      if (seen === asked.current && !(names && (names.writing || names.pending))) break;
     }
+    following.current = false;
     named.current();
   };
 
+  const act = async (a: Action) => {
+    if (await run(() => people.act(a))) await follow();
+  };
+
+  const look = state && state.uid === uid && state.rev === rev ? state.look : null;
+
   return {
-    look: state && state.uid === uid && state.rev === rev ? state.look : null,
+    look,
     error,
     selected,
     select,
@@ -95,6 +110,19 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
     toggle: () => {
       store.set(KEY, shown ? "0" : "1");
       setShown(!shown);
+    },
+    accept: (failed) => {
+      const pairs = (look?.status === "done" ? look.faces : [])
+        .filter((f) => f.state === "auto" && f.person && !f.excluded)
+        .map((f): [number, number] => [f.id, f.person!.id]);
+      if (!pairs.length) return;
+      people.act({ kind: "confirm", pairs }).then(
+        () => {
+          setTurn((t) => t + 1); // les noms proposés sur la photo suivante ont pu changer
+          void follow();
+        },
+        (e: Error) => failed(e.message),
+      );
     },
   };
 }
@@ -127,8 +155,9 @@ export function PhotoFrames({ img, ready, faces, disabled = false }: { img: Reac
   );
 }
 
-export function PhotoPeople({ faces }: { faces: PhotoFaces }) {
-  return <FacePanel photo={WHOLE} faces={faces} disabled={false} library />;
+/** `accepted` : voir `FacePanel`. */
+export function PhotoPeople({ faces, accepted }: { faces: PhotoFaces; accepted?: string }) {
+  return <FacePanel photo={WHOLE} faces={faces} disabled={false} library accepted={accepted} />;
 }
 
 /** Affiche ou masque les cadres ; le choix est gardé. Absent quand il n'y a pas de cadre. */

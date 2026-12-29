@@ -502,7 +502,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               onExif={() => setExif(true)}
             />
 
-            <FacePanel photo={photo} faces={faces} disabled={!editable} />
+            <FacePanel photo={photo} faces={faces} disabled={!editable} accepted="Accepté à la validation" />
 
             <div className="at-block">
               <h2>Tags</h2>

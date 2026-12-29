@@ -9,6 +9,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 - **Version affichée sur le site** : la version installée sur le serveur est écrite en bas du menu des Paramètres, comme dans GalWin.
 - **GalWin, télécharger les lieux** : tant que les communes et leurs coordonnées GPS manquent sur le PC, le champ Lieu propose de les télécharger (24 Mo), au lieu d'une commande à taper. Les suggestions apparaissent à la fin de l'import.
 
+### Modifié
+
+- **GalWin, « Modifier le dossier », noms sûrs acceptés sans clic** : en photo en grand, passer à la photo suivante accepte les noms dont GalWin est sûr, comme dans l'atelier ; « Terminer » le fait pour la dernière. « Oui » ne reste que pour les noms suivis d'un « ? ». Revenir en arrière ou cliquer dans la frise n'accepte rien.
+
 ### Corrigé
 
 - **Recherche d'un lieu GeoNames en ligne de commande** : `python -m app.geo search <nom>`, qui sert à vérifier l'import, ne s'arrête plus sur une erreur.
