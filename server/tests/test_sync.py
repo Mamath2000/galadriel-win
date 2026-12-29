@@ -31,7 +31,7 @@ from app.mail.queue import set_enabled
 from app.mail.templates import SYNC_DEVICE, SYNC_STATION
 from app.main import create_app
 from app.sync.device_id import canonical, from_bytes
-from app.sync.syncthing import KeyRefused, SyncthingSettings, Unavailable
+from app.sync.syncthing import KeyRefused, Rejected, SyncthingSettings, Unavailable
 from app.sync.worker import Reconciler
 
 SERVER = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2"
@@ -59,7 +59,9 @@ class FakeSyncthing:
         self.calls: list[tuple[str, str]] = []
         self.connected: set[str] = set()
         self.last_seen: dict[str, str] = {}
-        self.down = self.bad_key = False
+        self.status: dict[str, dict] = {}  # dossier -> `GET /rest/db/status`
+        self.errors: dict[str, list[dict]] = {}  # dossier -> erreurs du dernier essai de réception
+        self.down = self.bad_key = self.slow_status = False
 
     def request(self, method, path, body=None, **params):
         if self.down:
@@ -74,6 +76,15 @@ class FakeSyncthing:
             return {"connections": {d: {"connected": d in self.connected} for d in self.devices}}
         if path == "/rest/stats/device":
             return {d: {"lastSeen": self.last_seen.get(d, "1970-01-01T00:00:00Z")} for d in self.devices}
+        if path == "/rest/db/status":
+            if self.slow_status:
+                raise Unavailable("timed out")
+            if params["folder"] not in self.folders:
+                raise Rejected("404 no such folder")
+            errors = len(self.errors.get(params["folder"], []))
+            return {"state": "idle", "error": "", "pullErrors": errors, **self.status.get(params["folder"], {})}
+        if path == "/rest/folder/errors":
+            return {"folder": params["folder"], "errors": self.errors.get(params["folder"]) or None}
         if path == "/rest/system/version":
             return {"version": "v2.2.0"}
         if path == "/rest/system/browse":
@@ -809,6 +820,52 @@ def test_the_console_reports_the_connection_of_the_station(world):
     sync.run_once()
     station = owner.get("/api/sync/station").json()["station"]
     assert station["connected"] is True and station["last_seen"].startswith("2026-12-23T09:15:00")
+
+
+def library_problem(world) -> dict | None:
+    world[2].run_once()
+    return world[3].get("/api/sync/station").json()["station"]["library_problem"]
+
+
+def test_a_library_the_server_cannot_write_is_reported_without_file_names(world):
+    """Dossier d'un autre propriétaire sur le NAS (homelab#537) : textes relevés sur Syncthing 2.2.0."""
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    paired(world)
+    st.connected = {PC}
+    assert library_problem(world) is None
+    root = "/var/syncthing/instances/test/library/2025"
+    chmod = f"syncing: handling dir (setting permissions): chmod {root}: operation not permitted"
+    denied = f"syncing: finishing: opening temp file: open {root}/.syncthing.0.jpg.tmp: permission denied"
+    st.errors[LIBRARY] = [{"path": "2025", "error": chmod}, {"path": "2025/0.jpg", "error": denied}]
+    assert library_problem(world) == {"errors": 2, "cause": "denied", "deleted": 0, "changed": 0}
+    with app.state.core.session() as s:  # la base commune ne nomme aucun fichier
+        assert "2025" not in str(s.scalars(select(SyncStation)).one().library_problem)
+
+    st.errors[LIBRARY] = [{"path": "a.jpg", "error": "write: no space left on device"}]
+    assert library_problem(world)["cause"] == "full"
+    st.errors[LIBRARY] = [{"path": "a.jpg", "error": "quelque chose d'autre"}]
+    assert library_problem(world)["cause"] == "other"
+    st.errors[LIBRARY] = []
+    st.status[LIBRARY] = {"error": "folder marker missing"}
+    assert library_problem(world)["cause"] == "stopped"
+    st.slow_status = True  # relevé trop lent : le précédent reste, et la synchro n'est pas suspendue
+    assert library_problem(world)["cause"] == "stopped"
+    st.slow_status = False
+    st.status.clear()
+    assert library_problem(world) is None
+
+
+def test_what_was_deleted_on_the_server_is_reported_and_never_reverted(world):
+    app, st, sync, owner, *_ = world
+    enable(sync, owner)
+    paired(world)
+    st.connected = {PC}
+    st.status[LIBRARY] = {"receiveOnlyChangedDeletes": 8, "receiveOnlyChangedFiles": 1, "receiveOnlyTotalItems": 9}
+    st.calls.clear()
+    assert library_problem(world) == {"errors": 0, "cause": None, "deleted": 8, "changed": 1}
+    sync.run_once(full=True)
+    assert not [c for c in st.calls if "revert" in c[1] or "override" in c[1]]
 
 
 def test_the_console_does_not_trust_a_station_declared_by_a_former_owner(world):

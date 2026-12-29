@@ -145,9 +145,9 @@ function PublishRow({ publication, mini, current, onGo }: { publication: Publica
   if (status?.running) {
     const percent = status.step === "send" && status.progress !== null ? `${Math.floor(status.progress)} %` : "";
     return (
-      <a className="menu-row busy" {...link} title={mini ? `Publication en cours ${percent}` : undefined}>
+      <a className={`menu-row ${status.stuck ? "bad" : "busy"}`} {...link} title={mini ? `${status.stuck ? "Envoi bloqué" : "Publication en cours"} ${percent}` : undefined}>
         <Icon name="publish" />
-        <span className="menu-label">Publication…</span>
+        <span className="menu-label">{status.stuck ? "Envoi bloqué" : "Publication…"}</span>
         {percent && <span className="menu-n">{percent}</span>}
       </a>
     );

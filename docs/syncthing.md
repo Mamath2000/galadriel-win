@@ -127,7 +127,7 @@ est signalé par e-mail à tous les propriétaires.
 
 | Route | Niveau | Effet |
 |---|---|---|
-| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai), ID et adresses du serveur, `server_id` (identité de l'instance sur ce serveur), dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress`, et `inbox` : ce qui attend dans la boîte d'arrivée, en nombres seulement (`receiving`, `waiting`, `unreadable`, `transfer_at` ; `null` sans poste) |
+| `GET /api/sync/station` | poste | poste déclaré (connecté, dernier vu, délai, [`library_problem`](#publication-qui-ne-finit-pas)), ID et adresses du serveur, `server_id` (identité de l'instance sur ce serveur), dossiers atelier et bibliothèque, dernier transfert, `backup_in_progress`, et `inbox` : ce qui attend dans la boîte d'arrivée, en nombres seulement (`receiving`, `waiting`, `unreadable`, `transfer_at` ; `null` sans poste) |
 | `POST /api/sync/station/pair` | poste | `{"device_id", "name", "replace", "password"}` : appairage ; rend aussi `token` (nouveau jeton, une fois) |
 | `POST /api/sync/station/process` | poste | « traiter maintenant » : `202`, suivi dans `transfer` de `GET` |
 | `PATCH /api/sync/station` | propriétaire | `{"transfer_delay"}` : délai du transfert automatique, en secondes (0 à 7 jours) |
@@ -180,10 +180,41 @@ doit pas être publiée). La synchro ne dépend donc ni de l'adresse publique de
 | Le dossier reste « Non synchronisé » ou « Déconnecté » | Téléphone hors ligne, ou relais désactivés (hors Wi-Fi) |
 | Le serveur affiche des « éléments modifiés localement » | Normal en Réception seule : les fichiers déplacés vers l'atelier n'existent plus dans le dossier. Ne **pas** utiliser « Annuler les modifications locales », qui les recopierait dans la boîte d'arrivée |
 | Fichiers en double dans l'atelier | Un fichier déjà déplacé a été modifié sur le téléphone (il revient), ou « Annuler les modifications locales » a été utilisé |
+| GalWin : « L'envoi n'avance plus » | Voir [Publication qui ne finit pas](#publication-qui-ne-finit-pas) |
 | Erreur d'écriture dans `inbox` | `PUID`/`PGID` du service `syncthing` différents de ceux du propriétaire de `GALADRIEL_INBOX` |
 
 Test de bout en bout : déposer une photo dans le dossier du téléphone, attendre qu'elle apparaisse dans
 `inbox/<id>/<compte> - <dossier>/`, puis **Analyser** dans l'interface de Galadriel (étape Lots).
+
+### Publication qui ne finit pas
+
+Après une minute sans progrès, l'écran **Publier** de GalWin donne le nombre d'éléments que le serveur attend, les
+premiers noms et la cause (homelab#537). La console relève cette cause toutes les 10 s quand le PC est connecté et la
+donne dans `station.library_problem` de `GET /api/sync/station` : `errors` (nombre d'éléments refusés), `cause`
+(`denied`, `full`, `read_only`, `stopped`, `other`), `deleted` et `changed` (faits directement sur le serveur) ; `null`
+si tout va. Jamais un nom de fichier : ceux de l'écran viennent du Syncthing du PC. L'envoi finit seul si le serveur est
+réparé dans les 15 minutes ; sinon, relancer « Publier ».
+
+**Le serveur n'a pas le droit d'écrire.** Un dossier de `GALADRIEL_INSTANCES/<id>/library` n'appartient pas à
+`PUID:PGID` (restauration, copie faite à la main sur le NAS) : `permission denied` ou `operation not permitted` dans
+Syncthing. Chercher les dossiers en cause, puis les rendre à cet utilisateur :
+
+```bash
+find <GALADRIEL_INSTANCES>/<id>/library ! -user <PUID> -print | head
+chown -R <PUID>:<PGID> <GALADRIEL_INSTANCES>/<id>/library
+```
+
+**Un dossier a été supprimé ou modifié directement sur le serveur.** En réception seule, Syncthing garde ce changement et
+ne reprend pas les fichiers. Rien n'est annulé automatiquement : au propriétaire de choisir.
+
+- Remettre le serveur comme le PC : dans l'interface de Syncthing du serveur, dossier
+  `Galadriel · <id> · bibliothèque`, **« Annuler les modifications locales »**. Cela **efface aussi les fichiers ajoutés** sur le serveur :
+  regarder d'abord la liste des éléments modifiés localement. Ce remède ne vaut que pour la bibliothèque, **jamais pour
+  un dossier de téléphone** (voir le tableau ci-dessus).
+- La suppression était voulue : supprimer aussi ces photos dans GalWin, puis publier.
+
+Un changement fait sur le NAS n'est vu qu'à la relecture du dossier, au plus une heure après. Pour l'éviter : ne rien
+changer à la main dans `library/` sur le serveur, tout passe par GalWin.
 
 ## API de Syncthing utilisée par la console
 
@@ -196,6 +227,7 @@ Documentation officielle, `/rest/config/*` depuis Syncthing 1.12, vérifié dans
 | Montage de la boîte d'arrivée | `GET /rest/system/browse?current=/var/syncthing/inbox/.galadriel-mount` |
 | Montage des instances (bibliothèque d'un PC) | `GET /rest/system/browse?current=/var/syncthing/instances/<id>/library` |
 | PC connecté, dernier vu | `GET /rest/system/connections`, `GET /rest/stats/device` |
+| Ce qui empêche de recevoir la bibliothèque | `GET /rest/db/status?folder=<id>` (`error`, `pullErrors`, `receiveOnlyChangedDeletes`, `receiveOnlyChangedFiles`), `GET /rest/folder/errors?folder=<id>` ; jamais `POST /rest/db/revert` |
 | Téléphones et partages proposés | `GET /rest/cluster/pending/devices`, `GET /rest/cluster/pending/folders` (depuis 1.13) |
 | Pas d'UPnP | `PATCH /rest/config/options` `{"natEnabled": false}` |
 | Appareils | `GET` / `POST /rest/config/devices`, `DELETE /rest/config/devices/{id}` |

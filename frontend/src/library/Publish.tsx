@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { library, type FoundPhoto, type PublishPhotos, type PublishPreview } from "./api";
 import { FoundPhotos } from "./FoundPhotos";
-import { hostPublisher, useHostLinked, useServerProblem, type PublishStatus } from "./hostWindow";
+import { hostPublisher, useHostLinked, useServerProblem, type PublishStatus, type PublishStuck } from "./hostWindow";
 import type { Publication } from "./usePublication";
 
 const STEPS: Record<PublishStatus["step"], string> = {
@@ -70,6 +70,7 @@ export function Publish({ publication }: { publication: Publication }) {
           {status!.step === "send" && status!.progress !== null ? ` ${Math.floor(status!.progress)} %` : ""}
         </p>
       )}
+      {running && status!.stuck && <Stuck stuck={status!.stuck} />}
       {!running && status?.message && (
         <p className={status.ok ? "at-meta" : "error"} role="status">
           {status.message}
@@ -77,6 +78,33 @@ export function Publish({ publication }: { publication: Publication }) {
       )}
       {preview && linked !== false && <PreviewList preview={preview} listed={listed} />}
     </main>
+  );
+}
+
+/** L'envoi n'avance plus : ce qui attend et pourquoi. Rien à annuler d'ici : c'est sur le serveur que cela se règle. */
+function Stuck({ stuck }: { stuck: PublishStuck }) {
+  const { waiting, names, causes } = stuck;
+  const more = waiting - names.length;
+  return (
+    <section role="status">
+      <p className="error">
+        <strong>L'envoi n'avance plus.</strong>
+        {waiting > 0 && ` Le serveur attend encore ${waiting > 1 ? `${waiting.toLocaleString("fr-FR")} éléments` : "un élément"}.`}
+      </p>
+      {causes.map((c) => (
+        <p key={c} className="error">{c}</p>
+      ))}
+      {!causes.length && <p className="error">Le serveur ne signale pas de cause : voir l'interface de Syncthing sur le serveur.</p>}
+      {names.length > 0 && (
+        <ul className="publish-stuck">
+          {names.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+          {more > 0 && <li>et {more.toLocaleString("fr-FR")} autre{more > 1 ? "s" : ""}</li>}
+        </ul>
+      )}
+      <p className="at-meta">L'envoi reprend seul dès que le serveur peut recevoir ; sinon, il s'arrête au bout de 15 minutes. Rien n'est perdu.</p>
+    </section>
   );
 }
 

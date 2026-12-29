@@ -87,6 +87,7 @@ a.side-item:hover { color: var(--text); }
 .notice { padding: 16px 18px; border: 1px dashed var(--line-3); border-radius: 12px; color: var(--text-2); line-height: 1.5; }
 /* Publier (GalWin, homelab#508) : ce qui partira vers le serveur */
 .publish-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.publish-stuck { margin: 8px 0; padding-left: 18px; columns: 320px; font-size: 12px; overflow-wrap: anywhere; }
 .publish-list li { padding: 12px 14px; border: 1px solid var(--line-3); border-radius: 10px; }
 .error { color: #f0a58a; }
 /* message sous un champ refusé (fieldErrors.ts) */

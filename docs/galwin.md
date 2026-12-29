@@ -241,7 +241,10 @@ Cet état ne vaut que pour un serveur : il est refait à chaque [liaison](#déli
 
 1. le serveur est-il en sauvegarde ? (`backup_in_progress` de `GET /api/sync/station`) : publication reportée, message ;
 2. le moteur écrit le `.galadriel.json` de chaque dossier et note l'état de la bibliothèque (`POST /api/library/publish/prepare`) ;
-3. Syncthing reprend le dossier et l'envoie ; on attend que le serveur ait tout (100 %), puis pause, quoi qu'il arrive ;
+3. Syncthing reprend le dossier et l'envoie ; on attend que le serveur n'ait plus rien à recevoir (« 100 % » ne
+   s'affiche qu'alors), puis pause, quoi qu'il arrive. Après une minute sans progrès, l'écran nomme ce qui attend et dit
+   pourquoi ; après 15 minutes, la publication s'arrête
+   ([dépannage](syncthing.md#publication-qui-ne-finit-pas), homelab#537) ;
 4. le serveur range ce qu'il a reçu et refait ses miniatures (`POST /api/library/scan`, jeton du poste) ; un scan en
    cours est attendu, une sauvegarde commencée entre-temps (503) fait relancer « Publier » plus tard ;
 5. le moteur note la publication (`POST /api/library/publish/done`).

@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from common import POPEN_GROUP, env_with_tools, find_syncthing, free_port, rotate, stop
+from common import IS_WIN, POPEN_GROUP, env_with_tools, find_syncthing, free_port, rotate, stop
 
 FOLDER_TYPES = ("sendreceive", "sendonly", "receiveonly")
 
@@ -207,13 +207,22 @@ class Syncthing:
         """`state` (idle, scanning, syncing…), `needFiles`, `receiveOnlyChangedFiles`, `globalFiles`, etc."""
         return self.call("GET", "/rest/db/status?folder=" + urllib.parse.quote(folder_id))  # type: ignore[return-value]
 
-    def completion(self, folder_id: str, device_id: str) -> float:
-        """Pourcentage (0-100) de ce que `device_id` a reçu de `folder_id`."""
+    def completion(self, folder_id: str, device_id: str) -> tuple[float, int]:
+        """Pourcentage (0-100) de ce que `device_id` a reçu de `folder_id`, et nombre d'éléments qu'il attend encore.
+        Le pourcentage compte des octets : il vaut 100 s'il ne manque qu'un fichier vide, 95 si ce n'est qu'une
+        suppression. Seul le nombre dit que tout est reçu."""
         q = urllib.parse.urlencode({"folder": folder_id, "device": device_id})
-        return float(self.call("GET", "/rest/db/completion?" + q)["completion"])  # type: ignore[index]
+        got: dict = self.call("GET", "/rest/db/completion?" + q)  # type: ignore[assignment]
+        return float(got["completion"]), int(got.get("needItems") or 0) + int(got.get("needDeletes") or 0)
 
     def rescan(self, folder_id: str, timeout: float = 10) -> None:
         self.call("POST", "/rest/db/scan?folder=" + urllib.parse.quote(folder_id), timeout=timeout)
+
+    def first_needed(self, folder_id: str, device_id: str, limit: int) -> list[str]:
+        """Les premiers éléments que `device_id` attend, dossiers et suppressions compris : pour les nommer."""
+        q = urllib.parse.urlencode({"folder": folder_id, "device": device_id, "page": 1, "perpage": limit})
+        files = self.call("GET", "/rest/db/remoteneed?" + q, timeout=30).get("files") or []  # type: ignore[union-attr]
+        return [f["name"].replace("\\", "/") if IS_WIN else f["name"] for f in files]
 
     def remote_need(self, folder_id: str, device_id: str) -> list[str]:
         """Fichiers dont `device_id` n'a pas la dernière version, suppressions comprises ; marche aussi s'il est hors

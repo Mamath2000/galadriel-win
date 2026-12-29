@@ -344,6 +344,9 @@ class SyncStation(CoreBase):
     token_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
     # Âge minimal (secondes) d'un fichier de la boîte d'arrivée avant son transfert automatique vers l'atelier.
     transfer_delay: Mapped[int] = mapped_column(default=3600, server_default="3600")
+    # Ce qui empêche le serveur de recevoir la bibliothèque (homelab#537), relevé par la console : `errors` (nombre) et
+    # `cause` (code), `deleted` et `changed` (faits directement sur le serveur). Jamais un nom de fichier ; None : rien.
+    library_problem: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class SyncFolder(CoreBase):

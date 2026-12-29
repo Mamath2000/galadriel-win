@@ -4,8 +4,8 @@
 
 A joue le PC, B le serveur. Contrôle : démarrage et arrêt propres, appairage par ID, dossier envoyé de A vers B,
 mise en pause (rien ne part), reprise, et surtout qu'une suppression sur B (réception seule) ne revient pas
-effacer le fichier de A. Puis `chain` (téléphone, arrivée, atelier, PC) et `atelier` (envoi-réception, versionnage,
-motifs ignorés, PC réinstallé)."""
+effacer le fichier de A. Puis `chain` (téléphone, arrivée, atelier, PC), `atelier` (envoi-réception, versionnage,
+motifs ignorés, PC réinstallé) et `publication` (dossier supprimé sur le serveur)."""
 
 from __future__ import annotations
 
@@ -14,9 +14,12 @@ import shutil
 import socket
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import publish
 from common import find_syncthing, utf8_console
 from station import ATELIER_IGNORES
 from syncthing import Syncthing
@@ -142,6 +145,64 @@ def atelier(tmp: Path) -> None:
             st.stop()
 
 
+def publication(tmp: Path) -> None:
+    """Un dossier supprimé directement sur le serveur (homelab#537) : la publication ne finit pas, le dit et nomme ce
+    qui attend ; rien n'est annulé sur le serveur. L'annulation faite, elle finit seule."""
+    ps, pc = free_tcp(), free_tcp()
+    srv, pcs = Syncthing(tmp / "ps"), Syncthing(tmp / "pc")
+    kept = publish.POLL, publish.ALERT, publish.ASK, publish.STALL
+    try:
+        ids, idc = srv.start(), pcs.start()
+        srv.isolate(ps)
+        pcs.isolate(pc)
+        srv.add_device(idc, "pc", [f"tcp://127.0.0.1:{pc}"])
+        pcs.add_device(ids, "serveur", [f"tcp://127.0.0.1:{ps}"])
+        dc, ds = tmp / "pc-library", tmp / "srv-library"
+        (dc / "2024").mkdir(parents=True)
+        (dc / "2025").mkdir()
+        ds.mkdir()
+        (dc / "2024" / "a.jpg").write_bytes(b"a" * 9_000_000)
+        (dc / "2025" / "b.jpg").write_bytes(b"b" * 900)  # 0,01 % du total : « 100,0 % » une fois arrondi
+        pcs.add_folder("p-library", "Bibliothèque", dc, "sendonly", [ids], paused=True)
+        srv.add_folder("p-library", "Bibliothèque", ds, "receiveonly", [idc], trash_days=30)
+        wait("connexion", lambda: pcs.connected(ids))
+
+        class Api:
+            def get(self, path: str, timeout: float = 60) -> dict:
+                got = srv.folder_status("p-library")
+                deleted = {"errors": 0, "cause": None, "deleted": got["receiveOnlyChangedDeletes"], "changed": 0}
+                return {"station": {"library_problem": deleted}}
+
+        publisher = publish.Publisher(tmp, None, pcs, None)
+        pairing = SimpleNamespace(library_id="p-library", server_device_id=ids)
+        publish.POLL, publish.ALERT, publish.ASK, publish.STALL = 0.3, 1.5, 1, 90
+        publisher._send(Api(), pairing)
+        assert (ds / "2025" / "b.jpg").is_file() and publisher.status()["progress"] == 100
+        print("OK publication : finie quand le serveur a tout")
+
+        shutil.rmtree(ds / "2025")  # sur le NAS, hors de Syncthing
+        srv.rescan("p-library")
+        sender = threading.Thread(target=publisher._send, args=(Api(), pairing), daemon=True)
+        sender.start()
+        wait("alerte", lambda: publisher.status()["stuck"], 30)
+        now = publisher.status()
+        assert now["progress"] == 99.9 and now["stuck"]["waiting"] == 2, now
+        assert now["stuck"]["names"] == ["2025", "2025/b.jpg"], now
+        assert "2 éléments supprimés" in now["stuck"]["causes"][0], now
+        assert sender.is_alive() and not (ds / "2025").exists(), "rien n'est annulé sans le propriétaire"
+        print("OK publication : dossier supprimé sur le serveur, ce qui attend est nommé, rien n'est annulé")
+
+        srv.call("POST", "/rest/db/revert?folder=p-library")  # « Annuler les modifications locales », par lui
+        sender.join(60)
+        assert not sender.is_alive() and (ds / "2025" / "b.jpg").is_file()
+        assert publisher.status()["stuck"] is None and publisher.status()["progress"] == 100
+        print("OK publication : changements annulés par le propriétaire, l'envoi finit seul")
+    finally:
+        publish.POLL, publish.ALERT, publish.ASK, publish.STALL = kept
+        for st in (srv, pcs):
+            st.stop()
+
+
 def main() -> int:
     utf8_console()
     if not find_syncthing():
@@ -193,6 +254,7 @@ def main() -> int:
         print("OK arrêt propre")
         chain(tmp)
         atelier(tmp)
+        publication(tmp)
     print("\nG3 Syncthing : OK")
     return 0
 

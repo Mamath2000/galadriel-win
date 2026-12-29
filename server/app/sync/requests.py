@@ -329,6 +329,7 @@ class SyncSettings:
                     "connected": station.connected,
                     "last_seen": station.last_seen,
                     "transfer_delay": station.transfer_delay,
+                    "library_problem": station.library_problem,
                 }
                 if station is not None
                 else None,

@@ -90,6 +90,12 @@ LIBRARY_IGNORES = [
     "(?d)desktop.ini",
     "(?d).DS_Store",
 ]
+# Pourquoi Syncthing n'écrit pas dans la bibliothèque : ses messages portent des chemins, seul ce code est gardé.
+CAUSES = (
+    ("denied", ("permission denied", "operation not permitted")),
+    ("full", ("no space left", "insufficient space", "disk quota exceeded")),
+    ("read_only", ("read-only file system",)),
+)
 _FOLDER = re.compile(r"^galadriel\.([a-z0-9-]{2,32})\.(\d+)$")  # identifiant des dossiers créés avant l'association
 _REMOTE_ID = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,128}$")
 _DIRNAME_BAD = re.compile(r"[\\/\x00-\x1f]")
@@ -333,20 +339,52 @@ class Reconciler:
         return self.roots.instances / instance_id / "library"
 
     def refresh_stations(self) -> None:
-        """Relève pour chaque PC déclaré s'il est connecté et quand il a été vu ; n'écrit que ce qui change."""
+        """Relève pour chaque PC déclaré s'il est connecté, quand il a été vu, et s'il l'est, ce qui empêche le serveur
+        de recevoir sa bibliothèque ; n'écrit que ce qui change."""
         with self.core.session() as s:
-            if s.scalar(select(SyncStation.instance_id).limit(1)) is None:
-                return
+            stations = {i: d for i, d in s.execute(select(SyncStation.instance_id, SyncStation.device_id))}
+        if not stations:
+            return
         connections = (self.client.get("/rest/system/connections") or {}).get("connections") or {}
         stats = self.client.get("/rest/stats/device") or {}
+        problems = {}  # lus avant d'ouvrir la base, qui n'attend pas le réseau
+        for instance_id, device_id in stations.items():
+            if (connections.get(device_id) or {}).get("connected"):
+                try:
+                    problems[instance_id] = self._library_problem(library_folder_id(instance_id))
+                except Unavailable:  # relevé lent sur une grosse bibliothèque : on garde le précédent
+                    pass
         with self.core.session() as s:
             for station in s.scalars(select(SyncStation)):
+                if station.instance_id in problems and station.library_problem != problems[station.instance_id]:
+                    station.library_problem = problems[station.instance_id]
                 connected = bool((connections.get(station.device_id) or {}).get("connected"))
                 seen = _seen_at((stats.get(station.device_id) or {}).get("lastSeen"))
                 if station.connected != connected:
                     station.connected = connected
                 if seen is not None and station.last_seen != seen:
                     station.last_seen = seen
+
+    def _library_problem(self, folder_id: str) -> dict | None:
+        """Écritures refusées et changements faits directement sur le serveur (homelab#537). En réception seule,
+        Syncthing garde ces changements et ne reprend pas les fichiers : au propriétaire de décider, rien n'est annulé
+        ici. Des nombres et un code, jamais un nom de fichier."""
+        try:
+            status = self.client.get("/rest/db/status", folder=folder_id) or {}
+            errors = int(status.get("pullErrors") or 0)
+            cause = None
+            if status.get("error"):  # le dossier entier est arrêté (chemin ou marqueur absent…)
+                cause = "stopped"
+            elif errors:
+                rows = (self.client.get("/rest/folder/errors", folder=folder_id, perpage=100) or {}).get("errors")
+                cause = _cause([str(r.get("error") or "") for r in rows or []])
+        except Rejected:  # dossier pas encore déclaré
+            return None
+        deleted = int(status.get("receiveOnlyChangedDeletes") or 0)
+        changed = int(status.get("receiveOnlyChangedFiles") or 0)
+        if not (cause or deleted or changed):
+            return None
+        return {"errors": errors, "cause": cause, "deleted": deleted, "changed": changed}
 
     def _owner_of(self, folder: dict) -> str | None:
         """L'instance d'un dossier de Syncthing géré ici, ou None."""
@@ -686,6 +724,13 @@ class Reconciler:
         self._failures += 1
         self.paused_until, self.last_error = self.now() + wait, error
         log.warning("synchro du téléphone suspendue %s : %s", wait, error)
+
+
+def _cause(errors: list[str]) -> str:
+    """Le code de `CAUSES` le plus fréquent ; `other` si aucun ne convient."""
+    count = {code: sum(any(w in e.lower() for w in words) for e in errors) for code, words in CAUSES}
+    best = max(count, key=lambda code: count[code])
+    return best if count[best] else "other"
 
 
 def _seen_at(value: str | None) -> datetime | None:

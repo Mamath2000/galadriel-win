@@ -125,11 +125,19 @@ export interface PairAnswer {
   code: string;
 }
 
+/** Ce que le serveur n'a pas reçu : nombre d'éléments, premiers noms, et causes à montrer telles quelles. */
+export interface PublishStuck {
+  waiting: number;
+  names: string[];
+  causes: string[];
+}
+
 /** Publication en cours ou terminée (homelab#508) : `ok` et `message` une fois finie. */
 export interface PublishStatus {
   running: boolean;
   step: "" | "check" | "prepare" | "send" | "scan" | "done";
-  progress: number | null; // pourcentage reçu par le serveur, pendant l'envoi
+  progress: number | null; // pourcentage reçu par le serveur, pendant l'envoi ; 100 : il a vraiment tout
+  stuck: PublishStuck | null; // l'envoi n'avance plus (homelab#537)
   ok: boolean | null;
   message: string;
 }
