@@ -1,6 +1,6 @@
 ---
 title: GalWin, client Windows
-description: GalWin - application Windows du propriétaire, avec une réplique locale de la bibliothèque synchronisée par Syncthing : architecture validée, décisions, jalons
+description: "GalWin - application Windows du propriétaire, avec une réplique locale de la bibliothèque synchronisée par Syncthing : architecture validée, décisions, jalons"
 sidebar_position: 10
 ---
 
