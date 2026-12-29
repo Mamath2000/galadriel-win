@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.3 - 2026-12-29
+
 ### Ajouté
 
 - **GalWin, liste des doublons** : Bibliothèque › Doublons montre les photos de la bibliothèque qui se ressemblent, deux par deux, avec leur dossier, leur date et leurs dimensions. Pour chaque paire, supprimer l'une des deux (corbeille) ou répondre « Pas un doublon », qui ne revient plus ; les deux s'annulent. Voir [Doublons](docs/doublons.md#dans-la-bibliothèque). (homelab#515)
