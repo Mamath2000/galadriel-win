@@ -56,7 +56,7 @@ export function ExportDialog(p: {
       <div className="dialog at-export" role="dialog" aria-modal="true" aria-labelledby="at-export-title">
         <div>
           <h2 id="at-export-title">Exporter vers la bibliothèque</h2>
-          <p className="dialog-sub">Chaque groupe devient un dossier. Les originaux et leurs JSON partent dans l'archive.</p>
+          <p className="dialog-sub">Chaque groupe devient un dossier. Les originaux et leurs JSON partent dans l'archive ; une vidéo est déplacée telle quelle, en un seul exemplaire.</p>
         </div>
         <div className="at-export-rows">
           {p.scope.map((g) => {
@@ -110,7 +110,7 @@ export function ExportDialog(p: {
 
 /** « 12 photos, 001 à 012 · EXIF conservé, 3 copiées sans ré-encodage ». */
 function summary(g: ExportGroup): string {
-  const rank = (file: string) => file.split(" - ").pop()!.replace(/\.jpg$/, "");
+  const rank = (file: string) => file.split(" - ").pop()!.replace(/\.[^.]+$/, "");
   const n = g.files.length;
   const kept = g.files.filter((f) => f.phone).length;
   const copied = g.files.filter((f) => f.copied).length;

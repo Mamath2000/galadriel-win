@@ -78,6 +78,9 @@ def _date(f: _Fields) -> str | None:
     for name, offset in (("DateTimeOriginal", "OffsetTimeOriginal"), ("CreateDate", "OffsetTimeDigitized")):
         if when := f.text(name):
             return " ".join(x for x in (when, f.text(offset)) if x)
+    for name in ("Keys:CreationDate", "QuickTime:CreateDate"):  # vidéo
+        if when := f.text(name):
+            return when
     return None
 
 
@@ -147,8 +150,8 @@ def describe(meta: dict) -> dict:
         {
             "title": "Appareil",
             "rows": _rows(
-                ("Marque", f.text("Make")),
-                ("Modèle", f.text("Model")),
+                ("Marque", f.text("Make") or f.text("Keys:Make")),
+                ("Modèle", f.text("Model") or f.text("Keys:Model")),
                 ("Objectif", f.text("LensModel")),
                 ("Logiciel", f.text("Software")),
             ),
@@ -166,6 +169,8 @@ def describe(meta: dict) -> dict:
             "rows": _rows(
                 ("Format", f.text("File:FileType")),
                 ("Dimensions", _size(f)),
+                ("Durée", f.text("QuickTime:Duration")),
+                ("Codec", f.text("Track1:CompressorID")),
                 ("Orientation", f.text("Orientation")),
                 ("Espace de couleurs", f.text("ColorSpace")),
                 ("Poids", _weight(f)),
@@ -190,8 +195,8 @@ def read(path: Path, exiftool: str = "exiftool") -> dict:
             meta = et.read_all(path)
     except (OSError, RuntimeError, ValueError) as e:
         raise UnreadableExif(str(e) or type(e).__name__) from None
-    # exiftool reconnaît aussi du texte ou une archive : seule une image a un EXIF à montrer.
+    # exiftool reconnaît aussi du texte ou une archive : seule une image ou une vidéo a des données à montrer.
     mime = (meta.get("File:MIMEType") or {}).get("val")
-    if "ExifTool:Error" in meta or not str(mime).startswith("image/"):
+    if "ExifTool:Error" in meta or not str(mime).startswith(("image/", "video/")):
         raise UnreadableExif("fichier absent ou format non reconnu")
     return {"file": path.name, **describe(meta)}

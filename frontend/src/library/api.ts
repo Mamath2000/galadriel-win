@@ -40,6 +40,7 @@ export interface PhotoItem {
   folder_id: number;
   folder: string;
   place?: string | null;
+  video?: boolean; // absent : liste qui ne le dit pas, voir le détail
 }
 
 export interface PhotoPage {
@@ -85,6 +86,7 @@ export interface PhotoDetail {
   lon: number | null;
   tags: { id: number; name: string; category: TagCategory }[];
   favorite: boolean;
+  video: boolean;
   albums: { id: number; name: string }[];
   indexed_at?: string | null;
 }
@@ -300,6 +302,8 @@ function readClient(base: string) {
     photo: (uid: string, signal?: AbortSignal) => call<PhotoDetail>(`${base}/photos/${uid}`, { signal }),
     thumb: (uid: string, size: 320 | 1280 = 320) => `${base}/photos/${uid}/thumb/${size}${rev()}`,
     image: (uid: string) => `${base}/photos/${uid}/image${rev()}`,
+    /** Fichier de la vidéo, lu par morceaux ; `image` et `thumb` en donnent une image fixe. */
+    video: (uid: string) => `${base}/photos/${uid}/video${rev()}`,
   };
 }
 

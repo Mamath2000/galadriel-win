@@ -22,6 +22,7 @@ from ..atelier.previews import Previews
 from ..db import Database
 from ..db.models import Favorite, Photo, PhotoTag
 from ..people.engine import ModelError, fingerprint
+from ..video import is_video
 from . import engine
 from .store import REFUSED, Store
 
@@ -183,7 +184,7 @@ class Duplicates:
 
     def _do_atelier(self, job: Job, vector) -> None:
         job.phase = "atelier"
-        entries = self._entries()
+        entries = {k: e for k, e in self._entries().items() if not e.is_video}
         with self.store.tx() as c:
             known = dict(c.execute("SELECT key, stamp FROM atelier"))
             c.executemany("DELETE FROM atelier WHERE key = ?", [(k,) for k in known if k not in entries])
@@ -205,6 +206,7 @@ class Duplicates:
     def _do_library(self, job: Job, vector) -> None:
         with self.db.session() as s:
             rows = s.execute(select(Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns)).all()
+        rows = [r for r in rows if not is_video(r.rel_path)]
         with self.store.tx() as c:
             known = {pid: (rel, stamp) for pid, rel, stamp in c.execute("SELECT pid, rel, stamp FROM library")}
             here = {r.id for r in rows}

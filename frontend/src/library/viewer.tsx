@@ -7,6 +7,7 @@ import { MiniMap } from "./MiniMap";
 import { useSource } from "./source";
 import { TagPicker } from "./TagPicker";
 import { useSlideshow } from "./Slideshow";
+import { VideoMark, VideoPlayer } from "../video";
 import { FacesToggle, PhotoFrames, PhotoPeople, usePhotoFaces } from "../people/PhotoFaces";
 
 /** Liste parcourue par la visionneuse : les photos de l'écran d'où on l'ouvre (une page chargée, plus la suite). */
@@ -189,12 +190,12 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
   }, [detail?.folder.id]);
 
   const img = useRef<HTMLImageElement>(null);
-  const faces = usePhotoFaces(canEdit ? p.uid : null, rev, () => {
+  const index = list.findIndex((i) => i.uid === p.uid);
+  const video = list[index]?.video ?? (detail?.uid === p.uid && detail.video);
+  const faces = usePhotoFaces(canEdit && !video ? p.uid : null, rev, () => {
     p.onChanged();
     void reload();
   });
-
-  const index = list.findIndex((i) => i.uid === p.uid);
 
   // Fin de liste chargée : on demande la suite à l'écran d'origine.
   useEffect(() => {
@@ -313,13 +314,13 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
             {share?.copy && <CopyPhoto key={p.uid} uid={p.uid} copy={share.copy} />}
             {canEdit && (
             <>
-            <FacesToggle faces={faces} />
+            {!video && <FacesToggle faces={faces} />}
             <button className={`icon-btn ${detail?.favorite ? "fav" : ""}`} aria-pressed={!!detail?.favorite} aria-label={detail?.favorite ? "Retirer des favoris (F)" : "Ajouter aux favoris (F)"} onClick={toggleFavorite} disabled={!detail}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill={detail?.favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />
               </svg>
             </button>
-            <button className="btn-edit" aria-label="Modifier la photo : rotation, miroir, date, lieu…" title="Modifier la photo" onClick={() => setEditing(true)} disabled={!detail || busy}>
+            <button className="btn-edit" aria-label={video ? "Modifier la vidéo : date, lieu…" : "Modifier la photo : rotation, miroir, date, lieu…"} title={video ? "Modifier la vidéo" : "Modifier la photo"} onClick={() => setEditing(true)} disabled={!detail || busy}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M4 20h4L19 9l-4-4L4 16z" />
                 <path d="M13.5 6.5l4 4" />
@@ -346,6 +347,8 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
           className="vw-image"
           onTouchStart={(e) => {
             swipe.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+            // barre du lecteur vidéo : on avance dans la vidéo, on ne change pas de photo
+            if (e.target instanceof HTMLVideoElement && e.touches[0].clientY > e.target.getBoundingClientRect().bottom - 90) swipe.current = null;
           }}
           onTouchEnd={(e) => {
             // balayage horizontal : photo suivante (vers la gauche) ou précédente
@@ -360,8 +363,20 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
           }}
         >
           {!loaded && <span className="vw-loading">Chargement…</span>}
-          <img key={p.uid} ref={img} src={imageSrc} alt={detail?.description ?? detail?.file_name ?? ""} onLoad={() => setLoaded(true)} style={{ opacity: loaded ? 1 : 0 }} />
-          {canEdit && <PhotoFrames img={img} ready={loaded} faces={faces} />}
+          {video && !slideshow.active ? (
+            <VideoPlayer
+              key={p.uid}
+              src={client.video(p.uid)}
+              poster={imageSrc}
+              label={detail?.description ?? detail?.file_name ?? "Vidéo"}
+              download={share ? share.download?.(p.uid) : staff ? library.original(p.uid) : null}
+              sealed={!!share && !share.download}
+              onReady={() => setLoaded(true)}
+            />
+          ) : (
+            <img key={p.uid} ref={img} src={imageSrc} alt={detail?.description ?? detail?.file_name ?? ""} onLoad={() => setLoaded(true)} style={{ opacity: loaded ? 1 : 0 }} />
+          )}
+          {canEdit && !video && <PhotoFrames img={img} ready={loaded} faces={faces} />}
           {prev && (
             <button className="vw-nav prev" aria-label="Photo précédente (←)" onClick={() => p.onShow(prev.uid)}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -382,6 +397,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
           {strip.map((s) => (
             <button key={s.uid} className={`vw-thumb ${s.uid === p.uid ? "on" : ""}`} aria-label={`Photo ${list.indexOf(s) + 1}, ${formatDate(s)}`} aria-current={s.uid === p.uid ? "true" : undefined} onClick={() => p.onShow(s.uid)}>
               <img src={client.thumb(s.uid)} alt="" loading="lazy" />
+              {s.video && <VideoMark />}
             </button>
           ))}
         </div>
@@ -458,7 +474,7 @@ function Viewer(p: { uid: string; source: Source | null; onShow: (uid: string) =
               </div>
             </div>
 
-            {canEdit && <PhotoPeople faces={faces} />}
+            {canEdit && !video && <PhotoPeople faces={faces} />}
 
             {!share && (
               <div className="vw-block">

@@ -5,6 +5,7 @@ import { store } from "./folderParts";
 import { useSource } from "./source";
 import { hostFullscreen } from "./hostWindow";
 import "./slideshow.css";
+import { VideoSlide } from "../video";
 
 type Order = "name" | "date" | "list" | "random";
 type Duration = 3 | 5 | 8 | 15;
@@ -401,6 +402,8 @@ function Slideshow({
 
   const currentIndex = session.items.findIndex((item) => item.uid === session.uid);
   const current = currentIndex >= 0 ? session.items[currentIndex] : null;
+  const [unplayable, setUnplayable] = useState<string | null>(null); // vidéo que l'appareil ne sait pas lire : montrée comme une photo
+  const isVideo = !!current && unplayable !== current.uid && (current.video ?? (detail?.uid === current.uid && detail.video));
   const next = currentIndex >= 0 ? session.items[currentIndex + 1] : null;
   const previous = currentIndex > 0 ? session.items[currentIndex - 1] : null;
 
@@ -664,12 +667,12 @@ function Slideshow({
   }, [client, next]);
 
   useEffect(() => {
-    if (!playing || displayedUid !== session.uid || !current) return;
+    if (!playing || displayedUid !== session.uid || !current || isVideo) return; // une vidéo passe à la suite à sa fin
     const timer = window.setTimeout(() => {
       void navigate(1);
     }, duration * 1000);
     return () => window.clearTimeout(timer);
-  }, [current, displayedUid, duration, navigate, playing, session.uid]);
+  }, [current, displayedUid, duration, isVideo, navigate, playing, session.uid]);
 
   const revealControls = useCallback(() => {
     controlsVisibleRef.current = true;
@@ -838,7 +841,7 @@ function Slideshow({
       <div className="slideshow-progress" aria-hidden="true">
         <span
           key={`${session.uid}-${playing}-${duration}`}
-          className={playing && displayedUid === session.uid ? "running" : ""}
+          className={playing && displayedUid === session.uid && !isVideo ? "running" : ""}
           style={{ animationDuration: `${duration}s`, animationPlayState: playing ? "running" : "paused" }}
         />
       </div>
@@ -849,7 +852,17 @@ function Slideshow({
       </header>
 
       <div className="slideshow-stage">
-        {displayedUid ? (
+        {isVideo && displayedUid === session.uid ? (
+          <VideoSlide
+            key={session.uid}
+            src={client.video(session.uid)}
+            poster={client.image(session.uid)}
+            label={detail?.description ?? detail?.file_name ?? "Vidéo"}
+            playing={playing}
+            onEnded={() => navigate(1)}
+            onFail={() => setUnplayable(session.uid)}
+          />
+        ) : displayedUid ? (
           <img
             key={displayedUid}
             className={imageMotion ? "ken-burns" : undefined}

@@ -50,11 +50,8 @@ class Shot:
 
 def parse(meta: dict) -> Shot:
     taken, precise = None, False
-    for tag in ("EXIF:DateTimeOriginal", "EXIF:CreateDate"):
-        got = dates.parse_exif(meta.get(tag))
-        if got:
-            taken, precise = got[0], got[1] is DatePrecision.TIME
-            break
+    if got := dates.shot_at(meta):
+        taken, precise = got[0], got[1] is DatePrecision.TIME
     try:
         lat, lon = float(meta["Composite:GPSLatitude"]), float(meta["Composite:GPSLongitude"])
     except (KeyError, TypeError, ValueError):
@@ -68,7 +65,7 @@ def parse(meta: dict) -> Shot:
 
 def _camera(meta: dict) -> str | None:
     """« Samsung SM-S931B » : la marque n'est pas répétée quand le modèle la contient déjà (« Canon EOS 5D »)."""
-    make, model = (str(meta.get(f"EXIF:{t}") or "").strip() for t in ("Make", "Model"))
+    make, model = (str(meta.get(f"EXIF:{t}") or meta.get(f"QuickTime:{t}") or "").strip() for t in ("Make", "Model"))
     if make and model.lower().startswith(make.lower().split()[0]):
         return model
     return " ".join(x for x in (make.title() if make.isupper() else make, model) if x) or None
@@ -79,6 +76,8 @@ def _size(meta: dict) -> tuple[int | None, int | None]:
         w, h = (int(float(x)) for x in str(meta["Composite:ImageSize"]).replace("x", " ").split())
     except (KeyError, ValueError, TypeError):
         return None, None
+    if meta.get("Composite:Rotation") in (90, 270):  # vidéo tenue en portrait
+        w, h = h, w
     return (w, h) if w > 0 and h > 0 else (None, None)
 
 

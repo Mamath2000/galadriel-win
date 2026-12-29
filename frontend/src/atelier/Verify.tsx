@@ -11,7 +11,7 @@ import "./atelier.css";
 import { CropTool } from "./CropTool";
 import { fixedFrame, framePortrait, hasRatio, INSET, startFrame, startNeedsSize, straighten, tilt } from "./crop";
 import { ExifDialog } from "./ExifDialog";
-import { Result, TileImage, useGroup } from "./Mosaic";
+import { AtelierVideo, Result, TileImage, useGroup } from "./Mosaic";
 import { Properties, type Draft } from "./Properties";
 import { ResetDialog } from "./ResetDialog";
 import { useSaver } from "./saver";
@@ -72,14 +72,14 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   const photo = idx !== null ? list?.[idx] : undefined;
   const aside = photo?.state === "discarded"; // mise de côté : montrée grisée, seulement à reprendre
   const editable = !!photo && !photo.error && !aside;
-  const faces = useAtelierFaces(photo, saver.flush); // personnes (GalWin)
+  const faces = useAtelierFaces(photo?.video ? undefined : photo, saver.flush); // personnes (GalWin)
   const size = natural && photo && natural.id === photo.id ? natural.size : null;
   const pos = idx !== null ? keptIdx.indexOf(idx) : -1;
   const prev = pos > 0 ? list?.[keptIdx[pos - 1]] : undefined;
 
   const options = group?.options ?? PRESETS.phone;
   // Cadre de départ à poser : photo à valider, jamais recadrée. D'ici là, elle ne se valide pas.
-  const unframed = (p: AtelierPhoto) => p.state === "todo" && !p.error && !p.corners && !p.crop_ratio && !framed.has(p.id);
+  const unframed = (p: AtelierPhoto) => p.state === "todo" && !p.error && !p.video && !p.corners && !p.crop_ratio && !framed.has(p.id);
   const toFrame = !!photo && unframed(photo);
 
   const edit = useCallback(
@@ -103,7 +103,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   const go = useCallback(
     (i: number | undefined) => {
       if (i === undefined || !list?.[i] || !commitDraft()) return;
-      if (photo) lastBw.current = photo.bw;
+      if (photo && !photo.video) lastBw.current = photo.bw;
       saver.flush();
       setIdx(i);
       history.replaceState(null, "", href({ name: "atelier-edit", id, group: gid, n: i }));
@@ -254,7 +254,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
   };
   /** Double la photo et ouvre la copie, à recadrer (homelab#495). */
   const duplicate = async () => {
-    if (!photo || photo.error || toFrame || copying || !commitDraft()) return;
+    if (!photo || photo.error || photo.video || toFrame || copying || !commitDraft()) return;
     setCopying(true);
     try {
       await saver.flush();
@@ -282,7 +282,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
       else if (k === "ArrowRight") step(1);
       else if (k === "Enter") !e.repeat && primary(e.shiftKey ? addPrevTags() : {});
       else if (k === "x" || k === "X") putAside();
-      else if ((k === "b" || k === "B") && photo) edit({ bw: !photo.bw });
+      else if ((k === "b" || k === "B") && photo && !photo.video) edit({ bw: !photo.bw });
       else if (k === "t" || k === "T") tagInput.current?.focus();
       else if (k === "p" || k === "P") samePrev();
       else if ((k === "i" || k === "I") && photo) setExif(true);
@@ -377,7 +377,10 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
         </header>
 
         <div className="at-vbody">
-          <section className="at-vmain" aria-label="Recadrage">
+          <section className="at-vmain" aria-label={photo.video ? "Vidéo" : "Recadrage"}>
+            {photo.video ? (
+              <div className="pe-toolbar at-toolbar"><span className="pe-note">Vidéo gardée telle quelle : ni recadrée, ni tournée, ni convertie.</span></div>
+            ) : (
             <div className="pe-toolbar at-toolbar" role="toolbar" aria-label="Outils d'image">
               <button className="pe-tool" aria-label="Quart de tour à gauche" disabled={!editable} onClick={() => reorient(turn(orient, -90))}>
                 <svg {...ico}><path d="M4 4v6h6" /><path d="M4.5 10A8 8 0 1112 20" /></svg>
@@ -420,8 +423,10 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
                 Noir et blanc
               </button>
             </div>
+            )}
 
             <div className={`at-vimage${aside ? " aside" : ""}`}>
+              {photo.video ? <AtelierVideo photo={photo} /> : (
               <CropTool
                 src={atelier.image(photo.id, photo.raw)}
                 rotate={photo.rotate}
@@ -434,12 +439,15 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               >
                 <FaceFrames photo={photo} faces={faces} disabled={!editable} />
               </CropTool>
+              )}
               <button className="at-nav prev" aria-label="Photo précédente" onClick={() => step(-1)} disabled={neighbour(-1) === undefined}>‹</button>
               <button className="at-nav next" aria-label="Photo suivante sans la valider" onClick={() => step(1)} disabled={neighbour(1) === undefined}>›</button>
             </div>
             <div className="at-keys" aria-label="Aide du cadre et raccourcis clavier">
               <span className="at-keys-hint">
-                {photo.crop_ratio
+                {photo.video
+                  ? "Date, lieu et tags se saisissent à droite."
+                  : photo.crop_ratio
                   ? "Glisser le cadre pour le déplacer ; un coin ou la molette pour l'agrandir ou le réduire ; Maj + molette pour le faire tourner."
                   : photo.corners
                     ? "Déplacez les coins sur les bords de la photo (ou au clavier) ; Maj + molette pour faire tourner le cadre."
@@ -456,7 +464,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               <span><kbd>Entrée</kbd> valider, suivante</span>
               <span><kbd>X</kbd> mettre de côté</span>
               <span><kbd>← →</kbd> naviguer</span>
-              <span><kbd>B</kbd> noir et blanc</span>
+              {!photo.video && <span><kbd>B</kbd> noir et blanc</span>}
               <span><kbd>T</kbd> tag</span>
               <span><kbd>I</kbd> EXIF</span>
               <span><kbd>P</kbd> tags de la précédente</span>
@@ -502,7 +510,7 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
               onExif={() => setExif(true)}
             />
 
-            <FacePanel photo={photo} faces={faces} disabled={!editable} accepted="Accepté à la validation" />
+            {!photo.video && <FacePanel photo={photo} faces={faces} disabled={!editable} accepted="Accepté à la validation" />}
 
             <div className="at-block">
               <h2>Tags</h2>
@@ -576,12 +584,14 @@ export function Verify({ id, group: gid, n }: { id: string; group: string; n?: n
             <div className="at-grow" />
             <div className="pe-actions">
               <button className="btn primary at-next" disabled={!aside && !allDone && (!editable || toFrame)} onClick={() => primary()}>
-                {aside ? "Reprendre cette photo" : allDone ? "Fermer" : toFrame && options.detect ? "Détection des bords…" : others ? "Valider, suivante →" : "Valider"}
+                {aside ? photo.video ? "Reprendre cette vidéo" : "Reprendre cette photo" : allDone ? "Fermer" : toFrame && options.detect ? "Détection des bords…" : others ? "Valider, suivante →" : "Valider"}
               </button>
               <div className="pe-buttons">
-                <button className="btn" disabled={!editable || toFrame || copying} onClick={duplicate} title="Copie de la photo, pour recadrer une partie en gardant celle-ci">
-                  {copying ? "Duplication…" : "Dupliquer"}
-                </button>
+                {!photo.video && (
+                  <button className="btn" disabled={!editable || toFrame || copying} onClick={duplicate} title="Copie de la photo, pour recadrer une partie en gardant celle-ci">
+                    {copying ? "Duplication…" : "Dupliquer"}
+                  </button>
+                )}
                 <button className="btn" disabled={!editable} onClick={putAside} title="Raccourci : X">Mettre de côté</button>
               </div>
               <button className="btn small at-reset-btn" onClick={() => setResetting({ busy: false, error: null })}>Annuler la retouche du groupe…</button>

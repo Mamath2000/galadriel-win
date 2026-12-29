@@ -47,6 +47,8 @@ Application personnelle, pas un produit : **aller au plus simple**, les raccourc
   L'exécution du plan écrit les JPEG finaux dans `library/<YYYY>/<YYYY-MM-DD - Label>/` et déplace les originaux,
   RAW compris, ainsi que les JSON dans `archive/`. Ces dossiers sont ceux de `InstancePaths`
   (racines `GALADRIEL_INSTANCES`, `GALADRIEL_INBOX`, `GALADRIEL_ARCHIVES`, un sous-dossier `<id>/` chacune ; `GALADRIEL_DATA`, racine unique, pour GalWin seulement).
+- **Vidéos** (`app/video.py`, [docs/bibliotheque.md](docs/bibliotheque.md#vidéos)) : fichier jamais modifié ni converti, informations dans le XMP annexe ;
+  à l'export elle est déplacée dans la bibliothèque, sans copie en archive. Pas de ffmpeg : l'image vient d'OpenCV.
 - Les coins de recadrage sont **normalisés (0..1)**, ordre HG, HD, BD, BG ; l'image entière = pas de coins.
   `crop_ratio` verrouille un cadre rectangulaire (1:1, 4:3, 3:2 ou 16:9) ; dans ce mode, on déplace ou redimensionne
   le cadre sans déformer sa proportion.

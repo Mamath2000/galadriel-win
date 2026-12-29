@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { VideoMark } from "../video";
 import { useSource } from "./source";
 
 /** Case de mosaïque : miniature chargée à la demande, fond neutre si absente (pas encore générée, erreur).
@@ -10,6 +11,7 @@ export function Tile({
   children,
   onOpen,
   label,
+  video,
 }: {
   uid?: string;
   src?: string; // image hors bibliothèque (atelier) ; sinon la miniature de `uid`
@@ -17,6 +19,7 @@ export function Tile({
   children?: React.ReactNode;
   onOpen?: () => void;
   label?: string;
+  video?: boolean;
 }) {
   const { client } = useSource();
   const [failed, setFailed] = useState(false);
@@ -25,6 +28,7 @@ export function Tile({
       {(src || uid) && !failed && (
         <img src={src ?? client.thumb(uid!, size)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
       )}
+      {video && <VideoMark />}
       {children}
       {onOpen && <button className="tile-open" aria-label={label ?? "Ouvrir la photo"} onClick={onOpen} />}
     </div>

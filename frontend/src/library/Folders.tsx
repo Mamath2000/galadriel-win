@@ -428,7 +428,7 @@ function SelectableGrid(p: {
           const label = `${on ? "Désélectionner" : "Sélectionner"} la photo ${i + 1} (${formatDate(it)})`;
           return (
             <div key={it.uid} className={`sel-cell ${on ? "on" : ""}`} style={it.width && it.height && it.width / it.height > 1.3 ? { gridColumn: "span 2" } : undefined}>
-              <Tile uid={it.uid} label={`Ouvrir la photo ${i + 1} (${formatDate(it)})`} onOpen={() => viewer.open(it.uid, { items, more: loadMore })} />
+              <Tile uid={it.uid} video={it.video} label={`Ouvrir la photo ${i + 1} (${formatDate(it)})`} onOpen={() => viewer.open(it.uid, { items, more: loadMore })} />
               {canEdit && (
                 <button className="sel-box" aria-pressed={on} aria-label={label} onClick={(e) => p.onToggle(it.uid, i, e.shiftKey)}>
                   {on && (

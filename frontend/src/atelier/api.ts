@@ -139,6 +139,7 @@ export interface AtelierPhoto {
   files: string[];
   has_raw: boolean;
   has_jpeg: boolean;
+  video: boolean; // gardée telle quelle : ni recadrée, ni tournée
   kind: Preset; // `phone` : EXIF gardé à l'export ; `scans` : effacé (option de la photo, sinon de son groupe)
   taken: string | null; // date et heure de prise de vue lues dans l'EXIF gardé, `2026-11-20T10:15`
   gps: boolean | null; // la photo porte ses coordonnées : elles priment sur le lieu du groupe (EXIF gardé)
@@ -258,6 +259,7 @@ export interface ExportFile {
   bw: boolean;
   phone: boolean; // EXIF d'origine gardé
   copied: boolean; // exporté sans ré-encodage
+  video: boolean;
 }
 
 export interface ExportGroup {
@@ -393,6 +395,7 @@ export const atelier = {
   /** Télécharge les lieux GeoNames en tâche de fond ; `places` dit où il en est. */
   importPlaces: () => call<{ importing: boolean }>(`${base}/places/import`, { method: "POST" }),
   /** Vignette ; avec sa version (`v` des listes), le navigateur la garde sans redemander (homelab#479). */
+  video: (id: string) => `${base}/photos/${id}/video`,
   thumb: (id: string, v?: string) => `${base}/photos/${id}/thumb` + (v ? `?v=${v}` : ""),
   /** Aperçu ; avec des réglages RAW, ils sont passés dans l'adresse : l'aperçu les suit sans attendre l'enregistrement. */
   /** Résultat enregistré (recadrage, sens, noir et blanc) ; `v` change à chaque ouverture pour éviter le cache. */

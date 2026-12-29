@@ -45,6 +45,7 @@ from .. import fsutil
 from ..db import Database
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
+from ..video import alone, is_video
 from . import folder_meta, writer
 from .trash import Trash
 
@@ -188,7 +189,13 @@ def to_put_aside(published: dict | None, now: dict) -> dict[str, list[int]]:
 
 
 def photos(rels: Iterable[str]) -> list[str]:
-    return [r for r in rels if os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]  # un RAW suit son JPEG
+    """Les photos et les vidéos parmi ces fichiers : un RAW suit son JPEG, la vidéo d'une photo animée sa photo."""
+    rels = list(rels)
+    by_dir: dict[str, list[str]] = {}
+    for r in rels:
+        by_dir.setdefault(r.rpartition("/")[0], []).append(r)
+    videos = {r for names in by_dir.values() for r in alone(names)}
+    return [r for r in rels if r in videos or os.path.splitext(r)[1].lower() in IMAGE_EXTS - RAW_EXTS]
 
 
 @dataclass
@@ -253,7 +260,9 @@ def compare(published: dict | None, now: dict) -> dict:
     new = _parents(photos(list(cur))) - known
     # le fichier d'identité d'un dossier (favoris) n'est pas une photo : il ne change rien à un partage
     moves = [rel for pair in moved for rel in pair]
-    touched = [r for r in (*added, *deleted, *modified, *moves) if os.path.splitext(r)[1].lower() in IMAGE_EXTS]
+    touched = [
+        r for r in (*added, *deleted, *modified, *moves) if is_video(r) or os.path.splitext(r)[1].lower() in IMAGE_EXTS
+    ]
     changed = _parents(touched) | _parents(n for _, n in renames) | {n for _, n in renames}
     out["folders"] = {"new": sorted(new), "changed": sorted(changed - new)}
     return out

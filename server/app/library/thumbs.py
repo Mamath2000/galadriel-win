@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from .. import fsutil
 from ..images import RAW_EXTS, load_image
+from ..video import is_video, poster
 
 # Grille (Explorer, chronologie) et visionneuse sur petit écran ; l'image complète est servie à part.
 SIZES = (320, 1280)
@@ -26,6 +27,8 @@ def has_thumbs(root: Path, uid: str) -> bool:
 
 
 def _open(src: Path, target: int) -> Image.Image:
+    if is_video(src):
+        return poster(src)
     if src.suffix.lower() in RAW_EXTS:
         return load_image(src)
     with Image.open(src) as img:

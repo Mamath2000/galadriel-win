@@ -27,6 +27,7 @@
 - **Noms portables** (homelab#507) : l'atelier est partagé avec le PC GalWin, sous Windows. Un nom que Windows refuse
   (`:`, `?`, nom réservé, point final…) est remplacé (`app.portable`), et un nom qui ne diffère d'un autre que par la
   casse est traité comme un conflit, photo entière renommée.
+- **Vidéos** (`app/video.py`) : rangées comme les photos ; celle qui a le nom d'une photo la suit (photo animée).
 - Fichiers non pris en charge : déplacés avec le lot et signalés. Les `.json` restent dans `inbox` (nom réservé aux
   JSON des photos). Les sous-dossiers d'un lot sont signalés et laissés en place ; les fichiers cachés sont ignorés.
 """
@@ -52,6 +53,7 @@ from PIL import Image
 from .. import fsutil
 from ..images import RAW_EXTS, is_supported
 from ..portable import portable
+from ..video import complete, is_video
 from .files import Atelier
 from .groups import PartialDate, check_photo_key
 from .shots import Shots
@@ -145,7 +147,7 @@ class InboxLot:
     @property
     def photos(self) -> int:
         """Photos prêtes : images regroupées par nom de base (RAW + JPEG = une photo)."""
-        return len({p.stem for p in self.ready if is_supported(p)})
+        return len({p.stem for p in self.ready if _is_media(p)})
 
     def to_dict(self) -> dict:
         return {
@@ -214,9 +216,19 @@ class OpenResult:
         }
 
 
+def _is_media(path: Path) -> bool:
+    return is_supported(path) or is_video(path)
+
+
+def _unreadable(path: Path) -> str:
+    return "vidéo incomplète" if is_video(path) else "image illisible ou incomplète"
+
+
 def readable(path: Path) -> bool:
-    """Image complète et lisible, sans la décoder entièrement quand c'est évitable."""
+    """Image ou vidéo complète et lisible, sans la décoder entièrement quand c'est évitable."""
     try:
+        if is_video(path):
+            return complete(path)
         if path.suffix.lower() not in RAW_EXTS:
             with Image.open(path) as img:
                 img.draft("RGB", (256, 256))  # JPEG : décodage réduit, mais tout le flux est lu
@@ -360,12 +372,12 @@ class Inbox:
                 lot.pending.append(Pending(p.name, "en cours d'écriture"))
             elif age < settle:
                 lot.pending.append(Pending(p.name, "trop récent, transfert plus tard"))
-            elif not is_supported(p):
+            elif not _is_media(p):
                 lot.unsupported.append(p.name)
                 if p.suffix.lower() != ".json":
                     lot.ready.append(p)
             elif check and not readable(p):
-                lot.pending.append(Pending(p.name, "image illisible ou incomplète"))
+                lot.pending.append(Pending(p.name, _unreadable(p)))
             else:
                 lot.ready.append(p)
         return lot
@@ -413,10 +425,10 @@ class Inbox:
             renamed: dict[str, str] = {}
             done, total = 0, sum(len(lot.ready) for lot in lots_ready)
             for name in sorted(by_dest):
-                group = sorted(by_dest[name], key=lambda f: (f[0].suffix.lower() in RAW_EXTS, f[0].name))
+                group = sorted(by_dest[name], key=lambda f: _source_rank(f[0]))
                 files = [src for src, _ in group]
                 dest = self.atelier.root / name
-                o = Opened(name, dest.is_dir(), photos=len({p.stem for p in files if is_supported(p)}))
+                o = Opened(name, dest.is_dir(), photos=len({p.stem for p in files if _is_media(p)}))
                 o.hint = hints.get(name)
                 dest.mkdir(parents=True, exist_ok=True)
                 before = {q.stem for q in dest.iterdir()}
@@ -426,7 +438,7 @@ class Inbox:
                     _move(src, dest / target)
                     o.moved.append(target)
                     stem = Path(target).stem
-                    if stem not in before and is_supported(src):
+                    if stem not in before and _is_media(src):
                         o.new.setdefault(stem, when)  # le JPEG d'abord : sa date
                     done += 1
                     progress("move", done, total)
@@ -471,7 +483,7 @@ class Inbox:
                     if p.exists():
                         st = p.stat()
                         refused[p] = (st.st_size, st.st_mtime_ns)
-                    lot.pending.append(Pending(p.name, "image illisible ou incomplète"))
+                    lot.pending.append(Pending(p.name, _unreadable(p)))
                 done += 1
                 progress(done, total)
         self._unreadable = refused
@@ -481,11 +493,11 @@ class Inbox:
     ) -> tuple[dict[str, list[tuple[Path, datetime]]], dict[str, Hint]]:
         """Lot de l'atelier de chaque fichier prêt, avec sa date de prise de vue ; groupe proposé par lot de l'atelier
         (chemin daté, `Hint`)."""
-        total, done = sum(len({p.stem for p in lot.ready if is_supported(p)}) for lot in lots), 0
+        total, done = sum(len({p.stem for p in lot.ready if _is_media(p)}) for lot in lots), 0
         items: list[tuple[str, str, list[Path], datetime]] = []  # dossier, nom de base, fichiers, date
         undated: dict[tuple[str, str], PartialDate] = {}  # (dossier, nom de base) → date reprise du chemin
         for lot in lots:
-            count = len({p.stem for p in lot.ready if is_supported(p)})
+            count = len({p.stem for p in lot.ready if _is_media(p)})
             day, _, _ = path_hint(lot.name)
             taken = self._taken(lot.ready, lambda d, _, base=done: progress(base + d, total), day=day)
             done += count
@@ -557,9 +569,9 @@ class Inbox:
         RAW, sinon `day` (date du chemin, 1er du mois ou de l'année si inconnu), sinon date de modification du fichier.
         Un fichier non pris en charge suit l'image de même nom, sinon sa propre date."""
         source: dict[str, Path] = {}
-        for p in sorted(files, key=lambda p: (not is_supported(p), p.suffix.lower() in RAW_EXTS, p.name)):
+        for p in sorted(files, key=_source_rank):
             source.setdefault(p.stem, p)
-        shots = self.shots.of_files([p for p in source.values() if is_supported(p)], progress)
+        shots = self.shots.of_files([p for p in source.values() if _is_media(p)], progress)
         out: dict[str, tuple[datetime, bool]] = {}
         for stem, p in source.items():
             shot = shots.get(p)
@@ -570,6 +582,11 @@ class Inbox:
             else:
                 out[stem] = (datetime.fromtimestamp(p.stat().st_mtime), False)
         return out
+
+
+def _source_rank(p: Path) -> tuple[bool, bool, bool, str]:
+    """D'où lire la date d'une photo, le meilleur fichier d'abord : image, RAW, vidéo, autre."""
+    return not _is_media(p), is_video(p), p.suffix.lower() in RAW_EXTS, p.name
 
 
 def _covered(name: str, below: list[InboxLot]) -> bool:

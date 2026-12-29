@@ -24,6 +24,7 @@ from ..atelier.previews import Previews
 from ..db import Database
 from ..db.models import Photo, PhotoTag, Tag, TagCategory
 from ..library import writer
+from ..video import is_video
 from . import cluster, engine
 from .atelier import AtelierPeople
 from .detection import Detection
@@ -237,6 +238,10 @@ class People:
                     break
                 if row.id in off:
                     job.off += 1
+                    job.done += 1
+                    continue
+                if is_video(row.rel_path):
+                    job.skipped += 1
                     job.done += 1
                     continue
                 if not self._known(row):

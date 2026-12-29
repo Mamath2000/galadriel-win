@@ -30,6 +30,7 @@ from conftest import (
 )
 from fastapi.testclient import TestClient
 from PIL import Image
+from test_video import clip
 
 from app.auth.policy import EDITOR_ONLY, ROUTES
 from app.auth.sessions import utcnow
@@ -98,11 +99,13 @@ def fill(app, name: str) -> dict:
              "-DateTimeOriginal=2001:12:25 10:00:00", str(paths.library / rel)],
             check=True,
         )  # fmt: skip
+    clip(paths.library / "2001/Noël/v.mp4", f"-Keys:Title={mark}", blue=40 if name == A else 220)
     assert inst.scanner().scan().complete
     users = {u["username"]: u["id"] for u in admin.get("/api/users").json()}
     folders = {f["rel_path"]: f["id"] for f in admin.get("/api/library/folders").json()}
     tag = next(t["id"] for t in admin.get("/api/library/tags").json() if t["name"] == mark)
-    uid = admin.get("/api/library/photos").json()["items"][0]["uid"]
+    items = admin.get("/api/library/photos").json()["items"]
+    uid = next(p["uid"] for p in items if not p["video"])
 
     def ok(r):
         assert r.status_code < 300, (r.request.url, r.text)
@@ -127,6 +130,7 @@ def fill(app, name: str) -> dict:
     )
     # atelier : un lot ouvert (mêmes noms des deux côtés), un groupe, et un lot en attente dans la boîte d'arrivée
     inst.inbox.stable_seconds = 0
+    clip(paths.inbox / "lot" / "zz.mp4", f"-Keys:Title={mark}", blue=40 if name == A else 220)
     jpeg(paths.inbox / "lot" / "x.jpg", name)
     jpeg(paths.inbox / "lot" / "y.jpg", name, 9)
     jpeg(paths.inbox / "lot" / "z.jpg", name, 18)
@@ -143,7 +147,8 @@ def fill(app, name: str) -> dict:
     job = open_lot(admin, admin.get("/api/atelier/inbox").json()[0]["id"])
     assert job["phase"] == "done"
     lid = job["atelier_lot"]  # lot du mois de prise de vue (homelab#480)
-    pids = [p["id"] for p in admin.get(f"/api/atelier/lots/{lid}").json()["photos"]]
+    rows = admin.get(f"/api/atelier/lots/{lid}").json()["photos"]
+    pids = [p["id"] for p in sorted(rows, key=lambda p: p["video"])]  # la vidéo en dernier
     for pid in pids:
         body = {"description": mark, "place": mark, "geo": {"lat": 47.5, "lon": -3.1}, "state": "checked"}
         ok(admin.patch(f"/api/atelier/photos/{pid}", json=body))
@@ -192,7 +197,8 @@ def fill(app, name: str) -> dict:
         "reader": viewer,
         "share": share,
         "pids": pids,
-        "uids": [p["uid"] for p in admin.get("/api/library/photos").json()["items"][:2]],
+        "uids": [p["uid"] for p in items if not p["video"]][:2],
+        "videos": {"library": next(p["uid"] for p in items if p["video"]), "atelier": pids[-1]},
         "other": other["id"],  # second groupe validé
         "users": users,
         "folders": folders,
@@ -269,6 +275,8 @@ def url_of(pattern: str, world: dict) -> str:
     params = dict(world["params"])
     if pattern.startswith(("/api/atelier/photos/", "/api/people/atelier/")):
         params["uid"] = world["pids"][0]
+    if pattern.endswith("/photos/{uid}/video"):
+        params["uid"] = world["videos"]["atelier" if pattern.startswith("/api/atelier/") else "library"]
     return re.sub(r"\{(\w+)\}", lambda m: str(params[m.group(1)]), pattern) + (
         f"?q={secret(world['name'])}" if pattern.endswith("/search") else ""
     )
@@ -288,10 +296,12 @@ def test_nothing_of_an_instance_is_read_from_another(twins):
         for who in ("admin", "reader"):
             other = b[who].get(url)
             assert secret(A) not in other.text.replace(f"?q={secret(A)}", ""), (who, url)
-            if own.status_code == 200 and own.headers["content-type"].startswith("image/"):
+            if own.status_code == 200 and own.headers["content-type"].startswith(("image/", "video/")):
                 assert other.content != own.content, (who, url)
         if own.status_code == 200 and own.headers["content-type"].startswith("image/"):
             images.append(pattern)
+        elif pattern.endswith("/video"):
+            assert own.headers["content-type"] == "video/mp4", (url, own.text)
         elif secret(A) in own.text:
             texts.append(pattern)
         if pattern.startswith("/api/shared/"):  # le partage d'alpha reste le sien, beta (non nommé) n'y entre pas
@@ -522,7 +532,7 @@ def test_a_share_opens_to_an_account_of_another_instance(twins):
 
     for client in (owner_b, reader_b):
         mine = {x["id"]: x for x in client.get("/api/shares/mine").json()}
-        assert mine[sid]["instance"] == "Instance alpha" and mine[sid]["photos"] == 2
+        assert mine[sid]["instance"] == "Instance alpha" and mine[sid]["photos"] == 3  # deux photos, une vidéo
         assert a["share"]["id"] not in mine  # le partage d'alpha à son propre lecteur ne les regarde pas
         image = client.get(f"/api/shared/{sid}/photos/{uid}/image")
         assert image.content == (a["instance"].paths.library / REL).read_bytes()
@@ -540,8 +550,8 @@ def test_a_share_opens_to_an_account_of_another_instance(twins):
     r = owner_b.post(f"/api/shared/{sid}/import", json={"uids": uids})
     assert r.status_code == 200, r.text
     new = {p.name for p in inbox.iterdir()} - lots
-    assert new == {r.json()["lot"]} and r.json()["lot"].endswith(" - Pour beta") and r.json()["photos"] == 2
-    assert sorted(p.name for p in (inbox / r.json()["lot"]).iterdir()) == ["a.jpg", "b.jpg"]
+    assert new == {r.json()["lot"]} and r.json()["lot"].endswith(" - Pour beta") and r.json()["photos"] == 3
+    assert sorted(p.name for p in (inbox / r.json()["lot"]).iterdir()) == ["a.jpg", "b.jpg", "v.mp4"]
     # la photo d'alpha (les jumelles ont les mêmes numéros : c'est bien le fichier d'alpha qui est copié)
     assert (inbox / r.json()["lot"] / "a.jpg").read_bytes() == (a["instance"].paths.library / REL).read_bytes()
     assert not [p for p in inbox.iterdir() if p.name.startswith(".import-")]

@@ -31,6 +31,7 @@ from ..mail.sender import Mailer
 from ..registry import Registry, RegistryError
 from ..sync.requests import request_reconcile
 from ..usage import Usage
+from ..video import is_video
 
 log = logging.getLogger("galadriel.console")
 
@@ -40,8 +41,8 @@ DELETED = ".deleted"
 
 
 def image_count(roots: list[Path]) -> int:
-    """Fichiers d'images présents, indexés ou non (boîte d'arrivée, atelier, archive, corbeille)."""
-    return sum(is_supported(Path(f)) for root in roots for _, _, files in os.walk(root) for f in files)
+    """Photos et vidéos présentes, indexés ou non (boîte d'arrivée, atelier, archive, corbeille)."""
+    return sum(is_supported(Path(f)) or is_video(f) for root in roots for _, _, files in os.walk(root) for f in files)
 
 
 def photo_count(paths: InstancePaths) -> int | None:

@@ -31,6 +31,7 @@ _NAME_DATE = re.compile(
     r"(?<!\d)((?:18|19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
     r"(?:[ _T-]?([01]\d|2[0-3])[-_.:h]?([0-5]\d)[-_.:m]?([0-5]\d))?(?!\d)"
 )
+_VIDEO_DATES = ("QuickTime:CreationDate", "QuickTime:CreateDate", "RIFF:DateTimeOriginal", "H264:DateTimeOriginal")
 _YEAR_TOLERANCE = 1  # « Noël 2005 » peut contenir des photos du 1er janvier 2006
 
 
@@ -64,6 +65,18 @@ def parse_exif(value: object) -> tuple[datetime, DatePrecision] | None:
     if (d, hh, mm, ss) == (1, 12, 0, 0):
         return (datetime(y, 1, 1), DatePrecision.YEAR) if mo == 1 else (datetime(y, mo, 1), DatePrecision.MONTH)
     return when, DatePrecision.TIME
+
+
+def shot_at(meta: dict) -> tuple[datetime, DatePrecision] | None:
+    """Date de prise de vue écrite par l'appareil : EXIF d'une photo, sinon celle d'une vidéo (jamais avant 1990 : une
+    horloge non réglée y laisse 1904 ou 1970)."""
+    for tag in ("EXIF:DateTimeOriginal", "EXIF:CreateDate"):
+        if got := parse_exif(meta.get(tag)):
+            return got
+    for tag in _VIDEO_DATES:
+        if (got := parse_exif(meta.get(tag))) and got[0].year >= 1990:
+            return got
+    return None
 
 
 def parse_xmp(value: object) -> tuple[datetime, DatePrecision] | None:
@@ -106,7 +119,7 @@ def from_name(rel: PurePosixPath) -> tuple[datetime, DatePrecision] | None:
 
 def resolve(meta: dict, rel: PurePosixPath) -> tuple[ResolvedDate, bool]:
     """Date d'un fichier et indicateur « EXIF de prise de vue fiable » (faux pour un scan : GPS ignoré aussi)."""
-    exif = parse_exif(meta.get("EXIF:DateTimeOriginal")) or parse_exif(meta.get("EXIF:CreateDate"))
+    exif = shot_at(meta)
     dirs = from_dirs(rel)
     exif_trusted = exif is not None and (dirs is None or abs(exif[0].year - dirs[0].year) <= _YEAR_TOLERANCE)
 

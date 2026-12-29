@@ -85,7 +85,7 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canRotate = ROTATABLE.test(d.file_name) && !d.raw_path;
+  const canRotate = !d.video && ROTATABLE.test(d.file_name) && !d.raw_path;
   const parsedDate = dateOf(date);
   const parsedLat = coord(lat, -90, 90, "latitude");
   const parsedLon = coord(lon, -180, 180, "longitude");
@@ -268,7 +268,11 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
               <path d="M7 8L17 3v5zM7 16l10 5v-5z" />
             </svg>
           </button>
-          {!canRotate && <span className="pe-note">Rotation et miroir : JPEG ou TIFF sans RAW ni XMP annexe seulement.</span>}
+          {!canRotate && (
+            <span className="pe-note">
+              {d.video ? "Une vidéo n'est ni tournée ni retournée : son fichier n'est jamais modifié." : "Rotation et miroir : JPEG ou TIFF sans RAW ni XMP annexe seulement."}
+            </span>
+          )}
         </div>
 
         <div className="pe-canvas">
@@ -290,9 +294,9 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7fd1a0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 12.5l4.5 4.5L19 7.5" />
             </svg>
-            Les pixels ne sont jamais modifiés dans la bibliothèque
+            {d.video ? "Le fichier de la vidéo n'est jamais modifié" : "Les pixels ne sont jamais modifiés dans la bibliothèque"}
           </span>
-          <span>Rotation et miroir : écrits dans l'orientation du fichier (EXIF).</span>
+          <span>{d.video ? "Date, lieu et tags : écrits dans un fichier .xmp à côté." : "Rotation et miroir : écrits dans l'orientation du fichier (EXIF)."}</span>
         </div>
       </section>
 
@@ -336,7 +340,7 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
               </label>
             )}
           </div>
-          <span className="pe-hint">Écrit dans le fichier (XMP, EXIF) puis relu ; l'index est mis à jour. Année vide : la date est effacée.</span>
+          <span className="pe-hint">{d.video ? "Écrit dans le fichier .xmp à côté de la vidéo" : "Écrit dans le fichier (XMP, EXIF)"} puis relu ; l'index est mis à jour. Année vide : la date est effacée.</span>
         </div>
 
         <h2>Lieu et position</h2>

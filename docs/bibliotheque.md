@@ -33,7 +33,25 @@ sur le serveur, ces routes n'existent pas (404) et l'interface ne les propose pa
   affiché et le RAW est noté comme fichier d'origine.
 - **XMP annexe** (`x.xmp` ou `x.dng.xmp`) : son XMP remplace celui du fichier. C'est là que vont les tags et les dates
   des RAW, qu'on ne modifie pas.
+- **Vidéos** (`app/video.py` : MP4, MOV, M4V, 3GP, AVI, MKV, WebM, MTS…) : voir [Vidéos](#vidéos).
 - Ignorés : dossiers et fichiers cachés (`.stfolder`, `.stversions`…), `@eaDir` (Synology), `#recycle`, corbeilles.
+
+## Vidéos
+
+Le fichier d'une vidéo n'est **jamais modifié ni converti** ; aucun outil de plus à installer (OpenCV lit l'image, exiftool les
+métadonnées).
+
+- **Photo animée** : une vidéo du même nom qu'une photo du dossier (`IMG_1.MOV` et `IMG_1.HEIC`) en est l'accompagnement ; elle ne
+  forme pas une photo à part et la suit dans ses déplacements.
+- **Miniature** : l'image à une seconde, sinon la première, sinon une image neutre.
+- **Informations** : date, lieu, position, tags et description saisis vont dans le **XMP annexe** (`x.xmp`). Rotation et miroir sont
+  refusés (`422`).
+- **Lecture** : `GET …/photos/{uid}/video`, par morceaux (`Range`). L'appareil doit connaître le format : HEVC, AVI ou 3GP ne se
+  lisent pas partout. Sinon l'image reste, avec un message et le téléchargement s'il est permis.
+- **Partage au lieu masqué** : la vidéo est servie telle quelle si elle ne porte pas de position, sinon en copie sans métadonnées (sans
+  ré-encodage), gardée dans `state/library-previews/` ; elle occupe donc sa taille une seconde fois sur le serveur. Si la position ne peut
+  pas être retirée (exiftool n'écrit pas l'AVI), la vidéo est refusée (`409`) et son image reste visible.
+- Les visages et les doublons ne sont pas cherchés dans les vidéos.
 
 ## Date de prise de vue
 
@@ -141,6 +159,7 @@ hors de GalWin est vue comme une suppression suivie d'un ajout : elle perd ses f
 | `GET /api/library/photos/{uid}` | Détail : fichier, dossier, RAW associé, dimensions, date (précision, source), description, lieu, GPS, tags, favori, albums dont la photo fait partie |
 | `GET /api/library/photos/{uid}/thumb/{320\|1280}` | Miniature WebP |
 | `GET /api/library/photos/{uid}/image` | Image complète : le fichier lui-même (JPEG, PNG, WebP), sinon un JPEG de 2560 px développé une fois et gardé dans `state/library-previews/` (RAW, TIFF) |
+| `GET /api/library/photos/{uid}/video` | Fichier de la vidéo, par morceaux (`Range`) ; `404` pour une photo |
 | `GET /api/library/photos/{uid}/original` | Téléchargement du fichier d'origine ; `?raw=true` pour le RAW associé |
 | `POST` / `GET /api/library/scan` | Lancer un scan, suivre sa progression |
 | `GET /api/library/scan/report` | Ce que le dernier scan a trouvé, photo par photo (propriétaire) |

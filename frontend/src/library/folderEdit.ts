@@ -240,7 +240,7 @@ export class Desk {
       place: d.place !== undefined ? d.place : (photo.place ?? null),
       gps: d.gps !== undefined ? d.gps : gpsOf(photo),
       tags: [...photo.tags.filter((t) => !hasTag(d.remove ?? [], t)), ...(d.add ?? [])],
-      todo: !off && (photo.detection.status === "new" || photo.detection.off),
+      todo: !off && !photo.video && (photo.detection.status === "new" || photo.detection.off),
       changed: uid in this.plan.drafts || uid in this.plan.moves || (this.plan.forget.has(uid) && off),
     };
   }
