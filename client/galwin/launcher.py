@@ -288,6 +288,9 @@ class Engine:
         self.home, self.cfg, self.web = home, cfg, web
         self.data = home / "data"
         self.url = f"http://127.0.0.1:{port}/"
+        # adresse de la fenêtre : la version en fait une nouvelle page après une mise à jour, sinon WebView2 peut garder
+        # l'ancienne en cache, qui ne sait pas répondre au nouveau GalWin (homelab#419)
+        self.page = f"{self.url}?v={version()}"
         self.port = port
         self.log = home / "galwin.log"
         self.proc: subprocess.Popen | None = None
@@ -541,7 +544,7 @@ def open_window(
             return updater.start(on_ready=win.destroy)
 
     icon = ROOT / "GalWin.ico"
-    win = webview.create_window("GalWin", engine.url, width=1500, height=950, js_api=Bridge())
+    win = webview.create_window("GalWin", engine.page, width=1500, height=950, js_api=Bridge())
     webview.start(
         storage_path=str(home / "webview"),
         private_mode=False,
@@ -622,7 +625,7 @@ def main() -> int:
                 open_window(engine, home, cfg, publisher, link, services, updater or Updater(home, version()))
         except ImportError:
             print("Fenêtre non disponible (pywebview) : navigateur, connexion manuelle. Ctrl-C pour arrêter.")
-            webbrowser.open(engine.url)
+            webbrowser.open(engine.page)
             while engine.alive():
                 time.sleep(1)
     except KeyboardInterrupt:

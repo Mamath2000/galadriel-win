@@ -274,7 +274,7 @@ def create_app(
 
         @app.get("/", include_in_schema=False)
         def page():
-            return FileResponse(Path(static) / "console.html")
+            return FileResponse(Path(static) / "console.html", headers={"Cache-Control": "no-cache"})
 
         app.mount("/assets", StaticFiles(directory=Path(static) / "assets"), name="assets")
     return app
