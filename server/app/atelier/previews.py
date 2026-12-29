@@ -18,6 +18,7 @@ from PIL import Image, ImageOps
 
 from .. import fsutil
 from ..images import RAW_EXTS, load_image_ex
+from ..video import is_video, poster
 
 THUMB = 320
 PREVIEW = 2000
@@ -32,6 +33,8 @@ def _fresh(out: Path, src: Path) -> bool:
 
 
 def _open(src: Path, target: int, fast_raw: bool, raw: dict | None = None) -> tuple[Image.Image, str]:
+    if is_video(src):
+        return poster(src), "video"
     if src.suffix.lower() in RAW_EXTS:
         if fast_raw:  # vignette : l'aperçu intégré suffit, développer un RAW prend une à deux secondes
             from ..dng import embedded_preview

@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from ..db.models import Folder, Photo
 from ..library import folder_meta
+from ..video import is_video
 from . import engine
 
 if TYPE_CHECKING:
@@ -249,6 +250,8 @@ class Detection:
                 )
             ]
         for r in rows:
+            if is_video(r.rel_path):
+                continue  # aucun visage n'y est cherché
             sig, orientation = engine.fingerprint(p.library / r.rel_path)
             with p.store.tx() as c:
                 c.execute(

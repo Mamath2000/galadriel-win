@@ -95,7 +95,11 @@ class AtelierPeople:
 
     def _wanted(self, c: sqlite3.Connection, entries: dict[str, PhotoEntry]) -> dict[str, PhotoEntry]:
         skip = {r["key"] for r in c.execute("SELECT key FROM skip")}
-        return {k: e for k, e in entries.items() if k not in skip and e.data.state != PhotoState.DISCARDED}
+        return {
+            k: e
+            for k, e in entries.items()
+            if k not in skip and e.data.state != PhotoState.DISCARDED and not e.is_video
+        }
 
     def _todo(self) -> list[PhotoEntry]:
         """Photos à analyser, celles qu'on regarde d'abord."""

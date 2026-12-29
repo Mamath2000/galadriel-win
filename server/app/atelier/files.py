@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .. import fsutil
 from ..images import DETECT_MODES, RAW_EV_MAX, RAW_EXTS, RAW_WB, is_supported
+from ..video import alone, is_video
 from .groups import CropRatio, Exif, Geo, PartialDate, PhotoTag, Plan, Waiting, check_photo_key
 
 PHOTO_VERSION = 1
@@ -209,8 +210,13 @@ class PhotoEntry:
         return photo_id(self.key)
 
     @property
+    def is_video(self) -> bool:
+        """Vidéo : ni recadrage, ni rotation, ni développement ; le fichier est exporté tel quel."""
+        return is_video(self.images[0])
+
+    @property
     def jpeg(self) -> Path | None:
-        return next((p for p in self.images if p.suffix.lower() not in RAW_EXTS), None)
+        return next((p for p in self.images if p.suffix.lower() not in RAW_EXTS and not is_video(p)), None)
 
     @property
     def raw_file(self) -> Path | None:
@@ -370,6 +376,7 @@ class Atelier:
         """Relit le dossier d'un lot ; un JSON dont la signature n'a pas changé n'est pas relu. La date du dossier est
         prise avant la lecture : un changement pendant celle-ci fera relire le lot au prochain appel."""
         files: list[tuple[str, os.DirEntry]] = []
+        others: dict[str, os.DirEntry] = {}
         jsons: dict[str, tuple[int, int, int]] = {}
         with os.scandir(d) as it:
             for de in it:
@@ -379,6 +386,10 @@ class Atelier:
                     jsons[de.name[: -len(".json")]] = _signature(de.stat())
                 elif is_supported(Path(de.name)):
                     files.append((de.name, de))
+                else:
+                    others[de.name] = de
+        # la vidéo d'une photo animée (même nom qu'une photo) n'est pas une vidéo à part
+        files += [(n, others[n]) for n in alone([*others, *(n for n, _ in files)])]
         by_stem: dict[str, list[Path]] = {}
         stamps: dict[str, dict[str, tuple[int, int]]] = {}
         for name, de in sorted(files, key=lambda f: f[0]):

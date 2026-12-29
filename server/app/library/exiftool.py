@@ -30,7 +30,18 @@ TAGS = [
     "-EXIF:Orientation",
     "-EXIF:Make",  # appareil : affiché pour les photos du téléphone (homelab#477)
     "-EXIF:Model",
+    # Vidéos : date locale de l'iPhone, sinon date UTC (rendue en heure locale, `QuickTimeUTC`), ou celle du caméscope.
+    "-QuickTime:CreationDate",
+    "-QuickTime:CreateDate",
+    "-QuickTime:Make",
+    "-QuickTime:Model",
+    "-RIFF:DateTimeOriginal",
+    "-H264:DateTimeOriginal",
+    "-Composite:Rotation",
+    "-XMP:GPSLatitude",  # position d'une vidéo, écrite dans son XMP annexe
+    "-XMP:GPSLongitude",
 ]
+_VIDEO = ["-api", "largefilesupport=1", "-api", "QuickTimeUTC=1"]
 _READY = b"{ready}"
 
 
@@ -102,7 +113,7 @@ class ExifTool:
     def read_all(self, path: Path) -> dict:
         """Toutes les balises d'un fichier, `Groupe:Nom` (famille 1) → `desc` (libellé français), `val`, et `num` si la
         valeur brute diffère ; dictionnaire vide si le fichier est illisible."""
-        args = ["-json", "-l", "-a", "-G1", "-lang", "fr", "-charset", "filename=utf8", "-api", "largefilesupport=1"]
+        args = ["-json", "-l", "-a", "-G1", "-lang", "fr", "-charset", "filename=utf8", *_VIDEO]
         body = self.run([*args, str(path)])
         rows = json.loads(body) if body else []
         return rows[0] if rows else {}
@@ -110,7 +121,7 @@ class ExifTool:
     def read(self, paths: list[Path]) -> list[dict]:
         if not paths:
             return []
-        args = ["-json", "-G", "-n", "-charset", "filename=utf8", "-api", "largefilesupport=1", *TAGS]
+        args = ["-json", "-G", "-n", "-charset", "filename=utf8", *_VIDEO, *TAGS]
         body = self.run(args + [str(p) for p in paths])
         rows = json.loads(body) if body else []
         # exiftool may echo `C:/dir/f.jpg` for `C:\dir\f.jpg` on Windows: compare normalized paths.

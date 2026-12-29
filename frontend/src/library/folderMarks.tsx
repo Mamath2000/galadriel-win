@@ -28,6 +28,7 @@ export function Mark({ of, state, text }: { of: MarkKey; state?: MarkState; text
 
 export function facesText(s: Shown): string {
   const names = s.names.join(", ");
+  if (s.photo.video) return "Vidéo : aucun visage cherché";
   if (s.off) return names ? `${names} (détection coupée)` : "Détection coupée";
   if (s.todo) return names ? `${names} (à analyser)` : "À analyser";
   const more = s.photo.detection.faces - s.names.length;

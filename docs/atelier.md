@@ -88,6 +88,7 @@ dossiers sans date gardent un lot par mois de prise de vue.
 |---|---|
 | Image prête (JPG, PNG, TIFF, WebP, DNG et autres RAW) | Déplacée ; un RAW et un JPEG de même nom de base forment une seule photo |
 | Modifiée depuis moins de 30 s, temporaire Syncthing (`.syncthing.*.tmp`), image illisible ou tronquée | **Laissée** dans la boîte d'arrivée, reprise à l'analyse suivante |
+| Vidéo (MP4, MOV, AVI…) | Déplacée à sa date ; du même nom qu'une photo, elle la suit (photo animée). Incomplète (MP4, MOV, 3GP) : laissée, reprise plus tard |
 | Non pris en charge (`.txt`, HEIC…) | Déplacé avec le lot et signalé |
 | `.json` | Laissé (nom réservé aux JSON des photos) et signalé |
 | Dossier vide, fichier caché | Laissé ; les dossiers vides sont signalés (`subfolders`) |
@@ -134,6 +135,7 @@ jamais par un chemin fourni par le client.
 | `POST /api/atelier/photos/discard` | Met des photos de côté d'un coup (`ids`), en une seule écriture du plan ; `409` si un JSON est illisible, sans rien modifier |
 | `GET /api/atelier/photos/{id}/thumb` | Vignette WebP 320 px (aperçu intégré pour un RAW seul) |
 | `GET /api/atelier/photos/{id}/image` | Aperçu JPEG 2000 px **dans le repère de l'original** (orientation EXIF appliquée, sans rotation) ; `X-Galadriel-Source` : `image`, `raw`, `raw-jxl` ou `preview` (RAW non développé). `?wb=&exposure=` : réglages RAW à essayer à la place de ceux du JSON |
+| `GET /api/atelier/photos/{id}/video` | Fichier de la vidéo, par morceaux ; `404` pour une photo |
 | `GET /api/atelier/photos/{id}/exif` | Toutes les données EXIF, en lecture seule : `file` (fichier lu), `sections` (champs utiles mis en forme) et `others` (le reste, par groupe exiftool) ; `422` fichier illisible, `503` exiftool absent |
 | `POST /api/atelier/photos/{id}/detect?mode=` | Bords détectés, coins dans le repère de l'original ; `null` si rien de convaincant |
 | `GET /api/atelier/tags` | Tags utilisés dans l'atelier, avec leur nombre de photos |
@@ -422,7 +424,17 @@ Les options d'un groupe disent si ses photos sont des numérisations ou des phot
 - **Repères de jour** (homelab#476) : dans le bandeau de Retoucher, ils marquent le changement de jour.
 - **Récapitulatif d'export** : chaque groupe dit combien de photos gardent leur EXIF et combien sont copiées sans ré-encodage.
 - Sont inchangés : le nom des fichiers exportés (`<groupe> - 001.jpg`, comme pour les scans), les formats pris en charge
-  (**HEIC et vidéos ne le sont pas** : ils restent signalés à l'ouverture et partent avec le lot), l'archivage des originaux.
+  (**HEIC ne l'est pas** : il reste signalé à l'ouverture et part avec le lot), l'archivage des originaux.
+
+## Vidéos
+
+Une vidéo suit le parcours des photos (`video: true`), mais son fichier est **gardé tel quel** : pas de recadrage, de rotation, de noir
+et blanc ni de copie (`422`, `409`), et aucun visage cherché. Elle se lit dans l'aperçu du lot, la mosaïque, Retoucher et l'ordre d'un groupe.
+
+À l'export, elle est **déplacée** dans la bibliothèque sous le nom et le numéro de son groupe, avec son extension
+(`<groupe> - 012.mp4`) : l'original y est en un seul exemplaire, seul son JSON part à l'archive. Date, lieu, tags et description
+sont écrits dans un XMP annexe. Mise de côté, elle part à l'archive comme une photo. « EXIF effacé » n'enlève rien au fichier de
+la vidéo. Plus de détails : [bibliotheque.md](bibliotheque.md#vidéos).
 
 | Route | Rôle |
 |---|---|

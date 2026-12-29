@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { photos as nPhotos } from "../library/api";
 import { href } from "../router";
+import { VideoMark, VideoPlayer } from "../video";
 import { atelier, photoTransform, STATE_LABEL, type AtelierPhoto, type Group } from "./api";
 
 const LOT_KEY = "galadriel.atelier.lot";
@@ -80,17 +81,25 @@ export function TileSize({ size, onChange }: { size: number; onChange: (n: numbe
 /** Vignette d'une photo telle qu'elle sera rendue : rotation et noir et blanc appliqués (image entière). */
 export function TileImage({ photo }: { photo: AtelierPhoto }) {
   return (
-    <img
-      src={atelier.thumb(photo.id, photo.v)}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className={photo.rotate % 180 ? "turned" : undefined}
-      style={{ transform: photoTransform(photo), filter: photo.bw ? "grayscale(1)" : undefined }}
-    />
+    <>
+      <img
+        src={atelier.thumb(photo.id, photo.v)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className={photo.rotate % 180 ? "turned" : undefined}
+        style={{ transform: photoTransform(photo), filter: photo.bw ? "grayscale(1)" : undefined }}
+      />
+      {photo.video && <VideoMark />}
+    </>
   );
 }
+
+/** Vidéo d'un lot, lue telle quelle. */
+export const AtelierVideo = ({ photo }: { photo: AtelierPhoto }) => (
+  <VideoPlayer key={photo.id} src={atelier.video(photo.id)} poster={atelier.image(photo.id)} label={photo.name} />
+);
 
 export const Loupe = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -142,7 +151,9 @@ export function Lightbox(p: {
         <button className="icon-btn" aria-label="Fermer" onClick={p.onClose}>×</button>
       </div>
       <div className="at-lb-image">
-        {p.src ? (
+        {photo.video ? (
+          <AtelierVideo photo={photo} />
+        ) : p.src ? (
           <img src={p.src(photo)} alt="" onClick={(e) => e.stopPropagation()} />
         ) : (
           <img

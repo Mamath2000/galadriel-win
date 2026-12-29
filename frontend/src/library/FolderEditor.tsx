@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { VideoMark, VideoPlayer } from "../video";
 import { askConfirm } from "../confirm";
 import { people, type Job } from "../people/api";
 import { FacesToggle, PhotoFrames, usePhotoFaces, type PhotoFaces } from "../people/PhotoFaces";
@@ -527,6 +528,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                             <td className="c-img">
                               <button aria-label={`Voir ${name} en grand`} title="Voir en grand" onClick={(e) => { e.stopPropagation(); setBig(uid); setFormRev((n) => n + 1); }}>
                                 <img src={library.thumb(uid)} alt="" loading="lazy" decoding="async" draggable={false} />
+                                {s.photo.video && <VideoMark />}
                               </button>
                             </td>
                             <th scope="row" title={name}>{s.changed && <span className="fe-dot" title="Modifiée" />}{name}</th>
@@ -551,6 +553,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                       <div key={uid} className={`fe-cell${on ? " on" : ""}${mark}`} {...cell(uid, i)}>
                         <div className="fe-img">
                           <img src={library.thumb(uid)} alt="" loading="lazy" decoding="async" draggable={false} />
+                          {s.photo.video && <VideoMark />}
                           <button className="fe-pick" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => toggle(uid, e.shiftKey)} onDoubleClick={() => { setBig(uid); setFormRev((n) => n + 1); }} />
                           <span className="fe-check" aria-hidden="true">{on ? "✓" : ""}</span>
                           <button className="fe-zoom" aria-label={`Voir ${name} en grand`} title="Voir en grand" onClick={() => { setBig(uid); setFormRev((n) => n + 1); }}>
@@ -558,7 +561,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                               <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
                             </svg>
                           </button>
-                          {(s.names.length > 0 || (!s.off && !s.todo && s.photo.detection.faces > 0)) && <span className="fe-faces">{facesText(s)}</span>}
+                          {!s.photo.video && (s.names.length > 0 || (!s.off && !s.todo && s.photo.detection.faces > 0)) && <span className="fe-faces">{facesText(s)}</span>}
                         </div>
                         <div className="fe-cap">
                           <span className={s.date ? "" : "none"}>{showDate(s.date)}</span>
@@ -761,7 +764,7 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces;
         <strong>{s.photo.name}</strong>
         <span className="at-meta">{fmt(i + 1)} / {fmt(p.shown.length)}</span>
         <Marks of={s} />
-        <span className="fe-right"><FacesToggle faces={p.faces} /></span>
+        <span className="fe-right">{!s.photo.video && <FacesToggle faces={p.faces} />}</span>
         {i === p.shown.length - 1 && (
           <button className="btn small primary" disabled={p.busy} title="Accepte les noms sûrs de cette photo, la dernière" onClick={p.onDone}>Terminer</button>
         )}
@@ -769,8 +772,14 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces;
       <div className="fe-stage">
         <button className="icon-btn" aria-label="Photo précédente" disabled={i === 0} onClick={() => p.onStep(-1)}>‹</button>
         <div className="fe-photo">
-          <img ref={img} key={p.uid} src={library.thumb(p.uid, 1280)} alt={s.photo.name} onLoad={() => setReady(p.uid)} />
-          <PhotoFrames img={img} ready={ready === p.uid} faces={p.faces} disabled={p.busy} />
+          {s.photo.video ? (
+            <VideoPlayer key={p.uid} src={library.video(p.uid)} poster={library.image(p.uid)} label={s.photo.name} download={library.original(p.uid)} />
+          ) : (
+            <>
+              <img ref={img} key={p.uid} src={library.thumb(p.uid, 1280)} alt={s.photo.name} onLoad={() => setReady(p.uid)} />
+              <PhotoFrames img={img} ready={ready === p.uid} faces={p.faces} disabled={p.busy} />
+            </>
+          )}
         </div>
         <button className="icon-btn" aria-label="Photo suivante" disabled={i === p.shown.length - 1} onClick={() => p.onStep(1)}>›</button>
       </div>
@@ -778,6 +787,7 @@ function Big(p: { shown: Shown[]; uid: string; list: boolean; faces: PhotoFaces;
         {p.shown.map((x) => (
           <button key={x.photo.uid} className={x.photo.uid === p.uid ? "on" : ""} aria-label={`Voir ${x.photo.name}`} onClick={() => p.onOpen(x.photo.uid)}>
             <img src={library.thumb(x.photo.uid)} alt="" loading="lazy" decoding="async" />
+            {x.photo.video && <VideoMark />}
           </button>
         ))}
       </div>

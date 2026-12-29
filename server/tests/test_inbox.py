@@ -6,6 +6,7 @@ from datetime import datetime
 
 import pytest
 from conftest import make_linear_dng, make_scan
+from test_video import clip
 
 from app.atelier import Atelier
 from app.atelier.groups import PartialDate
@@ -36,6 +37,8 @@ def fill(d, *names, when=NOV):
             make_scan(d / n, size=(300, 200))
         elif n.endswith(".dng"):
             make_linear_dng(d / n)
+        elif n.endswith(".mov"):
+            clip(d / n)  # incomplète, elle attendrait dans la boîte d'arrivée
         else:
             (d / n).write_text("x")
         os.utime(d / n, (when, when))

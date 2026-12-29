@@ -6,6 +6,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Ajouté
 
+- **Vidéos** : elles suivent le même parcours que les photos, de la boîte d'arrivée au partage, et leur fichier n'est jamais modifié ni converti (MP4, MOV, M4V, 3GP, AVI, MKV, WebM, MTS…).
+  - **Atelier** : une vidéo est rangée à sa date de prise de vue, a une vignette marquée ▶ et se lit sur place. On la trie, la groupe, la date, lui donne un lieu et des tags, mais on ne la recadre ni ne la tourne. À l'export, elle prend le nom et le numéro de son groupe ; ses informations vont dans un fichier `.xmp` à côté. Elle est déplacée dans la bibliothèque, sans copie dans l'archive.
+  - **Bibliothèque** : lecture dans la visionneuse et dans la présentation, qui attend la fin de la vidéo. Les vidéos déjà présentes dans les dossiers apparaissent au prochain scan. La vidéo d'une photo animée reste avec sa photo, sans apparaître à part.
+  - **Partages** : lecture, et téléchargement s'il est autorisé. Quand le lieu exact est masqué, la vidéo servie est une copie sans position, sans ré-encodage.
+  - La lecture dépend de l'appareil (HEVC, AVI, 3GP…) : s'il ne sait pas lire une vidéo, son image reste affichée et on peut la télécharger.
 - **Menu à gauche, le même sur tous les écrans** : Regarder, Travailler et Partager, à la place des titres du haut. Il se réduit en icônes. En bas, partout : les photos à publier, l'état de l'index avec l'heure du dernier scan, et les Paramètres. (homelab#536)
 - **Panneau des dossiers, des années et des personnes réglable** : on élargit en glissant son bord, un double-clic l'ajuste pour lire les noms en entier, et il se masque. Sur téléphone, le menu et ce panneau s'ouvrent par un bouton. (homelab#536)
 

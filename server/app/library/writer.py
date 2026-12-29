@@ -4,7 +4,7 @@ Les fichiers sont la référence (le scan les relit) : une modification n'existe
 
 - JPEG, PNG, TIFF, WebP : XMP (et EXIF / IPTC) écrits **dans le fichier** ;
 - photo qui a déjà un XMP annexe : écrit **dans l'annexe** ;
-- RAW seul : XMP **annexe** créé au besoin (`photo.xmp`), le RAW n'est jamais touché.
+- RAW seul, vidéo : XMP **annexe** créé au besoin (`photo.xmp`), le RAW ou la vidéo n'est jamais touché.
 
 Champs : tags `XMP-dc:Subject`, `XMP-lr:HierarchicalSubject` (`Personnes|Paul`, `Lieux|Bretagne`, le nom seul pour un
 thème), `IPTC:Keywords` ; date `XMP-photoshop:DateCreated` à sa précision (`1985`, `1985:07`…) et, dans les fichiers,
@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -29,6 +29,7 @@ from ..db import Database
 from ..db.models import AlbumTag, DateSource, Photo, PhotoTag, Tag, TagCategory
 from ..images import RAW_EXTS
 from ..metadata import _DATE_RE, exif_datetime, xmp_date
+from ..video import is_video
 from . import dates
 from .exiftool import ExifTool
 from .scanner import Entry, Scanner, merge_sidecar, parse_tags
@@ -123,7 +124,7 @@ class Change:
     date: str | None | object = UNSET
     place: str | None | object = UNSET
     description: str | None | object = UNSET
-    gps: tuple[float, float] | None | object = UNSET  # (latitude, longitude) ; écrit dans le fichier seulement
+    gps: tuple[float, float] | None | object = UNSET  # (latitude, longitude) ; dans l'annexe pour une vidéo
     orientation: int | object = UNSET  # orientation EXIF 1 à 8 (rotation, miroir) ; sans toucher aux pixels
 
     def normalized(self) -> Change:
@@ -179,8 +180,9 @@ class Change:
                 ]
         if self.gps is not UNSET:
             if not in_file:
-                raise WriteError("coordonnées GPS : écriture dans le fichier seulement")
-            if self.gps:
+                lat, lon = self.gps or ("", "")  # type: ignore[misc]
+                a += [f"-XMP-exif:GPSLatitude={lat}", f"-XMP-exif:GPSLongitude={lon}"]
+            elif self.gps:
                 lat, lon = self.gps  # type: ignore[misc]
                 a += [
                     f"-GPSLatitude={abs(lat)}",
@@ -268,7 +270,7 @@ def plan(library: Path, photos: list[Photo]) -> list[Target]:
         side = find_sidecar(src, raw_name)
         if side is not None:
             out.append(Target(p.id, p.uid, src, side))
-        elif src.suffix.lower() in RAW_EXTS:
+        elif src.suffix.lower() in RAW_EXTS or is_video(src):
             out.append(Target(p.id, p.uid, src, src.with_suffix(".xmp"), create_sidecar=True))
         else:
             out.append(Target(p.id, p.uid, src, None))
@@ -300,7 +302,13 @@ def write(
     try:
         with db.session() as s:
             targets = plan(library, list(s.scalars(select(Photo).where(Photo.id.in_(photo_ids)))))
-        if (change.orientation is not UNSET or change.gps is not UNSET) and any(t.sidecar is not None for t in targets):
+        beside = [t for t in targets if t.sidecar is not None]
+        if change.orientation is not UNSET and any(is_video(t.src) for t in beside):
+            raise WriteError("une vidéo ne se tourne pas : son fichier n'est jamais modifié")
+        # une vidéo garde sa position dans l'annexe : rien n'y est écrit d'autre
+        if (change.orientation is not UNSET and beside) or (
+            change.gps is not UNSET and any(not is_video(t.src) for t in beside)
+        ):
             raise WriteError(
                 "rotation, miroir et GPS : écrits dans l'image, pas dans un XMP annexe (photo avec annexe)"
             )
@@ -412,7 +420,7 @@ def _batch(db: Database, library: Path, et: ExifTool, targets: list[Target], cha
         et.run(["-overwrite_original", *change.args(in_file=False), *(str(t.sidecar) for t in existing_side)])
     if new_side:
         # XMP annexe créé à partir du XMP du RAW (s'il en a), plus les changements : `-o %d%f.xmp` = même dossier.
-        creation = Change(add=change.add, date=change.date, place=change.place, description=change.description)
+        creation = replace(change, remove=[], orientation=UNSET)
         et.run(["-o", "%d%f.xmp", *creation.args(in_file=False), *(str(t.src) for t in new_side)])
 
     metas = et.read([t.src for t in written])

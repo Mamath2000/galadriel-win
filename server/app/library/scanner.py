@@ -1,5 +1,6 @@
 """Scanner de la bibliothèque : alimente l'index à partir des fichiers, sans jamais les modifier.
 
+- Vidéos (`app/video.py`) : indexées comme des photos, sauf celle qui a le nom d'une photo (photo animée).
 - Parcours récursif ; un RAW et un JPEG (ou PNG, TIFF…) du même nom dans le même dossier sont **une** photo : le JPEG
   est indexé, le RAW est noté comme fichier d'origine. Le XMP annexe (`photo.xmp` ou `photo.dng.xmp`) complète et
   remplace le XMP du fichier.
@@ -37,6 +38,7 @@ from ..db import Database
 from ..db.models import AlbumTag, Favorite, Folder, Photo, PhotoTag, Tag, TagCategory
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
+from ..video import alone
 from . import dates, folder_meta, search, thumbs
 from .exiftool import ExifTool
 from .trash import Trash
@@ -46,7 +48,7 @@ log = logging.getLogger("galadriel.scanner")
 BATCH = 500
 _SKIP_DIRS = {"@eaDir", "#recycle", "#snapshot", "lost+found", "$RECYCLE.BIN", "System Volume Information"}
 # Ordre de préférence du fichier affiché quand plusieurs fichiers partagent un nom.
-_PRIMARY = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"]
+_PRIMARY = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".mp4", ".mov"]
 _PEOPLE_ROOTS = {"personnes", "personne", "people", "person", "persons"}
 _PLACE_ROOTS = {"lieux", "lieu", "places", "place", "locations"}
 _JUNK_DESCRIPTIONS = {"olympus digital camera", "sony dsc", "default", "sdc", "image", "picasa"}
@@ -134,6 +136,8 @@ def walk(
             ext = os.path.splitext(low)[1]
             if ext in IMAGE_EXTS:
                 groups.setdefault(os.path.splitext(low)[0], []).append(name)
+        for name in alone(files.values()):  # la vidéo d'une photo animée suit sa photo, sans entrée à elle
+            groups.setdefault(os.path.splitext(name.lower())[0], []).append(name)
         for stem in sorted(groups):
             names = groups[stem]
             primary = min(names, key=_rank)
@@ -232,7 +236,8 @@ def _size(meta: dict) -> tuple[int | None, int | None]:
         w, h = (int(float(v)) for v in str(meta.get("Composite:ImageSize", "")).replace("x", " ").split())
     except ValueError:
         return None, None
-    if meta.get("EXIF:Orientation") in (5, 6, 7, 8):  # rotation de 90° : dimensions affichées inversées
+    # rotation de 90° : dimensions affichées inversées
+    if meta.get("EXIF:Orientation") in (5, 6, 7, 8) or meta.get("Composite:Rotation") in (90, 270):
         w, h = h, w
     return w, h
 
@@ -253,6 +258,9 @@ def merge_sidecar(meta: dict, sidecar: dict) -> dict:
         return meta
     out = {k: v for k, v in meta.items() if not k.startswith("XMP:")}
     out.update({k: v for k, v in sidecar.items() if k.startswith("XMP:")})
+    if "XMP:GPSLatitude" in sidecar and "XMP:GPSLongitude" in sidecar:
+        out["Composite:GPSLatitude"] = sidecar["XMP:GPSLatitude"]
+        out["Composite:GPSLongitude"] = sidecar["XMP:GPSLongitude"]
     return out
 
 

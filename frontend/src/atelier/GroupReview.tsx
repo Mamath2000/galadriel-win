@@ -3,12 +3,14 @@ import { href } from "../router";
 import { atelier, formatGroupDate, groupLine, isDone, STATE_LABEL, type AtelierPhoto, type Group } from "./api";
 import "./atelier.css";
 import { GroupEdit } from "./GroupEdit";
-import { TileImage } from "./Mosaic";
+import { AtelierVideo, TileImage } from "./Mosaic";
 import { ResetDialog } from "./ResetDialog";
 import { Steps } from "./Steps";
 
 /** Numéro du fichier de la photo `i` : la numérotation part de `first` (elle continue dans un dossier existant). */
 const num = (i: number, n: number, first = 1) => String(first + i).padStart(Math.max(3, String(first + n - 1).length), "0");
+/** Extension du fichier exporté : une vidéo garde la sienne. */
+const ext = (p?: AtelierPhoto) => (p?.video ? p.files.find((f) => !/\.(json|xmp)$/i.test(f))?.match(/\.[^.]+$/)?.[0].toLowerCase() : ".jpg") ?? ".jpg";
 
 /** Atelier, étape 4 : un groupe en détail — l'ordre de ses photos (glisser-déposer, Alt+← →), qui donne les numéros des
  * fichiers. Le groupe se modifie ici comme dans Groupes ; les valeurs propres à une photo, dans Retoucher. */
@@ -133,7 +135,7 @@ export function GroupReview({ id }: { id: string }) {
                     {group.path ? <span>Dossier <code>{group.path}/</code></span> : <span>Pas encore de dossier : {group.blocked.join(" ; ")}.</span>}
                     {group.path && n > 0 && (
                       <span>
-                        Fichiers <code>{group.name} - {num(0, n, group.first)}.jpg</code>{n > 1 && <> à <code>- {num(n - 1, n, group.first)}.jpg</code></>}
+                        Fichiers <code>{group.name} - {num(0, n, group.first)}{ext(list[0])}</code>{n > 1 && <> à <code>- {num(n - 1, n, group.first)}{ext(list[n - 1])}</code></>}
                       </span>
                     )}
                     {group.lots > 1 && <span>Photos de {group.lots} lots</span>}
@@ -204,17 +206,17 @@ export function GroupReview({ id }: { id: string }) {
           {photo && v ? (
             <>
               <div className="at-rv-preview">
-                <img src={atelier.rendered(photo.id, version)} alt="" />
+                {photo.video ? <AtelierVideo photo={photo} /> : <img src={atelier.rendered(photo.id, version)} alt="" />}
               </div>
               <div className="at-block">
                 <span className="at-name">Position {idx + 1} · fichier {num(idx, n, group.first)} · {photo.files.join(" + ")}</span>
-                <span className="at-meta">Lot {photo.lot_name} · {STATE_LABEL[photo.state].toLowerCase()} · {photo.kind === "phone" ? "EXIF conservé" : "EXIF effacé"}</span>
+                <span className="at-meta">Lot {photo.lot_name} · {STATE_LABEL[photo.state].toLowerCase()} · {photo.video ? "vidéo gardée telle quelle" : photo.kind === "phone" ? "EXIF conservé" : "EXIF effacé"}</span>
               </div>
               <div className="at-block">
                 <span>{[v.date ? formatGroupDate(v.date) : "sans date", v.place].filter(Boolean).join(" · ")}{v.geo && <span className="at-gps"> GPS</span>}</span>
                 {photo.description && <span className="at-meta">{photo.description}</span>}
               </div>
-              <a className="btn at-center" href={href({ name: "atelier-edit", id: photo.lot, group: id, n: idx })} title="Cadre, couleurs, propriétés et tags de cette photo">Retoucher cette photo</a>
+              <a className="btn at-center" href={href({ name: "atelier-edit", id: photo.lot, group: id, n: idx })} title={photo.video ? "Propriétés et tags de cette vidéo" : "Cadre, couleurs, propriétés et tags de cette photo"}>{photo.video ? "Voir cette vidéo" : "Retoucher cette photo"}</a>
             </>
           ) : (
             <div className="at-meta">Choisissez une photo.</div>

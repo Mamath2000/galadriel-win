@@ -8,6 +8,7 @@ normalisé au scan.
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import shutil
 import threading
@@ -28,6 +29,7 @@ from ..audit import record
 from ..db import Database, queries
 from ..db.models import Album, AlbumMatch, DatePrecision, Favorite, Folder, Photo, PhotoTag, Tag, TagCategory
 from ..images import load_image, orientation_for
+from ..video import PositionKept, is_video, media_type, poster, without_position
 from . import folder_meta, search, thumbs, writer
 from .exiftool import ExifTool, run_once
 from .job import ScanJob
@@ -37,6 +39,8 @@ from .scope import Scope, request_scope
 COVERS_PER_YEAR = 4
 COVERS_PER_MONTH = 3
 SUGGESTIONS = 8
+log = logging.getLogger("galadriel.library")
+
 # L'identifiant d'une photo suit son chemin : après un changement d'ordre, la même adresse sert une autre photo.
 # Gardé par le navigateur mais revalidé à chaque affichage (ETag, 304).
 CACHE = "private, no-cache"  # jamais « public » : l'accès dépend du compte ou du partage
@@ -79,6 +83,7 @@ def _photo_item(p: Photo) -> dict:
         "folder_id": p.folder_id,
         "folder": p.folder.name,
         "place": p.place,
+        "video": is_video(p.rel_path),
     }
 
 
@@ -378,6 +383,7 @@ def create_router(
     # écrivent, les albums, les originaux et les outils d'administration n'y existent pas (`w` ne les enregistre pas).
     w: Any = _Skip() if shared else r
     preview_lock = threading.Lock()
+    video_lock = threading.Lock()  # à part : retirer la position d'une longue vidéo prend du temps
 
     def scope_of(request: Request) -> Scope:
         return request_scope(request)
@@ -897,6 +903,7 @@ def create_router(
                 "uid": p.uid,
                 "file_name": p.rel_path.rsplit("/", 1)[-1],
                 "folder": {"id": p.folder.id, "name": p.folder.name},
+                "video": is_video(p.rel_path),
                 "size": p.size,
                 "width": p.width,
                 "height": p.height,
@@ -1018,6 +1025,30 @@ def create_router(
             tags = [t for t in p.tags if t.category is not TagCategory.PERSON] if p else []
             return [(t.category, " ".join(t.name.split())) for t in tags]  # une ligne : une option d'exiftool
 
+    def video_file(p: Photo, scope: Scope) -> Path:
+        """La vidéo à servir : le fichier lui-même, ou sa copie sans position si le partage la masque."""
+        src = source_of(p)
+        if not is_video(src):
+            raise HTTPException(404, "ce n'est pas une vidéo")
+        if not (shared and scope.hide_gps):
+            return src
+        try:
+            with video_lock:
+                return without_position(src, previews / p.uid[:2], p.uid)
+        except PositionKept as e:
+            log.warning("vidéo %s non partagée : %s", p.uid, e)
+            raise HTTPException(409, f"vidéo non disponible dans ce partage : {e}") from None
+
+    def media_file(p: Photo, scope: Scope) -> tuple[str, Path, str | None]:
+        """Ce qu'un partage laisse emporter : nom, fichier et type. Vidéo telle quelle, photo en JPEG."""
+        name = p.rel_path.rsplit("/", 1)[-1]
+        if is_video(name):
+            return name, video_file(p, scope), media_type(name)
+        path, media = image_file(p, scope)
+        if media == "image/jpeg" and not name.lower().endswith((".jpg", ".jpeg")):
+            name = name.rsplit(".", 1)[0] + ".jpg"  # image développée (RAW, TIFF)
+        return name, path, media
+
     def image_file(p: Photo, scope: Scope) -> tuple[Path, str | None]:
         """Fichier de l'image à servir (et son type) : le fichier lui-même s'il est lisible par un navigateur, sinon un
         JPEG développé une fois puis gardé (RAW, TIFF), sans métadonnées. Partage : copie sans la référence à l'original
@@ -1040,7 +1071,7 @@ def create_router(
         out = previews / uid[:2] / f"{uid}.jpg"
         with preview_lock:
             if not out.is_file() or out.stat().st_mtime_ns < src.stat().st_mtime_ns:
-                img = load_image(src)
+                img = poster(src) if is_video(src) else load_image(src)
                 img.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE), Image.Resampling.LANCZOS)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 tmp = out.with_suffix(".tmp")
@@ -1057,6 +1088,15 @@ def create_router(
         path, media = image_file(p, scope_of(request))
         return _file(path, request, media)
 
+    @r.get("/photos/{uid}/video")
+    def video(uid: str, request: Request):
+        """La vidéo, telle quelle, lue par morceaux par le navigateur (`Range`)."""
+        with db.session() as s:
+            p = get_photo(s, uid, request)
+            s.expunge(p)
+        path = video_file(p, scope_of(request))
+        return _file(path, request, media_type(path))
+
     if shared:
 
         @r.get("/photos/{uid}/download")
@@ -1068,10 +1108,7 @@ def create_router(
             with db.session() as s:
                 p = get_photo(s, uid, request)
                 s.expunge(p)
-            path, media = image_file(p, scope)
-            name = p.rel_path.rsplit("/", 1)[-1]
-            if media == "image/jpeg" and not name.lower().endswith((".jpg", ".jpeg")):
-                name = name.rsplit(".", 1)[0] + ".jpg"  # image développée (RAW, TIFF)
+            name, path, media = media_file(p, scope)
             return _file(path, request, media, filename=name)
 
         @r.post("/import")
@@ -1101,11 +1138,7 @@ def create_router(
                 raise HTTPException(404, "photo introuvable")
             files = []
             for uid in uids:
-                p = found[uid]
-                path, media = image_file(p, scope)
-                name = p.rel_path.rsplit("/", 1)[-1]
-                if media == "image/jpeg" and not name.lower().endswith((".jpg", ".jpeg")):
-                    name = name.rsplit(".", 1)[0] + ".jpg"
+                name, path, _ = media_file(found[uid], scope)
                 files.append((name, path))
             out = deliver(user, share["name"], files)
             record(

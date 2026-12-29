@@ -31,6 +31,7 @@ from ..geo.job import ImportJob
 from ..geo.recent import RecentPlaces
 from ..images import DETECT_MODES, RAW_EXTS, detect_corners, rotate_image, warp_quad
 from ..metadata import exiftool_available
+from ..video import media_type
 from . import exif as exif_data
 from .execute import Busy, PlanRun, Prepared, blockers, is_ready, next_rank
 from .files import CropRatio, InvalidFile, PhotoEntry, PhotoFile, PhotoState, PhotoTag, Source, normalize_raw
@@ -206,6 +207,7 @@ def _photo_out(e: PhotoEntry, plan: Plan, rank: int, dates: dict[str, GroupDate]
         "v": e.version,  # version de la vignette (`thumb?v=`)
         "name": e.stem,
         "files": [p.name for p in e.images],
+        "video": e.is_video,
         "has_raw": e.raw_file is not None,
         "has_jpeg": e.jpeg is not None,
         "state": d.state.value,
@@ -338,6 +340,7 @@ def _prepared_out(p: Prepared) -> dict:
                 "flip": it.entry.data.flip,
                 "bw": it.entry.data.bw,
                 "phone": it.keep_exif,  # EXIF d'origine gardé
+                "video": it.entry.is_video,
                 "copied": it.copies,  # exporté sans ré-encodage
             }
             for i, it in enumerate(p.items)
@@ -712,6 +715,8 @@ def create_router(
             if v is None and f not in NULLABLE:
                 raise HTTPException(422, f"{f} : valeur requise")
             update[f] = v
+        if e.is_video and any(update.get(f) for f in ("corners", "crop_ratio", "rotate", "flip", "bw", "raw")):
+            raise HTTPException(422, "une vidéo n'est ni recadrée, ni tournée, ni retouchée")
         try:
             if update.get("date"):
                 update["date"] = PartialDate.parse(update["date"])
@@ -756,6 +761,8 @@ def create_router(
         e = find(uid)
         if e.error:
             raise HTTPException(409, f"JSON illisible, à corriger à la main : {e.error}")
+        if e.is_video:
+            raise HTTPException(409, "une vidéo ne se duplique pas")
         if runner.running:
             raise HTTPException(409, "un export est en cours : réessayez quand il sera terminé")
         if read_plan_or_409().group_of(e.key) is None:
@@ -845,6 +852,14 @@ def create_router(
             raise HTTPException(422, f"image illisible : {err}") from None
         return FileResponse(path, media_type="image/jpeg", headers={**NO_CACHE, "X-Galadriel-Source": source})
 
+    @r.get("/photos/{uid}/video")
+    def video(uid: str):
+        """La vidéo, telle quelle, lue par morceaux par le navigateur (`Range`)."""
+        e = find(uid)
+        if not e.is_video:
+            raise HTTPException(404, "ce n'est pas une vidéo")
+        return FileResponse(e.source_file, media_type=media_type(e.source_file), headers=NO_CACHE)
+
     @r.get("/photos/{uid}/exif")
     def exif(uid: str):
         """Toutes les données EXIF, en lecture seule (homelab#489), du fichier dont l'export les recopie : le JPEG s'il
@@ -883,6 +898,8 @@ def create_router(
     def detect(uid: str, mode: str | None = None):
         """Bords détectés, coins normalisés dans le repère de l'original ; `null` si rien de convaincant."""
         e = find(uid)
+        if e.is_video:
+            return {"corners": None}
         mode = mode or e.data.detect_mode
         if mode not in DETECT_MODES:
             raise HTTPException(422, f"mode de détection inconnu : {mode}")

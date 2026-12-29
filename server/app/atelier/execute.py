@@ -11,6 +11,8 @@ Pour chaque photo vérifiée d'un groupe, dans l'ordre du groupe :
 3. fichier mis en place **sans jamais écraser** : `<YYYY>/<YYYY-MM-DD - Label>/<YYYY-MM-DD - Label> - 001.jpg`, la
    numérotation continue après le plus grand numéro déjà présent dans le dossier ;
 4. **index** mis à jour directement (comme le ferait un scan), miniatures comprises ;
+   Une **vidéo** n'est ni rendue ni modifiée : son fichier est **déplacé** dans la bibliothèque, qui en a alors le seul
+   exemplaire (rien ne part à l'archive), et ses métadonnées sont écrites dans un XMP annexe (`move_video`) ;
 5. **archive** : images d'origine (RAW compris) et JSON déplacés dans `archive/<lot>/<exécution>/`, photo retirée du
    plan ; `<exécution>` est la date et l'heure du lancement, `AAAA-MM-JJ HHhMMmSS` (homelab#507 : jamais deux fois le
    même nom d'une exécution à l'autre, même quand GalWin a déjà envoyé, puis retiré du PC, l'archive précédente).
@@ -47,9 +49,10 @@ from ..db.models import Photo, TagCategory
 from ..images import is_supported, load_image_ex, orientation_for, rotate_image, warp_quad
 from ..library import thumbs
 from ..library.exiftool import ExifTool
-from ..library.scanner import Entry, Scanner
+from ..library.scanner import Entry, Scanner, merge_sidecar
 from ..library.writer import UNSET, Change, WriteError, write_lock
 from ..service import photo_id as library_photo_id
+from ..video import alone, is_video
 from .files import Atelier, InvalidFile, PhotoEntry, PhotoState
 from .groups import Geo, Group, PartialDate, PhotoTag, Plan, merge_tags
 from .inbox import _move, _plan_names, _remove_if_empty
@@ -87,11 +90,17 @@ class Item:
     people: list[str] = field(default_factory=list)  # personnes confirmées sur ses visages
 
     @property
+    def ext(self) -> str:
+        return self.entry.source_file.suffix.lower() if self.entry.is_video else ".jpg"
+
+    @property
     def copies(self) -> bool:
         """Export sans ré-encodage : EXIF gardé, JPEG ni recadré ni en noir et blanc (la rotation et le miroir
         passent par l'orientation EXIF)."""
         d = self.entry.data
         src = self.entry.source_file
+        if self.entry.is_video:
+            return True
         return self.keep_exif and src.suffix.lower() in (".jpg", ".jpeg") and d.corners is None and not d.bw
 
 
@@ -105,7 +114,7 @@ class Prepared:
     blocked: list[str] = field(default_factory=list)  # ce qui empêche tout export du groupe
 
     def file_name(self, i: int) -> str:
-        return self.group.file_name(self.first + i, last=self.first + len(self.items) - 1)
+        return self.group.file_name(self.first + i, self.items[i].ext, last=self.first + len(self.items) - 1)
 
 
 def next_rank(folder: Path, name: str) -> int:
@@ -156,9 +165,11 @@ def change_for(
     v = resolve(d, group)
     tags = merge_tags(v.tags, [PhotoTag(name=n, category=TagCategory.PERSON) for n in people])
     assert v.date is not None  # un groupe sans date n'est pas exporté
+    # vidéo : l'heure lue ici, en heure locale, va aussi dans l'annexe (le fichier ne porte que l'heure UTC)
+    kept = f"{shot.taken:%Y-%m-%d %H:%M:%S}" if entry.is_video and shot and shot.taken else UNSET
     change = Change(
         add=[(t.category, t.name) for t in tags],
-        date=UNSET if v.keeps_date(shot) else v.date.iso,
+        date=kept if v.keeps_date(shot) else v.date.iso,
         place=v.place if v.place else UNSET,
         description=d.description if d.description else UNSET,
         gps=(v.geo.lat, v.geo.lon) if v.geo and not v.keeps_gps(shot) else UNSET,
@@ -335,6 +346,33 @@ def write_photo(item: Item, dest: Path, et: ExifTool, ref: Reference) -> dict:
         tmp.unlink(missing_ok=True)
 
 
+def move_video(item: Item, dest: Path, et: ExifTool) -> tuple[dict, Path | None]:
+    """Déplace la vidéo dans la bibliothèque, à côté de son XMP annexe, écrit et relu d'abord ; rend ses métadonnées et
+    l'annexe. En échec, la vidéo est toujours dans l'atelier et rien ne reste dans la bibliothèque."""
+    src, side = item.entry.source_file, dest.with_suffix(".xmp")
+    meta = et.read([src])[0]
+    if item.change.empty():
+        _move(src, dest)
+        return meta, None
+    tmp = dest.parent / f".galadriel-{dest.stem}.xmp"
+    tmp.unlink(missing_ok=True)
+    try:
+        et.run(["-o", str(tmp), *item.change.args(in_file=False)])
+        meta = merge_sidecar(meta, et.read([tmp])[0] if tmp.is_file() else {})
+        if err := item.change.verify(meta):
+            raise ExportError(err)
+        place_file(tmp, side)
+    finally:
+        tmp.unlink(missing_ok=True)
+    try:
+        _move(src, dest)
+    except BaseException:
+        if src.exists():
+            side.unlink(missing_ok=True)
+        raise
+    return meta, side
+
+
 def run_stamp(at: datetime | None = None) -> str:
     """Nom du dossier d'une exécution dans l'archive : `AAAA-MM-JJ HHhMMmSS`, heure locale, portable sous Windows."""
     return (at or datetime.now()).strftime("%Y-%m-%d %Hh%Mm%S")
@@ -361,7 +399,12 @@ def archive_files(files: list[Path], dest: Path, renamed: dict[str, str] | None 
 
 
 def _photo_files(entry: PhotoEntry) -> list[Path]:
-    return [*entry.images] + ([entry.json_path] if entry.json_path.is_file() else [])
+    """Ce qui part à l'archive : images et JSON, sans la vidéo déjà passée dans la bibliothèque."""
+    images = [p for p in entry.images if not entry.is_video or p.exists()]
+    if not entry.is_video:  # la vidéo d'une photo animée part avec elle : restée seule, elle passerait pour une vidéo
+        stem = entry.stem.casefold()
+        images += sorted(p for p in entry.images[0].parent.iterdir() if is_video(p) and p.stem.casefold() == stem)
+    return images + ([entry.json_path] if entry.json_path.is_file() else [])
 
 
 def archive_names(entry: PhotoEntry, archive: Path, stamp: str) -> dict[str, str]:
@@ -599,10 +642,13 @@ class PlanRun:
         for item in p.items:
             e = item.entry
             status.current = f"{p.group.name} : {e.stem}"
-            dest = folder / p.group.file_name(rank, last=last)
+            dest, side = folder / p.group.file_name(rank, item.ext, last=last), None
             try:
                 names = archive_names(e, self.archive, status.stamp)
-                meta = write_photo(item, dest, et, reference_for(e, status.stamp, names))
+                if e.is_video:
+                    meta, side = move_video(item, dest, et)
+                else:
+                    meta = write_photo(item, dest, et, reference_for(e, status.stamp, names))
             except Exception as err:  # noqa: BLE001 - une photo en échec n'arrête pas les autres
                 log.warning("export de %s en échec : %s", e.key, err)
                 result.failed.append({"id": e.id, "name": e.stem, "error": str(err) or type(err).__name__})
@@ -610,9 +656,11 @@ class PlanRun:
                 continue
             rank += 1
             result.exported.append({"id": e.id, "name": e.stem, "file": dest.name})
-            self._index(dest, meta, status)
+            self._index(dest, meta, status, side)
             self._faces_follow(item, p.group, dest, status)
             try:
+                if e.is_video and len(e.images) > 1:
+                    status.warn(f"{e.key} : plusieurs vidéos du même nom, seule {e.source_file.name} est exportée")
                 archive_photo(e, self.archive, status.stamp, names)
                 touched.add(e.lot)
             except OSError as err:
@@ -624,7 +672,7 @@ class PlanRun:
         self._drop_group_if_done(p.group.id, status)
 
     def _faces_follow(self, item: Item, group: Group, dest: Path, status: RunStatus) -> None:
-        if self.people is None:
+        if self.people is None or item.entry.is_video:
             return
         typed = {t.name.casefold() for t in resolve(item.entry.data, group).tags}
         try:
@@ -645,12 +693,14 @@ class PlanRun:
         except (InvalidFile, ValueError, OSError) as err:
             status.warn(f"{group.name} : date non inscrite dans plan.json ({err})")
 
-    def _index(self, path: Path, meta: dict, status: RunStatus) -> None:
+    def _index(self, path: Path, meta: dict, status: RunStatus, side: Path | None = None) -> None:
         """Ajoute le fichier à l'index, comme le ferait un scan ; en échec, le prochain scan le reprendra."""
         rel = PurePosixPath(path.relative_to(self.library).as_posix())
         try:
             st = path.stat()
             entry = Entry(rel=rel, path=path, size=st.st_size, mtime_ns=st.st_mtime_ns)
+            if side is not None:
+                entry.sidecar, entry.sidecar_mtime_ns = side, side.stat().st_mtime_ns
             refresher = Scanner(self.db, self.library, self.thumbs_root, make_thumbs=False)
             with self.db.session() as s:
                 photo = s.scalar(select(Photo).where(Photo.rel_path == rel.as_posix()))
@@ -716,7 +766,7 @@ class PlanRun:
             rest = [p for p in d.iterdir() if not p.name.startswith(".")]
         except OSError:
             return
-        if any(p.is_file() and is_supported(p) for p in rest):
+        if any(p.is_file() and is_supported(p) for p in rest) or alone(p.name for p in rest):
             return
         files = [p for p in rest if p.is_file()]
         try:

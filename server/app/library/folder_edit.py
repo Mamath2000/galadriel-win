@@ -24,6 +24,7 @@ from .. import fsutil
 from ..db.models import Folder, LibraryOp, Photo
 from ..people.detection import folder_off, parent
 from ..people.service import People, PeopleBusy
+from ..video import is_video
 from . import folder_meta, writer
 from .api import TagRef, _photo_item
 from .job import ScanJob
@@ -233,7 +234,7 @@ class FolderEdit:
                 groups.setdefault(repr(change), (change, []))[1].append(out.ids[p.uid])
         out.changes = list(groups.values())
         aside = [rows[p.uid] for p in b.photos if "gps" in p.model_fields_set]
-        beside = [t.src.name for t in writer.plan(self.library, aside) if t.sidecar is not None]
+        beside = [t.src.name for t in writer.plan(self.library, aside) if t.sidecar is not None and not is_video(t.src)]
         if beside:
             more = f" et {len(beside) - 3} autres" if len(beside) > 3 else ""
             problems.append(f"position GPS impossible sur une photo avec XMP annexe : {', '.join(beside[:3])}{more}")

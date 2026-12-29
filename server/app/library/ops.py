@@ -44,6 +44,7 @@ from ..db import Database
 from ..db.models import AlbumTag, Favorite, Folder, LibraryOp, LibraryOpItem, OpStatus, Photo, PhotoTag, Tag
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
+from ..video import VIDEO_EXTS
 from . import folder_meta, thumbs
 from . import writer as writer_mod
 from .exiftool import ExifTool
@@ -55,7 +56,7 @@ log = logging.getLogger("galadriel.ops")
 
 META = folder_meta.META
 # Fichiers qui accompagnent une photo sous le même nom : `x.dng`, `x.xmp`, `x.jpg.xmp`, `x.mov` (photo animée), `x.aae`.
-_COMPANION = {e.lstrip(".") for e in IMAGE_EXTS | RAW_EXTS} | {"xmp", "mov", "mp4", "aae", "thm"}
+_COMPANION = {e.lstrip(".") for e in IMAGE_EXTS | RAW_EXTS | VIDEO_EXTS} | {"xmp", "aae", "thm"}
 _FORBIDDEN = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 MAX_PHOTOS = 20_000
 PREVIEW_SAMPLE = 50

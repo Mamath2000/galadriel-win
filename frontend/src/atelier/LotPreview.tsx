@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { photos as nPhotos } from "../library/api";
 import { atelier, photoTransform, STATE_LABEL, type AtelierPhoto, type LotSummary } from "./api";
-import { TileImage } from "./Mosaic";
+import { AtelierVideo, TileImage } from "./Mosaic";
 
 /** Les photos d'un lot avant de le traiter (homelab#502) : miniatures à gauche, la photo choisie à droite. Flèches pour
  * passer de l'une à l'autre ; Échap, × ou un clic à côté ferment. */
@@ -65,7 +65,8 @@ export function LotPreview({ lot, action, onClose }: { lot: LotSummary; action: 
           </div>
           <div className="at-preview-view">
             {!list && !error && <span className="at-meta" role="status">Lecture…</span>}
-            {photo && (
+            {photo?.video && <AtelierVideo photo={photo} />}
+            {photo && !photo.video && (
               <img
                 key={photo.id}
                 src={atelier.image(photo.id)}

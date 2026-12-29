@@ -75,7 +75,9 @@ export function Properties(p: {
         </>
       )}
       <span className="at-meta">
-        {photo.kind === "scans"
+        {photo.video
+          ? "La vidéo est gardée telle quelle ; ces valeurs et les tags seront écrits dans un fichier .xmp à côté."
+          : photo.kind === "scans"
           ? "L'EXIF d'origine sera effacé : seules ces valeurs et les tags seront écrits."
           : p.asIs
             ? "L'EXIF d'origine est gardé ; le fichier sera copié tel quel, sans ré-encodage."

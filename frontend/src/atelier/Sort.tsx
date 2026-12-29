@@ -109,6 +109,7 @@ export function Sort({ id, group }: { id: string; group?: string }) {
   const turn = (ids: string[], by: number) => {
     for (const pid of usable(ids)) {
       const p = byId.get(pid)!;
+      if (p.video) continue; // gardée telle quelle
       // Photo retournée (miroir) : tourner à gauche à l'écran = tourner à droite avant le miroir.
       const rotate = (p.rotate + (p.flip ? 360 - by : by)) % 360;
       seq.current++;
@@ -118,7 +119,7 @@ export function Sort({ id, group }: { id: string; group?: string }) {
   };
   /** Miroir horizontal ; vertical = miroir + demi-tour. */
   const mirror = (p: AtelierPhoto, vertical: boolean) => {
-    if (p.error) return;
+    if (p.error || p.video) return;
     const patch = { flip: !p.flip, rotate: vertical ? (p.rotate + 180) % 360 : p.rotate };
     seq.current++;
     put(p.id, patch);
@@ -520,10 +521,14 @@ export function Sort({ id, group }: { id: string; group?: string }) {
           }}
           actions={locked ? undefined : (p) => (
             <>
-              <button className="btn" onClick={() => turn([p.id], LEFT)}>↺ Gauche</button>
-              <button className="btn" onClick={() => turn([p.id], RIGHT)}>↻ Droite</button>
-              <button className="btn" onClick={() => mirror(p, false)} title="Miroir horizontal">⇆ Inverser</button>
-              <button className="btn" onClick={() => mirror(p, true)} title="Miroir vertical">⇅ Inverser</button>
+              {!p.video && (
+                <>
+                  <button className="btn" onClick={() => turn([p.id], LEFT)}>↺ Gauche</button>
+                  <button className="btn" onClick={() => turn([p.id], RIGHT)}>↻ Droite</button>
+                  <button className="btn" onClick={() => mirror(p, false)} title="Miroir horizontal">⇆ Inverser</button>
+                  <button className="btn" onClick={() => mirror(p, true)} title="Miroir vertical">⇅ Inverser</button>
+                </>
+              )}
               <button className="btn" onClick={() => place([p.id], ASIDE)}>✕ Mettre de côté</button>
             </>
           )}

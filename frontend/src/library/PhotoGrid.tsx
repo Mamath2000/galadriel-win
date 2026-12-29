@@ -46,7 +46,7 @@ export function PhotoGrid({
         getKey={(p) => p.uid}
         style={tile ? ({ "--tile": `${tile}px` } as React.CSSProperties) : undefined}
         render={(p) => (
-          <Tile uid={p.uid} label={`Ouvrir la photo, ${formatDate(p)}`} onOpen={() => viewer.open(p.uid, { items: pager.items, more: pager.loadMore })}>
+          <Tile uid={p.uid} video={p.video} label={`Ouvrir la photo, ${formatDate(p)}`} onOpen={() => viewer.open(p.uid, { items: pager.items, more: pager.loadMore })}>
             {share ? (
               <span className="cap">
                 <strong>{formatDate(p)}</strong>

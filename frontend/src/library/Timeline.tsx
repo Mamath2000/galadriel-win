@@ -306,6 +306,7 @@ function MonthSection(p: { year: number; month: number; count: number; filter: P
               <div key={it.uid} className="tl-cell" style={wide(it) ? { gridColumn: "span 2" } : undefined}>
                 <Tile
                   uid={it.uid}
+                  video={it.video}
                   label={`Ouvrir la photo, ${g.folder || "Bibliothèque"}`}
                   onOpen={() => viewer.open(it.uid, { items: groups.flatMap((x) => x.items), more: loadMore })}
                 />

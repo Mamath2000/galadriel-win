@@ -183,7 +183,7 @@ function GroupGrid(p: { folder: number; version: string; selected: Set<string>; 
           const on = p.selected.has(it.uid);
           return (
             <div key={it.uid} className={`sel-cell ${on ? "on" : ""}`}>
-              <Tile uid={it.uid} label={`Ouvrir la photo ${i + 1} (${formatDate(it)})`} onOpen={() => viewer.open(it.uid, { items, more: loadMore })} />
+              <Tile uid={it.uid} video={it.video} label={`Ouvrir la photo ${i + 1} (${formatDate(it)})`} onOpen={() => viewer.open(it.uid, { items, more: loadMore })} />
               {canEdit && (
                 <button className="sel-box" aria-pressed={on} aria-label={`${on ? "Désélectionner" : "Sélectionner"} la photo ${i + 1}`} onClick={() => p.onToggle(it.uid)}>
                   {on && (
