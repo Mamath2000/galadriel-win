@@ -1,11 +1,6 @@
 /* --- Paramètres de l'instance : menu des sections et contenu --- */
 .st-layout { display: flex; gap: 28px; align-items: flex-start; }
 .st-nav { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; }
-.st-version { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
-.st-version p { margin: 0; }
-.st-nav .st-version a { display: inline; padding: 0; border: 0; background: none; color: var(--accent); }
-.st-version .error { color: #f0a58a; }
-.st-nav .st-version .btn { padding: 0 10px; }
 .st-nav a { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 10px; border: 1px solid transparent; }
 .st-nav a:hover { background: var(--field); }
 .st-nav a[aria-current="page"] { background: var(--card); border-color: var(--line-2); }
@@ -76,6 +71,27 @@
 .st-parts strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .st-bar { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; }
 .st-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+/* --- À propos --- */
+.ab-card { gap: 0; padding: 0; }
+.ab-card a, .ab-cols a { color: var(--accent); }
+.ab-card a:hover, .ab-cols a:hover { text-decoration: underline; }
+.ab-id { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: 24px; }
+.ab-id > svg { flex: none; }
+.ab-id > div:nth-child(2) { flex: 1 1 260px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 14px; }
+.ab-id h2 { font-size: 24px; letter-spacing: -0.02em; }
+.ab-version { display: flex; flex-direction: column; gap: 2px; }
+.ab-version span { font-size: 12px; color: var(--muted); }
+.ab-version strong { font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ab-update { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 20px; padding: 16px 24px; border-top: 1px solid var(--line-2); }
+.ab-update.ab-new { background: var(--accent-bg); }
+.ab-what { flex: 1 1 280px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.ab-what .st-bar { margin: 6px 0; }
+.ab-cols { align-items: stretch; }
+.ab-cols > .ph-card { flex: 1 1 280px; }
+.ab-cols .ac-facts { line-height: 1.5; }
+.ab-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.ab-list li::marker { color: var(--accent); }
 
 /* --- Journal --- */
 .st-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }

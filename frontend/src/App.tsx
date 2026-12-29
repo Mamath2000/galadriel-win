@@ -64,11 +64,12 @@ function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor:
   return null;
 }
 
-/** GalWin : une version plus récente est publiée (homelab#511). Rien ne s'installe sans le clic. */
-function UpdateNotice() {
+/** GalWin : une version plus récente est publiée (homelab#511). Rien ne s'installe sans le clic. Caché dans
+ * Paramètres › À propos, qui propose la même chose. */
+function UpdateNotice({ hidden }: { hidden: boolean }) {
   const update = useHostUpdate();
   const [later, setLater] = useState<string | null>(null);
-  if (!update?.state.latest || later === update.state.latest) return null;
+  if (hidden || !update?.state.latest || later === update.state.latest) return null;
   const { current, latest, page, running, progress, message } = update.state;
   return (
     <div className="notice" role="status">
@@ -221,7 +222,7 @@ export default function App() {
         )}
       </header>
 
-      <UpdateNotice />
+      <UpdateNotice hidden={route.name === "settings" && route.section === "about"} />
       {backup && (
         <div className="notice" role="status">
           Sauvegarde de la photothèque en cours : la consultation continue, les modifications reprennent dans quelques minutes.

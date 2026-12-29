@@ -6,7 +6,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Ajouté
 
-- **GalWin, rechercher une mise à jour** : dans les Paramètres, sous la version installée, un bouton cherche une nouvelle version tout de suite, sans attendre la vérification des 12 heures, et l'installe en un clic, même après un « Plus tard ». (homelab#535)
+- **Paramètres › À propos** : la version installée, qui quitte le bas du menu, le dépôt, les nouveautés, la documentation, la licence et les logiciels utilisés, sur le site comme dans GalWin. (homelab#535)
+- **GalWin, rechercher une mise à jour** : dans Paramètres › À propos, un bouton cherche une nouvelle version tout de suite, sans attendre la vérification des 12 heures, et l'installe en un clic, même après un « Plus tard ». (homelab#535)
 
 ### Corrigé
 

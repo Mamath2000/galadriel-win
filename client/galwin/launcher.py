@@ -540,7 +540,7 @@ def open_window(
             return updater.status()
 
         def update_check(self) -> dict:
-            """Paramètres, « Rechercher une mise à jour » (homelab#535) : tout de suite, sans rien installer."""
+            """Paramètres › À propos, « Rechercher une mise à jour » (homelab#535), sans rien installer."""
             return updater.check_now()
 
         def update_install(self) -> dict:
