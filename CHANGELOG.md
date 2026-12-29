@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.2 - 2026-12-29
+
 ### Ajouté
 
 - **GalWin, « Modifier le dossier »** : ce bouton de l'écran Dossiers ouvre un écran, en grille ou en liste, pour dater, localiser et taguer des photos choisies, les voir en grand, changer leur ordre et les ranger dans des sous-dossiers en les glissant. Des pictos montrent sur chaque photo ce qui est renseigné (date, heure, position GPS, personnes, tags), l'analyse des personnes se lance sur les photos choisies, et les visages se nomment sur la photo en grand. Tout se prépare, avec le détail avant et après, puis s'enregistre et s'annule en une fois. Il remplace « Taguer tout le dossier », « Dater et localiser… » et « Changer l'ordre des photos… ». Voir [Modifier le dossier](docs/bibliotheque.md#modifier-le-dossier). (homelab#533)
