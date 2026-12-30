@@ -76,6 +76,7 @@ export interface MapFolder {
   name: string;
   rel_path: string;
   count: number;
+  uid: string; // l'une de ces photos
 }
 
 const boxParam = (b: Box) => [b.south, b.west, b.north, b.east].join(",");

@@ -10,11 +10,14 @@ import "./map.css";
 const MAX_ZOOM = 18;
 const MARK = 60; // côté d'une vignette (px), voir map.css ; le serveur espace les zones de 72
 
+/** Zone dont les photos sont dans le panneau. `spot` : des photos au même endroit, montrées par dossier sur la carte. */
+type Zone = Box & { spot?: { lat: number; lon: number } };
+
 /** La vue, gardée dans l'historique du navigateur : au retour d'un dossier, la carte se rouvre où on l'a laissée. */
 interface Kept {
   center: [number, number];
   zoom: number;
-  zone: Box | null;
+  zone: Zone | null;
 }
 const kept = (): Kept | null => (history.state as { map?: Kept } | null)?.map ?? null;
 
@@ -53,6 +56,39 @@ function mark(L: Leaflet, c: MapCluster, at: LatLng): Marker {
   return L.marker(at, { icon, title: photos(c.count), alt: photos(c.count), zIndexOffset: Math.min(c.count, 10_000) });
 }
 
+const FAN = 4; // dossiers montrés sur la carte ; les autres sont dans le panneau
+
+/** Une image par dossier, à la place d'une zone qu'on ne peut plus diviser ; un clic ouvre le dossier. */
+function fan(L: Leaflet, folders: MapFolder[], at: LatLng): Marker {
+  const el = document.createElement("div");
+  for (const f of folders.slice(0, FAN)) {
+    const a = document.createElement("a");
+    a.href = href({ name: "folder", id: f.id });
+    a.title = `Ouvrir ${f.rel_path || "Bibliothèque"} (${photos(f.count)})`;
+    const img = document.createElement("img");
+    img.src = library.thumb(f.uid);
+    img.alt = "";
+    img.onerror = () => (img.style.visibility = "hidden");
+    const n = document.createElement("span");
+    n.className = "n";
+    n.textContent = fmt(f.count);
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = f.name || "Bibliothèque";
+    a.append(img, n, name);
+    el.append(a);
+  }
+  const more = folders.length - FAN;
+  if (more > 0) {
+    const p = document.createElement("p");
+    p.textContent = more > 1 ? `${fmt(more)} autres dossiers dans la liste` : "1 autre dossier dans la liste";
+    el.append(p);
+  }
+  L.DomEvent.disableClickPropagation(el);
+  const icon = L.divIcon({ className: "map-fan", html: el, iconSize: [0, 0] });
+  return L.marker(at, { icon, interactive: false, keyboard: false, zIndexOffset: 100_000 });
+}
+
 /** Carte du monde (homelab#405) : les photos regroupées par zone, avec une miniature et leur nombre. Le serveur refait les
  * groupes à chaque zoom : une zone se divise à mesure qu'on s'approche. Un clic zoome sur la zone, ou montre ses photos
  * quand elles sont toutes au même endroit. */
@@ -62,7 +98,7 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
   const [view, setView] = useState(0); // incrémenté quand la vue change
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zone, setZone] = useState<Box | null>(() => kept()?.zone ?? null); // ses photos et leurs dossiers, dans le panneau
+  const [zone, setZone] = useState<Zone | null>(() => kept()?.zone ?? null); // ses photos et leurs dossiers, dans le panneau
   const marks = useRef(new Map<string, Marker>());
 
   useEffect(() => {
@@ -85,6 +121,8 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
         L.control.zoom({ zoomInTitle: "Zoomer", zoomOutTitle: "Dézoomer" }).addTo(map);
         background(L).addTo(map);
         map.on("moveend", () => setView((v) => v + 1));
+        // changer de zoom ou cliquer à côté referme les images par dossier ; le panneau reste
+        map.on("zoomstart click", () => setZone((z) => z && { ...z, spot: undefined }));
         const ro = new ResizeObserver(() => map.invalidateSize());
         ro.observe(box);
         clean = () => {
@@ -148,8 +186,23 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
     marks.current = next;
   }, [ready, data, version]);
 
+  const area = zone && [zone.south, zone.west, zone.north, zone.east, year].join();
+  const { folders, error: foldersError } = useZoneFolders(zone, year, `${area}-${version}`);
+
+  const spot = zone?.spot;
+  useEffect(() => {
+    if (!ready || !spot || !folders || folders.length < 2) return;
+    const { L, map } = ready;
+    // la copie du monde qu'on regarde
+    const lon = spot.lon + 360 * Math.round((map.getCenter().lng - spot.lon) / 360);
+    const m = fan(L, folders, L.latLng(spot.lat, lon)).addTo(map);
+    const { x, y } = map.getSize(); // petite carte : au centre
+    map.panInside([spot.lat, lon], { padding: [Math.min(150, x / 2 - 1), Math.min(150, y / 2 - 1)] });
+    return () => void m.remove();
+  }, [ready, spot, folders]);
+
   const open = (map: LeafletMap, L: Leaflet, c: MapCluster, shift: number) => {
-    if (map.getZoom() >= MAX_ZOOM || inseparable(map, c)) return setZone(c);
+    if (map.getZoom() >= MAX_ZOOM || inseparable(map, c)) return setZone({ ...c, spot: { lat: c.lat, lon: c.lon } });
     setZone((z) => z && c); // panneau déjà ouvert : il suit la zone cliquée, pendant que la carte s'en approche
     const b = L.latLngBounds([c.south, c.west + shift], [c.north, c.east + shift]);
     const fit = map.getBoundsZoom(b, false, L.point(MARK * 2, MARK * 2));
@@ -187,30 +240,36 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
       <div className="map-body">
         <div ref={el} className="map-view" aria-label="Carte du monde des photos" />
         {/* `key` : une autre zone repart du haut de la liste */}
-        {zone && <ZonePanel key={[zone.south, zone.west, zone.north, zone.east, year].join()} box={zone} year={year} version={version} onClose={() => setZone(null)} />}
+        {zone && <ZonePanel key={area} box={zone} folders={folders} error={foldersError} year={year} version={version} onClose={() => setZone(null)} />}
       </div>
     </main>
   );
 }
 
+/** Les dossiers où sont rangées les photos de la zone, les plus fournis d'abord ; `null` : pas encore lus. `key` : ce qui
+ * désigne la zone, dont l'objet change sans que ses bords changent. */
+function useZoneFolders(zone: Box | null, year: number | undefined, key: string) {
+  const [got, setGot] = useState<{ key: string; folders: MapFolder[] | null; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!zone) return;
+    const stop = new AbortController();
+    library
+      .mapFolders(zone, year, stop.signal)
+      .then((folders) => setGot({ key, folders, error: null }))
+      .catch((e) => !stop.signal.aborted && setGot({ key, folders: null, error: (e as Error).message }));
+    return () => stop.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return got?.key === key ? got : { folders: null, error: null };
+}
+
 const FIRST = 5; // dossiers montrés avant « Tous les dossiers »
 
-/** Les photos d'une zone, et les dossiers où elles sont rangées, les plus fournis d'abord ; un clic ouvre le dossier. */
-function ZonePanel({ box, year, version, onClose }: { box: Box; year?: number; version: number; onClose: () => void }) {
-  const [folders, setFolders] = useState<MapFolder[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Les photos d'une zone et leurs dossiers ; un clic ouvre le dossier. */
+function ZonePanel(p: { box: Box; folders: MapFolder[] | null; error: string | null; year?: number; version: number; onClose: () => void }) {
+  const { folders, error, year, version, onClose } = p;
+  const { south, west, north, east } = p.box;
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    const stop = new AbortController();
-    setError(null);
-    library
-      .mapFolders(box, year, stop.signal)
-      .then(setFolders)
-      .catch((e) => !stop.signal.aborted && setError((e as Error).message));
-    return () => stop.abort();
-    // `box` : les mêmes bords, même si l'objet change (`key` du panneau)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version]);
 
   return (
     <aside className="map-photos" aria-label="Photos de la zone">
@@ -236,7 +295,7 @@ function ZonePanel({ box, year, version, onClose }: { box: Box; year?: number; v
           )}
         </nav>
       )}
-      <PhotoGrid filter={{ box, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
+      <PhotoGrid filter={{ box: { south, west, north, east }, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
     </aside>
   );
 }

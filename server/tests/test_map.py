@@ -82,6 +82,8 @@ def test_folders_of_a_zone(client):
     assert folders("48,2,49,3") == [("", 3), ("1985/Voyage", 1)]
     assert folders("48,2,49,3&year=1985") == [("1985/Voyage", 1)]
     assert folders("0,0,1,1") == []
+    shown = client.get("/api/library/map/folders?bbox=48,2,49,3").json()[1]["uid"]
+    assert shown == photo_id(PurePosixPath("v.jpg"))  # une photo de la zone, pas une autre du dossier
 
 
 @pytest.mark.parametrize("bbox", ["", "1,2,3", "a,b,c,d", "nan,0,1,1", "10,0,-10,5", "0,-200,1,1"])

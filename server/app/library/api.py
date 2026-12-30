@@ -536,21 +536,21 @@ def create_router(
         bbox: str = Query(description="zone de la carte : sud,ouest,nord,est"),
         year: int | None = None,
     ):
-        """Dossiers qui contiennent directement les photos d'une zone, avec le nombre de ces photos, les plus fournis
-        d'abord."""
+        """Dossiers qui contiennent directement les photos d'une zone, leur nombre et l'une d'elles, les plus
+        fournis d'abord."""
         n = func.count(Photo.id)
         with db.session() as s:
             where = [_in_box(_box(bbox)), *vis(request, s)]
             if year is not None:
                 where.append(Photo.year == year)
             rows = s.execute(
-                select(Folder.id, Folder.name, Folder.rel_path, n)
+                select(Folder.id, Folder.name, Folder.rel_path, n, func.min(Photo.uid))
                 .join(Photo, Photo.folder_id == Folder.id)
                 .where(*where)
                 .group_by(Folder.id)
                 .order_by(n.desc(), Folder.rel_path)
             ).all()
-        return [{"id": i, "name": name, "rel_path": rel, "count": c} for i, name, rel, c in rows]
+        return [{"id": i, "name": name, "rel_path": rel, "count": c, "uid": uid} for i, name, rel, c, uid in rows]
 
     @r.get("/photos")
     def photos(
