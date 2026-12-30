@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { libraryWritten } from "../auth/http";
-import { fmt, photos } from "../library/api";
+import { fmt, library, photos } from "../library/api";
 import { href, type PeopleView } from "../router";
-import { DRAG, people, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
-import { useFacePhoto } from "./FacePhoto";
+import { DRAG, people, type Act, type Action, type Face, type Group, type Job, type Overview, type Person } from "./api";
 import { FaceStrip } from "./FaceStrip";
-import { Faces, GroupCard, nFaces, plural } from "./GroupCard";
-import { PersonPicker } from "./PersonPicker";
+import { GroupCard, nFaces, plural } from "./GroupCard";
+import { LooseFaces } from "./Loose";
+import { Review } from "./Review";
 import { SidePanel } from "../SidePanel";
 import "./people.css";
 
 /** Ce que montre la partie droite de l'écran. */
 type Shown = { view: PeopleView; person?: Person; groups: Group[]; faces: Face[] };
 
-async function load(view: PeopleView): Promise<Shown> {
+async function load(view: PeopleView, folder?: number): Promise<Shown> {
+  if (view === "review") return { view, groups: await people.review(folder), faces: [] };
   if (view === "excluded") return { view, groups: [], faces: await people.excluded() };
   if (typeof view === "string") {
     const groups = await people.groups(view === "lone");
@@ -24,32 +25,39 @@ async function load(view: PeopleView): Promise<Shown> {
 }
 
 /** « Personnes » (GalWin) : les groupes de visages derrière chaque personne, et ce qui attend un nom. Les visages sont
- * cherchés à la demande (menu d'un dossier) ; un nom n'est écrit dans les photos qu'une fois confirmé ici. */
-export function People({ view }: { view?: PeopleView }) {
+ * cherchés à la demande (menu d'un dossier) ; un nom n'est écrit dans les photos qu'une fois confirmé ici. `folder` :
+ * dossier d'où l'on vient ; « À vérifier » s'y limite, et le lien de retour y ramène depuis toutes les vues. */
+export function People({ view: current = "review", folder }: { view?: PeopleView; folder?: number }) {
   const [info, setInfo] = useState<Overview | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const wanted = useRef<PeopleView | undefined>(view);
-
-  // Sans choix dans l'adresse : ce qui attend un nom d'abord, sinon la première personne.
-  const current: PeopleView | undefined =
-    view ?? (info ? (info.loose || !info.people.length ? "loose" : info.people[0].id) : undefined);
+  const [origin, setOrigin] = useState<string | null>(null); // nom du dossier d'où l'on vient
+  const wanted = useRef<PeopleView>(current);
   wanted.current = current;
+  const to = (view: PeopleView) => href({ name: "people", view, folder });
+
+  useEffect(() => {
+    if (folder === undefined) return;
+    library
+      .folder(folder)
+      .then((f) => setOrigin(f.name || "Bibliothèque"))
+      .catch(() => setOrigin(null)); // le lien de retour reste, sans le nom
+  }, [folder]);
 
   const refresh = useCallback(async () => {
     const at = wanted.current;
     try {
-      setInfo(await people.overview());
-      if (at === undefined) return;
-      const next = await load(at);
+      const overview = await people.overview();
+      // Posés ensemble : « Tout est vérifié » ne s'affiche pas entre la fin de l'analyse et la lecture des groupes.
+      const next = await load(at, folder).finally(() => setInfo(overview));
       if (wanted.current === at) setShown(next);
     } catch (e) {
-      if (typeof at === "number") location.replace(href({ name: "people" })); // plus aucun groupe : elle n'est plus listée
+      if (typeof at === "number") location.replace(href({ name: "people", view: "review", folder })); // plus aucun groupe : elle n'est plus listée
       else setError((e as Error).message);
     }
-  }, []);
+  }, [folder]);
 
   useEffect(() => {
     void refresh();
@@ -66,7 +74,10 @@ export function People({ view }: { view?: PeopleView }) {
       if (!live) return;
       if (next) {
         setInfo((before) => {
-          if (before?.job.running && !next.job.running) void refresh();
+          if (before?.job.running && !next.job.running) {
+            void refresh(); // la fin s'affiche avec les groupes
+            return before;
+          }
           if (before?.names.writing && !next.names.writing) libraryWritten(); // les noms sont dans les photos
           return next;
         });
@@ -86,7 +97,7 @@ export function People({ view }: { view?: PeopleView }) {
     try {
       const done = await what();
       setMessage(`${done.summary}.`);
-      if (done.person !== undefined && done.person !== wanted.current) location.replace(href({ name: "people", view: done.person }));
+      if (done.person !== undefined && done.person !== wanted.current) location.replace(to(done.person));
       await refresh();
       return true;
     } catch (e) {
@@ -103,10 +114,15 @@ export function People({ view }: { view?: PeopleView }) {
     <div className="body">
       <SidePanel id="people" title="Personnes" label="Personnes" hint="Masquer les personnes" width={280} onClick={() => setMessage(null)}>
         <nav className="side-list" aria-label="Visages à traiter">
-          <a className="ppl-todo" href={href({ name: "people", view: "loose" })} aria-current={current === "loose" ? "page" : undefined}>
+          <a className="ppl-todo" href={to("review")} aria-current={current === "review" ? "page" : undefined}>
+            {/* le compte est celui de toute la bibliothèque : pas affiché pour un seul dossier */}
+            {folder === undefined ? "À vérifier" : "À vérifier dans le dossier"}
+            {folder === undefined && <span className="n">{info ? fmt(info.loose + info.lone + info.people.reduce((n, p) => n + p.to_confirm, 0)) : "…"}</span>}
+          </a>
+          <a className="ppl-todo" href={to("loose")} aria-current={current === "loose" ? "page" : undefined}>
             À rattacher <span className="n">{info ? fmt(info.loose) : "…"}</span>
           </a>
-          <a className="ppl-todo" href={href({ name: "people", view: "lone" })} aria-current={current === "lone" ? "page" : undefined}>
+          <a className="ppl-todo" href={to("lone")} aria-current={current === "lone" ? "page" : undefined}>
             Visages sans nom <span className="n">{info ? fmt(info.lone) : "…"}</span>
           </a>
         </nav>
@@ -116,7 +132,7 @@ export function People({ view }: { view?: PeopleView }) {
             <a
               key={p.id}
               className="ppl-person"
-              href={href({ name: "people", view: p.id })}
+              href={to(p.id)}
               aria-current={current === p.id ? "page" : undefined}
               onDragOver={(e) => e.dataTransfer.types.includes(DRAG) && e.preventDefault()}
               onDrop={(e) => {
@@ -137,16 +153,23 @@ export function People({ view }: { view?: PeopleView }) {
           ))}
           {info && !info.people.length && <p className="side-note">Les personnes que vous nommez apparaissent ici.</p>}
         </nav>
-        <a className="side-item" href={href({ name: "people", view: "excluded" })} aria-current={current === "excluded" ? "page" : undefined}>
+        <a className="side-item" href={to("excluded")} aria-current={current === "excluded" ? "page" : undefined}>
           Visages exclus <span className="n">{info ? fmt(info.excluded) : "…"}</span>
         </a>
       </SidePanel>
 
       <main className="page ppl-page">
+        {folder !== undefined && (
+          <a className="btn ppl-back" href={href({ name: "folder", id: folder })}>
+            ← {origin ? `Retour à « ${origin} »` : "Retour au dossier"}
+          </a>
+        )}
         {info && <Progress info={info} onStop={() => void people.stop()} />}
         {error && <p className="error">{error}</p>}
         {info && !info.analyzed && !info.job.running ? (
           <Start />
+        ) : info && ready && ready.view === "review" ? (
+          <Review groups={ready.groups} info={info} folder={folder} origin={origin} busy={busy} act={act} to={to} />
         ) : info && ready ? (
           <Content key={String(current)} shown={ready} info={info} busy={busy} act={act} />
         ) : null}
@@ -239,11 +262,30 @@ function Progress({ info, onStop }: { info: Overview; onStop: () => void }) {
   );
 }
 
-type Act = (a: Action) => Promise<boolean>;
-
 function Content({ shown, info, busy, act }: { shown: Shown; info: Overview; busy: boolean; act: Act }) {
   const { view, person, groups, faces } = shown;
-  if (view === "lone" || view === "excluded") return <Loose key={view} excluded={view === "excluded"} groups={groups} faces={faces} info={info} busy={busy} act={act} />;
+  if (view === "lone" || view === "excluded") {
+    const excluded = view === "excluded";
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>{excluded ? "Visages exclus" : "Visages sans nom"}</h1>
+            <div className="sub">
+              {excluded
+                ? "Ces visages ne sont plus proposés. Vous pouvez en reprendre un si besoin."
+                : "Des visages isolés. Si l'un ressemble à quelqu'un, son nom est proposé sous le visage : un clic le confirme."}
+            </div>
+          </div>
+        </div>
+        {faces.length ? (
+          <LooseFaces excluded={excluded} groups={groups} faces={faces} info={info} busy={busy} act={act} />
+        ) : (
+          <div className="notice">{excluded ? "Aucun visage exclu." : "Tous les visages isolés ont été traités."}</div>
+        )}
+      </>
+    );
+  }
   const waiting = person ? groups.filter((g) => g.state !== "confirmed") : [];
   const total = groups.reduce((n, g) => n + g.faces.length, 0);
   return (
@@ -301,95 +343,5 @@ function Name({ person, busy, act }: { person: Person; busy: boolean; act: Act }
         Ne pas renommer
       </button>
     </form>
-  );
-}
-
-/** Visages isolés, à nommer ou exclure par lot ; ou visages exclus, à reprendre. */
-function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Overview; busy: boolean; act: Act }) {
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [naming, setNaming] = useState(false);
-  const photo = useFacePhoto();
-  const chosen = p.faces.filter((f) => picked.has(f.id)).map((f) => f.id);
-  const all = chosen.length > 0 && chosen.length === p.faces.length;
-  const guesses = new Map(p.groups.map((g) => [g.faces[0].id, g.guess]));
-  const done = async (a: Action) => {
-    if (await p.act(a)) {
-      setPicked(new Set());
-      setNaming(false);
-    }
-  };
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>{p.excluded ? "Visages exclus" : "Visages sans nom"}</h1>
-          <div className="sub">
-            {p.excluded
-              ? "Ces visages ne sont plus proposés. Vous pouvez en reprendre un si besoin."
-              : "Des visages isolés. Si l'un ressemble à quelqu'un, son nom est proposé sous le visage : un clic le confirme."}
-          </div>
-        </div>
-      </div>
-      {p.faces.length === 0 ? (
-        <div className="notice">{p.excluded ? "Aucun visage exclu." : "Tous les visages isolés ont été traités."}</div>
-      ) : (
-        <section className="ppl-loose">
-          <div className="ppl-bar">
-            <span className="ppl-bar-text">
-              {chosen.length ? `${nFaces(chosen.length)} choisi${chosen.length > 1 ? "s" : ""}` : "Cliquez un visage, ou Ctrl + clic pour en traiter plusieurs ensemble."}
-            </span>
-            <button className="btn" onClick={() => setPicked(all ? new Set() : new Set(p.faces.map((f) => f.id)))}>
-              {all ? "Ne rien choisir" : "Tout choisir"}
-            </button>
-            {p.excluded ? (
-              <button className="btn" disabled={p.busy || !chosen.length} onClick={() => done({ kind: "restore", faces: chosen })}>
-                Reprendre
-              </button>
-            ) : (
-              <>
-                <button className="btn primary" disabled={p.busy || !chosen.length} aria-expanded={naming} onClick={() => setNaming(!naming)}>
-                  Donner un nom…
-                </button>
-                <button className="btn" disabled={p.busy || !chosen.length} onClick={() => done({ kind: "exclude", faces: chosen })}>
-                  Exclure définitivement
-                </button>
-              </>
-            )}
-          </div>
-          {naming && chosen.length > 0 && (
-            <PersonPicker
-              ask={chosen.length > 1 ? "Ces visages sont :" : "Ce visage est :"}
-              people={p.info.people}
-              busy={p.busy}
-              onPick={(who) => done({ kind: "attach", faces: chosen, ...who })}
-            />
-          )}
-          <Faces
-            faces={p.faces}
-            picked={picked}
-            onPick={setPicked}
-            big
-            actions={(f) => {
-              const guess = guesses.get(f.id);
-              return (
-                <>
-                  {guess && (
-                    <button className="btn small primary" disabled={p.busy} title={`C'est ${guess.name}`} onClick={() => p.act({ kind: "attach", faces: [f.id], person: guess.id })}>
-                      <span>C'est {guess.name}</span>
-                    </button>
-                  )}
-                  {(f.uid || f.atelier) && (
-                    <button className="btn small" onClick={() => photo.open(f)}>
-                      Voir la photo
-                    </button>
-                  )}
-                </>
-              );
-            }}
-          />
-        </section>
-      )}
-      {photo.dialog}
-    </>
   );
 }

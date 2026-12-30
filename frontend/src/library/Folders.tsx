@@ -120,12 +120,12 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     else if (op.target_id && op.target_id !== current) location.hash = href({ name: "folder", id: op.target_id });
   };
 
-  // Analyse en tâche de fond, suivie sur l'écran Personnes ; aucune photo n'est modifiée.
+  // Analyse en tâche de fond, suivie sur l'écran « À vérifier » de ce dossier ; aucune photo n'est modifiée.
   const identify = async (target: { uids: string[] } | { folder: number }) => {
     if (menu.current) menu.current.open = false;
     try {
       await people.analyze(target);
-      location.hash = href({ name: "people" });
+      location.hash = href({ name: "people", view: "review", folder: detail?.id });
     } catch (e) {
       setToast({ text: (e as Error).message });
     }

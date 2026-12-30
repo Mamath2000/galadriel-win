@@ -325,6 +325,34 @@ def test_naming_one_folder_proposes_the_name_in_the_next_without_writing_it(worl
 
 
 @needs_exiftool
+def test_review_gathers_what_waits_in_a_folder(world):
+    def review(folder=None):
+        r = world.client.get("/api/people/review", params={} if folder is None else {"folder": folder})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    assert review() == []  # rien d'analysé
+    world.analyze("Plage")
+    world.act("attach", groups=[world.group_of("p1.jpg")["id"]], name="Paul")
+    world.analyze("Montagne")
+    paul = world.person("Paul")
+    luc, nora = world.group_of("l1.jpg"), world.group_of("n1.jpg")
+    auto = next(g for g in paul["groups"] if g["state"] == "auto")
+    # Paul à confirmer, à la montagne ; Luc sur les deux ; Nora, isolée, à la plage ; jamais le groupe confirmé
+    assert {g["id"] for g in review()} == {auto["id"], luc["id"], nora["id"]}
+    assert {g["id"] for g in review(world.folders["Plage"])} == {luc["id"], nora["id"]}
+    there = {g["id"]: g for g in review(world.folders["Montagne"])}
+    assert set(there) == {auto["id"], luc["id"]}
+    assert there[auto["id"]]["person"] == {"id": paul["id"], "name": "Paul"} and there[luc["id"]]["person"] is None
+    # groupe entier, le visage du dossier d'abord
+    assert len(there[luc["id"]]["faces"]) == len(luc["faces"])
+    assert there[luc["id"]]["faces"][0]["uid"] == world.uid("m3.jpg")
+    assert world.client.get("/api/people/review?folder=99999").status_code == 404
+    world.act("attach", groups=[auto["id"]], person=paul["id"])
+    assert {g["id"] for g in review(world.folders["Montagne"])} == {luc["id"]}
+
+
+@needs_exiftool
 def test_a_removed_group_is_never_proposed_again(world):
     world.analyze("Plage")
     world.act("attach", groups=[world.group_of("p1.jpg")["id"]], name="Paul")

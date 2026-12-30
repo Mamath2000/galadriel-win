@@ -50,6 +50,7 @@ export interface Face {
 export interface Group {
   id: number;
   state: "confirmed" | "auto" | null;
+  person: { id: number; name: string } | null;
   guess: { id: number; name: string } | null;
   years: [number, number] | null;
   faces: Face[];
@@ -90,6 +91,8 @@ export type Action =
   | { kind: "split" | "restore"; faces: number[] }
   | ({ kind: "exclude" } & Chosen)
   | { kind: "rename"; person: number; name: string };
+/** Joue une action ; vrai si elle est faite. */
+export type Act = (a: Action) => Promise<boolean>;
 
 export const people = {
   overview: () => call<Overview>("/api/people"),
@@ -102,6 +105,8 @@ export const people = {
   detect: (photo: string) => call<Look>(`/api/people/atelier/${photo}/detect`, { method: "POST" }),
   person: (id: number) => call<Person>(`/api/people/persons/${id}`),
   groups: (lone: boolean) => call<Group[]>(`/api/people/groups?lone=${lone}`),
+  /** Ce qui attend une réponse, isolés compris : partout, ou ce qui a un visage dans ce dossier. */
+  review: (folder?: number) => call<Group[]>(`/api/people/review${folder !== undefined ? `?folder=${folder}` : ""}`),
   excluded: () => call<Face[]>("/api/people/excluded"),
   cut: (group: number) => call<{ faces: number[] }>(`/api/people/groups/${group}/cut`),
   image: (face: number) => `/api/people/faces/${face}/image`,

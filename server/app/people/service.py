@@ -986,6 +986,20 @@ class People:
         with self._read() as c:
             return [g for g in self._groups(c, "g.person IS NULL") if (len(g["faces"]) == 1) == lone]
 
+    def review(self, uids: set[str] | None) -> list[dict]:
+        """Tout ce qui attend une réponse : groupes à confirmer et sans personne, isolés compris. `uids` : seulement les
+        groupes qui ont un visage sur ces photos, montré d'abord ; ils restent entiers."""
+        if self.store.empty():
+            return []
+        with self._read() as c:
+            groups = self._groups(c, "g.state IS NOT 'confirmed'")
+        if uids is None:
+            return groups
+        groups = [g for g in groups if any(f["uid"] in uids for f in g["faces"])]
+        for g in groups:
+            g["faces"].sort(key=lambda f: f["uid"] not in uids)
+        return groups
+
     def excluded(self) -> list[dict]:
         if self.store.empty():
             return []
@@ -1003,8 +1017,9 @@ class People:
 
     def _groups(self, c: sqlite3.Connection, where: str, args: tuple = ()) -> list[dict]:
         rows = c.execute(
-            "SELECT f.id, p.pid, p.atelier, g.id grp, g.state, g.guess, n.name guess_name FROM grp g"
-            f" JOIN face f ON f.grp = g.id JOIN photo p ON p.id = f.photo LEFT JOIN person n ON n.id = g.guess"
+            "SELECT f.id, p.pid, p.atelier, g.id grp, g.state, g.person, w.name person_name, g.guess, n.name guess_name"
+            " FROM grp g JOIN face f ON f.grp = g.id JOIN photo p ON p.id = f.photo"
+            " LEFT JOIN person w ON w.id = g.person LEFT JOIN person n ON n.id = g.guess"
             f" WHERE p.missing = 0 AND {where}",
             args,
         ).fetchall()
@@ -1016,6 +1031,7 @@ class People:
                 {
                     "id": r["grp"],
                     "state": r["state"],
+                    "person": {"id": r["person"], "name": r["person_name"]} if r["person"] else None,
                     "guess": {"id": r["guess"], "name": r["guess_name"]} if r["guess"] else None,
                     "faces": [],
                 },

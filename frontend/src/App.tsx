@@ -242,7 +242,7 @@ export default function App() {
       ) : route.name === "share-form" ? (
         <ShareForm key={`${route.id ?? "new"}-${route.folder ?? ""}`} id={route.id} folder={route.folder} />
       ) : route.name === "people" ? (
-        <People view={route.view} />
+        <People key={route.folder ?? ""} view={route.view} folder={route.folder} />
       ) : route.name === "publish" ? (
         <Publish publication={publication} />
       ) : route.name === "account" ? (

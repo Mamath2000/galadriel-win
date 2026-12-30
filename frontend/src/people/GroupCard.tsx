@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { fmt } from "../library/api";
-import { DRAG, people, type Action, type Face, type Group, type Person, type PersonInfo } from "./api";
+import { DRAG, people, type Act, type Action, type Face, type Group, type PersonInfo } from "./api";
 import { useFacePhoto } from "./FacePhoto";
 import { PersonPicker } from "./PersonPicker";
 
 export const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
 export const nFaces = (n: number) => (n === 0 ? "aucun visage" : plural(n, "visage"));
+type Who = { id: number; name: string };
 const FIRST = 48; // visages montrés d'emblée : assez pour juger un groupe
 
 /** Un groupe de détection : ses visages, à qui il est, et ce qu'on peut en faire. `person` : la personne affichée. */
-export function GroupCard(p: { group: Group; person?: Person; people: PersonInfo[]; busy: boolean; act: (a: Action) => Promise<boolean> }) {
+export function GroupCard(p: { group: Group; person?: Who; people: PersonInfo[]; busy: boolean; act: Act }) {
   const { group: g, person, busy } = p;
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [choosing, setChoosing] = useState(false);
@@ -146,7 +147,7 @@ export function GroupCard(p: { group: Group; person?: Person; people: PersonInfo
 }
 
 /** Coupure proposée, à corriger d'un clic avant de valider. */
-function Cut(p: { group: Group; person?: Person; side: Set<number>; busy: boolean; onChange: (s: Set<number>) => void; onCancel: () => void; onDone: () => void }) {
+function Cut(p: { group: Group; person?: Who; side: Set<number>; busy: boolean; onChange: (s: Set<number>) => void; onCancel: () => void; onDone: () => void }) {
   const flip = (id: number) => {
     const next = new Set(p.side);
     if (!next.delete(id)) next.add(id);

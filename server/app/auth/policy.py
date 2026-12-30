@@ -219,6 +219,7 @@ _add(
     "/api/people/job",
     "/api/people/persons/{person_id}",
     "/api/people/photos/{uid}",
+    "/api/people/review",
 )
 _add(
     "operator",

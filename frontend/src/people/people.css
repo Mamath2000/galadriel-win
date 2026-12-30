@@ -60,6 +60,18 @@
 .ppl-chip { padding: 4px 14px 4px 5px; }
 .ppl-chip img { border-radius: 50%; object-fit: cover; }
 
+/* À vérifier : tout ce qui attend une réponse, en tuiles sur toute la largeur */
+.ppl-back { align-self: flex-start; }
+.ppl-review { display: flex; flex-direction: column; gap: 14px; }
+.ppl-review + .ppl-review { margin-top: 14px; }
+.ppl-review > h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.ppl-review > h2 .n { color: var(--accent); }
+.ppl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; align-items: start; }
+.ppl-tiles > .open { grid-column: 1 / -1; }
+.ppl-detail { display: flex; flex-direction: column; gap: 14px; }
+.ppl-set { display: flex; flex-wrap: wrap; gap: 4px; }
+.ppl-set .ppl-face img { width: 72px; height: 72px; }
+
 /* Personnes dans Retoucher */
 .ppl-frame { position: absolute; z-index: 1; border: 2px solid var(--accent); border-radius: 6px; pointer-events: none; }
 .ppl-frame:not(.sure, .off, .out) { border-style: dotted; border-color: #fff; }

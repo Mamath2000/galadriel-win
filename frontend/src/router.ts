@@ -24,7 +24,7 @@ export type Route =
   | { name: "folder"; id: number }
   | { name: "tag"; id: number }
   | { name: "folders" }
-  | { name: "people"; view?: PeopleView } // personnes et groupes de visages (GalWin)
+  | { name: "people"; view?: PeopleView; folder?: number } // personnes et groupes de visages (GalWin) ; folder : dossier d'où l'on vient
   | { name: "albums"; edit?: number | "new" }
   | { name: "album"; id: number }
   | { name: "history"; folder?: number; photo?: string } // historique des opérations, annulation
@@ -43,9 +43,9 @@ export type Route =
   | { name: "atelier-group" } // groupes validés, export
   | { name: "atelier-review"; id: string }; // un groupe en détail, ordre de ses photos
 
-/** Écran Personnes : une personne (identifiant), ou une des listes de visages à traiter. */
-export type PeopleView = number | "loose" | "lone" | "excluded";
-const PEOPLE: Record<string, PeopleView> = { "a-rattacher": "loose", "sans-nom": "lone", exclus: "excluded" };
+/** Écran Personnes : une personne (identifiant), ou une des listes de visages à traiter ; `review`, par défaut. */
+export type PeopleView = number | "review" | "loose" | "lone" | "excluded";
+const PEOPLE: Record<string, PeopleView> = { "a-verifier": "review", "a-rattacher": "loose", "sans-nom": "lone", exclus: "excluded" };
 
 /** Filtres de la chronologie, tels qu'écrits dans l'URL (`?filtre=lieu`). */
 export type TimelineFilter = "lieu" | "a-preciser" | "favoris";
@@ -104,7 +104,7 @@ export function parse(hash: string): Route {
     case "dossiers":
       return { name: "folders" };
     case "personnes":
-      return { name: "people", view: num(a) ?? PEOPLE[a ?? ""] };
+      return { name: "people", view: num(a) ?? PEOPLE[a ?? ""], folder: num(new URLSearchParams(query).get("dossier") ?? undefined) };
     case "partages": {
       if (a === "nouveau") return { name: "share-form", folder: num(new URLSearchParams(query).get("dossier") ?? undefined) };
       return isShareId(a) ? { name: "share-form", id: a } : { name: "shares" };
@@ -162,9 +162,11 @@ export function href(r: Route): string {
     case "folders":
       return "#/dossiers";
     case "people":
-      return ["#/personnes", typeof r.view === "string" ? Object.keys(PEOPLE).find((k) => PEOPLE[k] === r.view) : r.view]
-        .filter((v) => v !== undefined)
-        .join("/");
+      return (
+        ["#/personnes", typeof r.view === "string" ? Object.keys(PEOPLE).find((k) => PEOPLE[k] === r.view) : r.view]
+          .filter((v) => v !== undefined)
+          .join("/") + (r.folder !== undefined ? `?dossier=${r.folder}` : "")
+      );
     case "albums":
       return r.edit === undefined ? "#/albums" : `#/albums?modifier=${r.edit === "new" ? "nouveau" : r.edit}`;
     case "album":

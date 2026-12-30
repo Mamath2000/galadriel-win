@@ -31,7 +31,7 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Album | `#/album/<id>` | Règle de l'album, puis ses photos ; « Modifier la règle » |
 | À dater | `#/a-dater` | Photos sans date par dossier ; dater une sélection ou un dossier : [Dater et localiser par lot](bibliotheque.md#dater-et-localiser-par-lot) |
 | Doublons | `#/doublons` | GalWin : photos de la bibliothèque qui se ressemblent, par paires, voir [Doublons](doublons.md) |
-| Personnes | `#/personnes[/<id>\|a-rattacher\|sans-nom\|exclus]` | GalWin : groupes de visages et rattachements, voir [Personnes](personnes.md) |
+| Personnes | `#/personnes[/<id>\|a-verifier\|a-rattacher\|sans-nom\|exclus][?dossier=<id>]` | GalWin : groupes de visages et rattachements, voir [Personnes](personnes.md) |
 | Atelier | `#/atelier` | Analyse de la boîte d'arrivée et lots en cours : voir [Atelier d'import](atelier.md#écrans) |
 | Trier et grouper | `#/atelier/lot/<id>[/<groupe>]` | Le lot groupe par groupe : sens, ordre, groupes, mise de côté |
 | Retoucher | `#/atelier/retoucher/<id>[/<groupe>?n=<rang>]` | Choix du groupe et de ses options, puis photo par photo : cadre, couleurs, propriétés, tags ; valider |

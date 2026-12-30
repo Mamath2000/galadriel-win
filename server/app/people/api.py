@@ -105,6 +105,18 @@ def create_router(people: People, db: Database) -> APIRouter:
         """Groupes sans personne : de plusieurs visages, ou (`lone`) d'un seul."""
         return people.loose(lone)
 
+    @r.get("/review")
+    def review(folder: int | None = None):
+        """Groupes à confirmer et groupes sans personne, isolés compris : de toute la bibliothèque, ou ceux qui ont un
+        visage dans ce dossier (sous-dossiers compris)."""
+        uids = None
+        if folder is not None:
+            with db.session() as s:
+                cond = in_folder(s, folder)
+                if cond is not None:
+                    uids = set(s.scalars(select(Photo.uid).where(cond)))
+        return people.review(uids)
+
     @r.get("/groups/{group_id}/cut")
     def cut(group_id: int):
         """Coupure proposée d'un groupe en deux : visages du nouveau groupe. Rien n'est modifié."""

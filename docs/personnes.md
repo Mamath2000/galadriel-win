@@ -25,21 +25,25 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
 
 1. **Dossiers**, menu du dossier, « Identifier les personnes » (sous-dossiers compris), ou la même action sur des photos
    sélectionnées. Jamais lancé tout seul sur la bibliothèque (l'[atelier](#dans-latelier), si). Une photo déjà analysée ne l'est pas une seconde fois.
-2. L'écran **Personnes** (`#/personnes`) montre l'avancement, puis :
+2. L'écran **À vérifier** du dossier s'ouvre, montre l'avancement, puis tous les groupes qui attendent une réponse et ont un visage
+   dans ce dossier : à confirmer (réunis par personne), sans nom, visages isolés. Chacun se traite sur place et disparaît ;
+   « Détail » donne les autres actions. Un groupe reste entier : la réponse vaut aussi pour ses visages d'autres dossiers.
+   « Retour à « … » », en haut, ramène au dossier depuis toutes les vues de Personnes.
+3. L'écran **Personnes** (`#/personnes`) s'ouvre sur « À vérifier » pour toute la bibliothèque. Son panneau donne aussi :
    - **À rattacher** : les groupes sans nom ;
    - **Visages sans nom** : les visages isolés, à nommer ou à exclure par lot (Ctrl + clic pour en choisir plusieurs) ; le nom d'une personne ressemblante est
      proposé sous le visage, à confirmer d'un clic, et « Voir la photo » l'ouvre en entier avec ses informations ;
    - une page **par personne**, avec ses groupes ; ceux que GalWin lui a rattachés attendent une confirmation ;
    - **Visages exclus** : plus jamais proposés, récupérables.
-3. Sur un groupe : confirmer, rattacher à une autre personne (ou le glisser sur elle), retirer, séparer. « Séparer… »
+4. Sur un groupe : confirmer, rattacher à une autre personne (ou le glisser sur elle), retirer, séparer. « Séparer… »
    propose une coupure en deux, à corriger d'un clic. On peut aussi choisir des visages (Ctrl + clic pour en choisir plusieurs), puis les sortir du groupe ou les
    rattacher ailleurs.
 
-4. Dans la **visionneuse**, les visages connus sont encadrés sur la photo : un clic sur le nom le change, la croix ignore le
+5. Dans la **visionneuse**, les visages connus sont encadrés sur la photo : un clic sur le nom le change, la croix ignore le
    visage, « Oui » confirme un nom proposé. Si la photo n'a jamais été analysée, « Identifier les personnes » le fait pour elle
    seule. Un bouton masque les cadres. Une photo tournée garde ses cadres ; une image remplacée est à identifier de nouveau.
 
-5. Dans [Modifier le dossier](bibliotheque.md#modifier-le-dossier), photo en grand : passer à la photo suivante accepte les noms
+6. Dans [Modifier le dossier](bibliotheque.md#modifier-le-dossier), photo en grand : passer à la photo suivante accepte les noms
    sûrs affichés ; seuls les noms suivis d'un « ? » demandent un « Oui ».
 
 **Un nom n'est écrit dans les photos qu'une fois confirmé.** Il devient un tag `Personnes|<nom>`, comme un tag posé à la
