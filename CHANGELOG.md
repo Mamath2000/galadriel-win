@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.16 - 2026-12-31
+
 ### Ajouté
 
 - **GalWin, Personnes, écran « À vérifier »** : tous les groupes de visages qui attendent une réponse sur un seul écran : à confirmer (réunis par personne), sans nom, visages isolés. Chacun se traite sur place, sans passer d'une personne à l'autre. « Identifier les personnes » y mène, limité au dossier, et un lien ramène à ce dossier depuis toutes les vues de Personnes.
