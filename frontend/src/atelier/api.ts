@@ -34,12 +34,13 @@ export interface Geo {
   label?: string | null; // « Neuville-de-Poitou — Vienne »
 }
 
-/** Lieu proposé : `used` = choisi récemment ou déjà utilisé (atelier, bibliothèque). */
+/** Lieu proposé : `used` = déjà nommé (atelier, bibliothèque), avec son nombre de photos, et parfois sans position. */
 export interface PlaceChoice {
   place: string;
   label: string;
-  geo: Geo;
+  geo: Geo | null;
   used: boolean;
+  count?: number;
 }
 
 /** `available` : les lieux GeoNames sont importés ; `importing`, `error` : où en est l'import demandé. */

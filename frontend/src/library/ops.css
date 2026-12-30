@@ -91,9 +91,8 @@
 .batch-prec input { position: absolute; opacity: 0; pointer-events: none; }
 .batch-date { display: flex; flex-wrap: wrap; gap: 10px; }
 .batch-date label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.batch-date input, .batch-date select, .batch-place { height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-3); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.batch-date input, .batch-date select { height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-3); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
 .batch-date input { width: 72px; }
-.batch-place { width: 100%; box-sizing: border-box; }
 
 .undated { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
 .ud-groups { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }

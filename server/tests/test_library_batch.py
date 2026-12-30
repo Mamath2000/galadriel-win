@@ -147,6 +147,36 @@ def test_used_places_are_suggested_most_frequent_first(app):
     assert c.get("/api/library/places", params={"q": "etel"}).json() == [{"place": "Étel", "count": 1}]
 
 
+def test_the_place_field_offers_every_named_place_once(app):
+    c = authed(app)
+    shots = {
+        f"{VRAC}/a.jpg": ("Étang du Père Noël", 46.1, -1.1),
+        f"{VRAC}/b.jpg": ("Étang du Père Noël", 46.1002, -1.1),  # GPS du téléphone : un point par photo
+        f"{VRAC}/c.jpg": ("étang du pere noel", None, None),
+        "autres/z.jpg": ("Chez Mamie", None, None),
+    }
+    with inst(app).db.session() as s:
+        for rel, (place, lat, lon) in shots.items():
+            row = s.scalar(select(Photo).where(Photo.rel_path == rel))
+            row.place, row.lat, row.lon = place, lat, lon
+        s.commit()
+
+    def named(q=""):
+        return [(p["place"], p["count"]) for p in c.get("/api/atelier/places", params={"q": q}).json()["places"]]
+
+    assert named() == [("Étang du Père Noël", 3), ("Chez Mamie", 1)]
+    for q in ("ETANG", "étang", "pere etang", "NOËL"):  # ni casse, ni accents, ni ordre des mots
+        assert named(q) == [("Étang du Père Noël", 3)], q
+    assert named("tang") == []
+    pond, home = c.get("/api/atelier/places").json()["places"]
+    assert pond["geo"]["lon"] == -1.1 and home["geo"] is None
+    # Le dernier choisi passe devant, avec sa position.
+    geo = {"lat": 46.6, "lon": 0.3}
+    c.post("/api/atelier/groups", json={"date": "1987", "label": "A", "place": "Chez Mamie", "geo": geo})
+    first = c.get("/api/atelier/places").json()["places"][0]
+    assert (first["place"], first["count"], first["geo"]["lat"]) == ("Chez Mamie", 1, 46.6)
+
+
 def test_viewer_cannot_edit_but_can_read_the_queue(app):
     c = authed(app, "reader")
     assert c.get("/api/library/undated").status_code == 200

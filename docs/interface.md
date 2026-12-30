@@ -151,7 +151,7 @@ une miniature et le nombre de photos.
 
 Un bouton en forme de repère ouvre la même fenêtre partout où une position se modifie : « Modifier le dossier », éditeur de photo,
 champs Lieu de l'atelier (`library/PositionPicker.tsx`, `pickPosition()`). Un clic place le repère, qu'on peut ensuite glisser ;
-le champ du haut amène à une commune ou à un lieu déjà utilisé. Dans l'atelier, ce champ est aussi le nom du lieu, obligatoire :
+le champ du haut amène à une commune ou à un lieu déjà nommé (tous listés dès le clic). Dans l'atelier, ce champ est aussi le nom du lieu, obligatoire :
 des coordonnées n'y sont jamais enregistrées sans nom. Sans position au départ, la carte s'ouvre là où on l'a quittée.
 
 ## Albums

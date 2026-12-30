@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PlaceInput } from "../atelier/PlaceInput";
 import { MONTHS, photos } from "./api";
 import {
   batch,
@@ -9,8 +10,8 @@ import {
   type BatchTarget,
   type DateParts,
   type Precision,
-  type UsedPlace,
 } from "./batch";
+import "../atelier/atelier.css";
 import "./ops.css";
 
 const PRECISIONS: { value: Precision; label: string }[] = [
@@ -40,7 +41,6 @@ export function BatchDialog(p: {
   const [precision, setPrecision] = useState<Precision>("year");
   const [parts, setParts] = useState<DateParts>(emptyParts());
   const [place, setPlaceText] = useState("");
-  const [suggestions, setSuggestions] = useState<UsedPlace[]>([]);
   const [keepDates, setKeepDates] = useState(true);
   const [keepPlaces, setKeepPlaces] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,21 +55,6 @@ export function BatchDialog(p: {
     addEventListener("keydown", esc);
     return () => removeEventListener("keydown", esc);
   }, [busy]);
-
-  // Lieux déjà utilisés dans la bibliothèque, filtrés par ce qu'on tape.
-  useEffect(() => {
-    let live = true;
-    const t = window.setTimeout(() => {
-      batch
-        .places(place.trim())
-        .then((r) => live && setSuggestions(r))
-        .catch(() => live && setSuggestions([]));
-    }, 200);
-    return () => {
-      live = false;
-      window.clearTimeout(t);
-    };
-  }, [place]);
 
   const date = useMemo(() => dateText(precision, parts), [precision, parts]);
   const dateOk = !setDate || date !== null;
@@ -195,21 +180,7 @@ export function BatchDialog(p: {
           </label>
           {setPlace && (
             <>
-              <input
-                className="batch-place"
-                aria-label="Lieu"
-                list="batch-places"
-                value={place}
-                onChange={(e) => setPlaceText(e.target.value)}
-                placeholder="Ville, région…"
-                maxLength={255}
-                autoComplete="off"
-              />
-              <datalist id="batch-places">
-                {suggestions.map((s) => (
-                  <option key={s.place} value={s.place} label={`${s.count} photo${s.count > 1 ? "s" : ""}`} />
-                ))}
-              </datalist>
+              <PlaceInput value={{ place, geo: null }} onChange={(v) => setPlaceText(v.place)} />
               <label className="batch-keep">
                 <input type="checkbox" checked={keepPlaces} onChange={(e) => setKeepPlaces(e.target.checked)} /> Conserver les lieux déjà renseignés
                 (sinon ils sont remplacés)

@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .. import geo
 from ..db import Database
@@ -91,6 +91,8 @@ class PhotoPatch(BaseModel):
     geo: Geo | None = None  # coordonnées du lieu ; un lieu envoyé sans elles n'en a pas
 
 
+MAX_NAMED = 200  # lieux déjà nommés proposés
+FIRST_RECENT = 8  # derniers lieux choisis, avant les plus fréquents
 NULLABLE = {"corners", "crop_ratio", "source", "description", "date", "place", "geo"}
 
 
@@ -1338,35 +1340,61 @@ def create_router(
         except OSError:
             pass  # la liste des lieux récents n'est qu'une aide à la saisie
 
+    def named_places(key: str) -> list[dict]:
+        """Lieux déjà nommés qui répondent à `key`, une ligne par nom (sans casse ni accents) : les derniers choisis,
+        puis les plus fréquents. Sa position : la dernière choisie, sinon la plus fréquente, sinon aucune. Des homonymes
+        restent séparés quand GeoNames les distingue (`label`)."""
+        out: list[dict] = []
+        by_name: dict[str, list[dict]] = {}
+
+        def keep(name: str, g: Geo | None, shots: int = 0) -> None:
+            same = by_name.setdefault(geo.normalize(name) or name, [])
+            label = g.label if g else None
+            for m in same:
+                if not label or m["label"] in (name, m["place"], label):
+                    m["count"] += shots
+                    if g and not m["geo"]:
+                        m.update(geo=_geo(g), label=label or m["label"])
+                    return
+            same.append(
+                {"place": name, "label": label or name, "geo": _geo(g) if g else None, "used": True, "count": shots}
+            )
+            out.append(same[-1])
+
+        for name, g in recent.list(key, MAX_NAMED):
+            keep(name, g)
+        first = min(len(out), FIRST_RECENT)
+        for g in plan()[0].groups:
+            if g.place and geo.matches(key, g.place):
+                keep(g.place, g.geo, len(g.photos))
+        n = func.count()
+        with runner.db.session() as s:
+            names = s.scalars(
+                select(Photo.place)
+                .where(Photo.place.is_not(None))
+                .group_by(Photo.place)
+                .order_by(n.desc(), Photo.place)
+            )
+            names = [x for x in names if x.strip() and geo.matches(key, x)][:MAX_NAMED]
+            rows = s.execute(
+                select(Photo.place, Photo.lat, Photo.lon, n)
+                .where(Photo.place.in_(names))
+                .group_by(Photo.place, Photo.lat, Photo.lon)
+                .order_by(n.desc(), Photo.place)
+            ).all()
+        for name, lat, lon, shots in rows:
+            keep(name, None if lat is None or lon is None else Geo(lat=lat, lon=lon), shots)
+        return (out[:first] + sorted(out[first:], key=lambda m: -m["count"]))[:MAX_NAMED]
+
     @r.get("/places")
     def places(q: str = "", limit: int = Query(8, ge=1, le=30)):
-        """Lieux proposés pour `q` : les lieux récents (choisis avec des coordonnées), ceux déjà utilisés (groupes de
-        l'atelier, bibliothèque), puis les lieux GeoNames ; `q` vide : les lieux récents seulement. `available` : faux
-        tant que GeoNames n'est pas importé (`POST /places/import`) ; `importing`, `error` : où en est cet import."""
+        """Lieux proposés pour `q`, sans tenir compte de la casse ni des accents : les lieux déjà nommés (choisis
+        récemment, groupes de l'atelier, bibliothèque ; `geo` nul sans position), puis `limit` lieux GeoNames au plus ;
+        `q` vide : les lieux déjà nommés seulement. `available` : faux tant que GeoNames n'est pas importé
+        (`POST /places/import`) ; `importing`, `error` : où en est cet import."""
         key = geo.normalize(q)
-        used: dict[tuple[str, float, float], dict] = {}
-
-        def keep(pl: str, g: Geo) -> None:
-            k = (pl, round(g.lat, 4), round(g.lon, 4))
-            used.setdefault(k, {"place": pl, "label": g.label or pl, "geo": _geo(g), "used": True})
-
-        for pl, g in recent.list(q, limit):
-            keep(pl, g)
-        if key:
-            seen: list[tuple[str, Geo]] = [(g.place, g.geo) for g in plan()[0].groups if g.place and g.geo]
-            with runner.db.session() as s:
-                rows = s.execute(
-                    select(Photo.place, Photo.lat, Photo.lon)
-                    .where(Photo.place.is_not(None), Photo.lat.is_not(None))
-                    .distinct()
-                    .limit(5000)
-                ).all()
-            seen += [(pl, Geo(lat=lat, lon=lon)) for pl, lat, lon in rows]
-            for pl, g in seen:
-                if f" {geo.normalize(pl)}".find(f" {key}") >= 0:
-                    keep(pl, g)
-        mine = list(used.values())[: limit if not key else max(3, limit // 2)]
-        taken = {(round(m["geo"]["lat"], 4), round(m["geo"]["lon"], 4)) for m in mine}
+        mine = named_places(key)
+        taken = {(round(m["geo"]["lat"], 4), round(m["geo"]["lon"], 4)) for m in mine if m["geo"]}
         found = [
             {
                 "place": p.name,
@@ -1381,7 +1409,7 @@ def create_router(
             "importing": geo_import is not None and geo_import.running,  # avant `available` : jamais ni l'un ni l'autre
             "error": geo_import.error if geo_import else None,
             "available": bool(geodb) and geo.available(geodb),
-            "places": [*mine, *found][:limit],
+            "places": [*mine, *found],
         }
 
     @r.post("/places/import", status_code=202)

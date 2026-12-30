@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { count } from "../format";
 import { atelier, type Geo, type PlaceChoice } from "./api";
 
 export interface PlaceValue {
@@ -6,8 +7,14 @@ export interface PlaceValue {
   geo: Geo | null;
 }
 
-/** Champ Lieu avec suggestions : lieux récents (dès le clic, avant de taper), lieux déjà utilisés, puis GeoNames.
- * Choisir une suggestion donne les coordonnées (GPS à l'export) ; modifier le texte ensuite les retire. Le texte libre
+/** Ce qui distingue une suggestion, sous son nom. */
+function about(c: PlaceChoice) {
+  const photos = c.count ? `${count(c.count)} photo${c.count > 1 ? "s" : ""}` : "";
+  return [c.label !== c.place && c.label, photos, !c.geo && "sans position"].filter(Boolean).join(" · ") || "récent";
+}
+
+/** Champ Lieu avec suggestions : dès le clic, tous les lieux déjà nommés, même si le champ est rempli ; à la frappe, ceux
+ * qui répondent, puis GeoNames. Choisir une suggestion donne les coordonnées (GPS à l'export) ; modifier le texte ensuite les retire. Le texte libre
  * reste possible (« Chez Mamie » : un lieu sans coordonnées). */
 export function PlaceInput(p: {
   value: PlaceValue;
@@ -16,8 +23,10 @@ export function PlaceInput(p: {
   disabled?: boolean;
   autoFocus?: boolean;
   label?: string;
+  located?: boolean; // seulement les lieux qui ont une position
 }) {
   const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(false); // sans frappe, le texte déjà là ne filtre pas la liste
   const [items, setItems] = useState<PlaceChoice[]>([]);
   const [available, setAvailable] = useState(true);
   const [importing, setImporting] = useState(false);
@@ -26,6 +35,8 @@ export function PlaceInput(p: {
   const [active, setActive] = useState(-1);
   const seq = useRef(0);
   const box = useRef<HTMLDivElement>(null);
+  const q = typed ? p.value.place : "";
+  const { located } = p;
 
   // Suggestions de la saisie en cours (200 ms après la dernière frappe ; seule la dernière réponse compte).
   useEffect(() => {
@@ -33,19 +44,19 @@ export function PlaceInput(p: {
     const n = ++seq.current;
     const t = window.setTimeout(() => {
       atelier
-        .places(p.value.place, 8)
+        .places(q)
         .then((r) => {
           if (n !== seq.current) return;
-          setItems(r.places);
+          setItems(located ? r.places.filter((c) => c.geo) : r.places);
           setAvailable(r.available);
           setImporting(r.importing);
           setError(r.error);
           setActive(-1);
         })
         .catch(() => {});
-    }, 200);
+    }, q ? 200 : 0);
     return () => window.clearTimeout(t);
-  }, [open, p.value.place, round]);
+  }, [open, q, located, round]);
 
   // Import en cours : les lieux apparaissent d'eux-mêmes à la fin.
   useEffect(() => {
@@ -68,6 +79,7 @@ export function PlaceInput(p: {
 
   const choose = (c: PlaceChoice) => {
     p.onChange({ place: c.place, geo: c.geo });
+    setTyped(false);
     setOpen(false);
   };
 
@@ -92,9 +104,14 @@ export function PlaceInput(p: {
           autoFocus={p.autoFocus}
           disabled={p.disabled}
           placeholder="Commune, lieu-dit, ville…"
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setTyped(false);
+            setOpen(true);
+          }}
+          onClick={() => setOpen(true)}
           onChange={(e) => {
             p.onChange({ place: e.target.value, geo: null });
+            setTyped(true);
             setOpen(true);
           }}
           onKeyDown={(e) => {
@@ -122,10 +139,10 @@ export function PlaceInput(p: {
       {open && (items.length > 0 || !available) && (
         <ul className="at-place-list" role="listbox">
           {items.map((c, i) => (
-            <li key={`${c.place}-${c.geo.lat}-${c.geo.lon}`} role="option" aria-selected={i === active}>
+            <li key={`${c.place}-${c.geo?.lat}-${c.geo?.lon}`} role="option" aria-selected={i === active}>
               <button type="button" className={i === active ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(c)}>
                 <span>{c.used ? c.place : c.label}</span>
-                {c.used && <span className="at-meta">{c.label !== c.place ? c.label : "récent"}</span>}
+                {c.used && <span className="at-meta">{about(c)}</span>}
               </button>
             </li>
           ))}

@@ -8,6 +8,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **GalWin, « Modifier le dossier », supprimer des photos** : le bouton « Supprimer », en haut du panneau de droite, vaut pour les photos sélectionnées ou pour la photo en grand. Elles quittent l'écran tout de suite et vont à la corbeille à « Enregistrer », avec leur RAW et leur XMP. Avant, « Voir le détail » permet de les rétablir ; après, « Annuler » ou la corbeille les remettent en place. (homelab#533)
 
+### Modifié
+
+- **GalWin, champs Lieu et fenêtre de la carte** : un clic dans le champ liste tous les lieux déjà nommés, dans l'atelier comme dans la bibliothèque, même si le champ est déjà rempli : les derniers choisis, puis les plus fréquents, une seule ligne par nom. À la frappe, ils passent avant les communes, sans tenir compte des majuscules, des accents ni de l'ordre des mots. Un lieu nommé sans position est proposé aussi. « Dater » a le même champ.
+
 ## 1.1.14 - 2026-12-30
 
 ### Ajouté

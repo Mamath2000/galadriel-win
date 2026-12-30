@@ -236,7 +236,7 @@ dossier d'origine** (les plus nombreuses d'abord, 4 photos de couverture). On ch
 [Modifier le dossier](#modifier-le-dossier).
 
 - **Date** à la précision connue : année, mois, jour ou heure (`1978`, `1978-08`, `1978-08-15`, `1978-08-15 14:30`).
-- **Lieu** : suggestions parmi les lieux déjà utilisés dans la bibliothèque, les plus fréquents d'abord.
+- **Lieu** : le même champ que dans l'[atelier](atelier.md), lieux déjà nommés puis communes ; seul le nom est écrit, sans position.
 - **Piste de date** : d'après les photos **datées du même dossier**, la précision commune à toutes (« du 1985-07-14 au
   1985-07-14 » donne `1985-07-14` ; deux mois différents d'une même année donnent l'année). Un bouton la reprend.
 - **Conserver** les dates déjà renseignées (par défaut) et / ou les lieux déjà renseignés (sinon ils sont remplacés).

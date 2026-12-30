@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..atelier.files import write_json_atomic
 from ..atelier.groups import Geo
-from .names import normalize
+from .names import matches, normalize
 
 MAX = 200
 
@@ -36,12 +36,9 @@ class RecentPlaces:
         return out
 
     def list(self, q: str = "", limit: int = 10) -> list[tuple[str, Geo]]:
-        """Lieux récents dont un mot commence par `q` (tous si `q` est vide), le plus récent d'abord."""
+        """Lieux récents qui répondent à `q` (tous si `q` est vide), le plus récent d'abord."""
         key = normalize(q)
-        items = [(i["place"], i["geo"]) for i in self._read()]
-        if key:
-            items = [(p, g) for p, g in items if f" {normalize(p)}".find(f" {key}") >= 0]
-        return items[:limit]
+        return [(i["place"], i["geo"]) for i in self._read() if matches(key, i["place"])][:limit]
 
     def add(self, place: str | None, geo: Geo | None) -> None:
         """Note un lieu choisi avec ses coordonnées (en tête de liste)."""

@@ -16,6 +16,12 @@ def normalize(name: str) -> str:
     return _SEP.sub(" ", s).strip()
 
 
+def matches(key: str, name: str) -> bool:
+    """Chaque mot de `key` (déjà normalisée) commence un mot du nom, dans n'importe quel ordre ; clé vide : tout nom."""
+    text = f" {normalize(name)}"
+    return all(f" {word}" in text for word in key.split())
+
+
 def prefix_bounds(prefix: str) -> tuple[str, str]:
     """Bornes d'une recherche par préfixe sur une clé normalisée (ASCII) : `clé >= début AND clé < fin`, ce qui utilise
     l'index de la clé, en SQLite comme en PostgreSQL (`neuv` → `neuv` .. `neuw`)."""

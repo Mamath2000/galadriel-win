@@ -352,9 +352,10 @@ lieu, les tags, l'EXIF conservé ou effacé, et les photos ; un point bleu marqu
 - **Ordre** (`#/atelier/groupe/<id>`) : l'ordre des photos du groupe, par glisser-déposer ou Alt+← →, qui donne les numéros des
   fichiers ; aperçu de la photo choisie et lien pour la retoucher.
 
-**Lieu et coordonnées GPS** : le champ Lieu propose, dès qu'on clique dedans, les **lieux récents** (choisis avec des
-coordonnées, gardés dans `instances/<id>/state/places.json`), puis à la frappe les lieux déjà utilisés (groupes de l'atelier,
-bibliothèque) et les lieux **GeoNames** hors ligne (« Neuville-de-Poitou — Vienne », « London — England, United
+**Lieu et coordonnées GPS** : le champ Lieu propose, dès qu'on clique dedans et même s'il est rempli, les **lieux déjà
+nommés**, une ligne par nom : les derniers choisis avec des coordonnées (gardés dans `instances/<id>/state/places.json`), puis
+ceux des groupes de l'atelier et de la bibliothèque, les plus fréquents d'abord. À la frappe, il garde ceux qui répondent (sans
+casse ni accents, mots dans n'importe quel ordre), puis ajoute les lieux **GeoNames** hors ligne (« Neuville-de-Poitou — Vienne », « London — England, United
 Kingdom »). Choisir une suggestion donne les coordonnées, marquées **GPS** dans le champ, écrites dans le fichier à
 l'export (`GPSLatitude` / `GPSLongitude`, relues comme le reste) et dans l'index. Un texte libre (« Chez Mamie ») reste
 possible : un lieu sans coordonnées, sans GPS. Modifier le texte après un choix retire les coordonnées, sauf si le point vient de la
@@ -654,6 +655,6 @@ France, puis les plus peuplés. Vérification en ligne de commande : `cd server 
 
 | Route | Rôle |
 |---|---|
-| `GET /api/atelier/places?q=&limit=` | Lieux récents, lieux déjà utilisés, puis GeoNames (`q` vide : les récents) ; `available` faux tant que GeoNames n'est pas importé ; `importing` et `error` : où en est l'import |
+| `GET /api/atelier/places?q=&limit=` | Lieux déjà nommés (`geo` nul sans position, `count` photos), puis `limit` lieux GeoNames (`q` vide : les déjà nommés) ; `available` faux tant que GeoNames n'est pas importé ; `importing` et `error` : où en est l'import |
 | `POST /api/atelier/places/import` | Télécharge et importe les lieux GeoNames en tâche de fond (`202`) |
 

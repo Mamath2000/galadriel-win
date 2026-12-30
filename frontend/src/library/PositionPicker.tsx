@@ -148,7 +148,7 @@ function Picker(p: PositionQuestion & { onAnswer: (v: { place: string; geo: Geo 
       <h2 id="pos-title">Choisir la position sur la carte</h2>
       <div className="pos-field">
         <span>{naming ? "Nom du lieu" : "Aller à"}</span>
-        <PlaceInput label={naming ? "Nom du lieu" : "Aller à un lieu"} value={{ place: text, geo: null }} onChange={choose} />
+        <PlaceInput label={naming ? "Nom du lieu" : "Aller à un lieu"} value={{ place: text, geo: null }} onChange={choose} located={!naming} />
       </div>
       <div ref={el} className="pos-map" aria-label="Carte : cliquer pour placer le repère" />
       <div className="dialog-actions">
