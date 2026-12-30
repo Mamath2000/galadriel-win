@@ -228,7 +228,7 @@ NEED_DEPLOY = @[ -n "$(DEPLOY_SSH)" ] && [ -n "$(DEPLOY_DIR)" ] || { echo "DEPLO
 docker-build: ## Construit l'image locale galadriel:latest (sans push)
 	bash docker-release.sh build
 
-docker-prune: ## Libère le disque : dist, anciennes images locales (garde latest, dev + version courante), images orphelines, cache buildx > 7 j
+docker-prune: ## Libère le disque : dist, anciennes images locales (garde latest, dev + version courante), images orphelines, cache buildx au-delà de 15 Go par builder
 	bash docker-release.sh prune
 
 hardened-pin: ## Affiche l'empreinte (digest) d'une image publiée, pour l'épingler dans un compose : make hardened-pin TAG=0.2.0 (défaut : latest)
