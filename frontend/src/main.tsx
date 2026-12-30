@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { Activation, activationToken } from "./auth/Activation";
-import { AuthGate } from "./auth/AuthProvider";
+import { AuthGate, useAuth } from "./auth/AuthProvider";
 import { watchSession } from "./auth/http";
 import { ownFieldErrors } from "./fieldErrors";
 import { NamedGallery } from "./gallery/NamedGallery";
 import { linkToken } from "./gallery/routes";
 import { ShareLinkGallery } from "./gallery/ShareLinkGallery";
 import { hostSetup, inHost, type SetupStatus } from "./library/hostWindow";
-import { useRoute } from "./router";
+import { href, useRoute } from "./router";
 import { Install } from "./settings/Install";
 import "./theme.css";
 
@@ -61,8 +61,14 @@ function HostRoot() {
   );
 }
 
-/** Connecté : la galerie d'un partage a sa propre coquille, sans rien de l'application. */
+/** Connecté : la galerie d'un partage a sa propre coquille, sans rien de l'application. Au lancement de GalWin (aucune
+ * adresse demandée), l'écran État, avec ce qui attend ; sur le site, Explorer. */
 function Signed() {
+  const { editor, isOwner } = useAuth();
+  // avant la première lecture de l'adresse par useRoute : Explorer ne s'affiche pas un instant
+  useState(() => {
+    if (editor && isOwner && !location.hash) history.replaceState(null, "", href({ name: "settings", section: "status" }));
+  });
   const route = useRoute();
   return route.name === "shared" ? <NamedGallery key={route.id} id={route.id} /> : <App />;
 }

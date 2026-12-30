@@ -37,6 +37,17 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Revoir un groupe | `#/atelier/groupe/<id>` | L'ordre de ses photos, qui donne les numéros des fichiers ; modifier ses propriétés |
 | Partagés avec moi | `#/mes-partages` | Les partages ouverts au compte, de son instance et des autres, avec leur origine (tous les rôles) : voir [Galerie de partage](#galerie-de-partage) |
 
+## État et lancement
+
+GalWin s'ouvre sur **Paramètres › État** (`#/parametres/etat`) ; le site, sur Explorer. Le logo du menu y ramène. En tête, **À faire** réunit ce qui
+attend, chaque carte menant à l'écran qui s'en occupe :
+
+- photos et vidéos de la boîte d'arrivée, fichiers des téléphones encore en route depuis le serveur, lots de l'Atelier ;
+- photos ou modifications à publier, publication en cours ou bloquée ;
+- serveur injoignable, index en erreur.
+
+« Tout est à jour » ne s'affiche qu'une fois tout vérifié. Dessous, les nombres : les vidéos y sont comptées à part des photos.
+
 ## Menu
 
 Le même sur tous les écrans (homelab#536), en trois groupes : **Regarder** (Explorer, Chronologie, Dossiers, Carte, Personnes),

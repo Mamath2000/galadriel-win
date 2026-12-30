@@ -30,6 +30,7 @@ from .db.core import (
 from .db.models import Album, AuditEvent, Favorite, Folder, LibraryOp, OpStatus, Photo, Share
 from .instance import Instance
 from .usage import Usage
+from .video import VIDEO_EXTS
 
 Source = Literal["account", "share", "mail", "sync", "file", "console"]
 
@@ -80,8 +81,12 @@ class Overview:
 
             valid = (Share.active.is_(True), or_(Share.expires_at.is_(None), Share.expires_at > now))
             link = or_(Share.secret_expires_at.is_(None), Share.secret_expires_at > now)
+            is_video = or_(*(func.lower(Photo.rel_path).like(f"%{ext}") for ext in sorted(VIDEO_EXTS)))
+            videos = count(Photo, is_video)
             library = {
-                "photos": count(Photo),
+                "photos": count(Photo) - videos,
+                "videos": videos,
+                "videos_size": s.scalar(select(func.sum(Photo.size)).where(is_video)) or 0,
                 "undated": count(Photo, Photo.year.is_(None)),
                 "favorites": count(Favorite),
                 "folders": count(Folder, Folder.rel_path != ""),

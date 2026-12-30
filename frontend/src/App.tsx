@@ -250,7 +250,7 @@ export default function App() {
           <Account />
         </main>
       ) : route.name === "settings" ? (
-        <Settings key={route.section} section={route.section} />
+        <Settings key={route.section} section={route.section} publication={publishes ? publication : null} />
       ) : route.name === "atelier" ? (
         <Lots />
       ) : route.name === "atelier-lot" ? (

@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ROLE_LABEL, type Profile } from "../auth/api";
 import { bytes, count } from "../format";
+import { Icon, type IconName } from "../icons";
 import { call, type ScanStatus } from "../library/api";
+import type { Publication } from "../library/usePublication";
 import { href } from "../router";
+import { Todo } from "./Todo";
 
 interface InboxInfo { lots: number; photos: number; receiving: number; size: number }
 interface UserRow { id: number | null; name: string | null; profile?: Profile; activated?: boolean; last_login_at?: string | null; phone?: string | null; phone_shares?: number; inbox: InboxInfo }
 type Part = "library" | "inbox" | "atelier" | "archive" | "state";
 interface StatusInfo {
-  library: { photos: number; undated: number; favorites: number; folders: number; albums: number; indexed_at: string | null };
+  library: { photos: number; videos: number; videos_size: number; undated: number; favorites: number; folders: number; albums: number; indexed_at: string | null };
   scan: ScanStatus;
   shares: { total: number; active: number; links: number; accesses: number; last_access_at: string | null };
   users: UserRow[];
@@ -26,8 +29,12 @@ const PARTS: [Part, string, string][] = [
 ];
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "Jamais");
 
-/** Paramètres › État : ce que contient l'instance, en nombres. */
-export function Status() {
+function Figure({ icon, label, n, children }: { icon: IconName; label: string; n: number; children: ReactNode }) {
+  return <div><dt><Icon name={icon} size={16} />{label}</dt><dd>{count(n)}</dd><span>{children}</span></div>;
+}
+
+/** Paramètres › État, et premier écran de GalWin : ce qui attend, puis ce que contient l'instance, en nombres. */
+export function Status({ publication }: { publication: Publication | null }) {
   const [data, setData] = useState<StatusInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(
@@ -51,15 +58,17 @@ export function Status() {
   const largest = Math.max(1, ...known);
   const scanErrors = scan.stats?.errors.length ?? 0;
   return (
-    <div className="st-stack">
+    <div className="st-stack st-status">
       {error && <p className="error" role="alert">{error}</p>}
       {data.backup_running && <div className="notice" role="status">Sauvegarde en cours : les modifications sont suspendues quelques minutes.</div>}
+      <Todo inbox={{ photos: waiting, receiving }} atelier={data.atelier} scan={scan} publication={publication} />
       <dl className="st-tiles">
-        <div><dt>Photos</dt><dd>{count(l.photos)}</dd><span>{count(l.folders)} dossiers · {count(l.albums)} albums · {count(l.favorites)} favoris</span></div>
-        <div><dt>À dater</dt><dd>{count(l.undated)}</dd><span>{l.undated ? <a href={href({ name: "undated" })}>Les dater</a> : "Toutes les photos ont une date"}</span></div>
-        <div><dt>Boîte d'arrivée</dt><dd>{count(waiting)}</dd><span>{receiving ? `${count(receiving)} fichiers en réception` : "photos à ouvrir dans l'Atelier"}</span></div>
-        <div><dt>Atelier</dt><dd>{count(data.atelier.photos)}</dd><span>photos dans {count(data.atelier.lots)} {data.atelier.lots > 1 ? "lots" : "lot"}</span></div>
-        <div><dt>Partages actifs</dt><dd>{count(s.active)}</dd><span>{count(s.links)} par lien secret · {count(s.accesses)} accès{s.last_access_at ? `, dernier le ${when(s.last_access_at)}` : ""}</span></div>
+        <Figure icon="photo" label="Photos" n={l.photos}>{count(l.folders)} dossiers · {count(l.albums)} albums · {count(l.favorites)} favoris</Figure>
+        <Figure icon="video" label="Vidéos" n={l.videos}>{l.videos ? bytes(l.videos_size) : "Aucune dans la bibliothèque"}</Figure>
+        <Figure icon="undated" label="À dater" n={l.undated}>{l.undated ? <a href={href({ name: "undated" })}>Les dater</a> : "Tout est daté"}</Figure>
+        <Figure icon="received" label="Boîte d'arrivée" n={waiting}>{receiving ? `${count(receiving)} fichiers en réception` : "photos et vidéos à ouvrir dans l'Atelier"}</Figure>
+        <Figure icon="atelier" label="Atelier" n={data.atelier.photos}>{data.atelier.lots ? `photos et vidéos dans ${count(data.atelier.lots)} ${data.atelier.lots > 1 ? "lots" : "lot"}` : "Aucun lot ouvert"}</Figure>
+        <Figure icon="shares" label="Partages actifs" n={s.active}>{count(s.links)} par lien secret · {count(s.accesses)} accès{s.last_access_at ? `, dernier le ${when(s.last_access_at)}` : ""}</Figure>
       </dl>
       <div className="st-cols">
         <section className="acc-list" aria-labelledby="st-users">

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.audit import record
 from app.auth.sessions import utcnow
 from app.db.core import Mail, MailStatus, SyncDevice, SyncFolder, SyncRequest, SyncRequestStatus, User
-from app.db.models import LibraryOp, OpStatus
+from app.db.models import Folder, LibraryOp, OpStatus, Photo
 from app.main import create_app
 
 
@@ -51,6 +51,19 @@ def test_status_counts_per_user(settings):
     assert rows["test-owner"]["inbox"]["photos"] == 0 and rows[None]["inbox"]["photos"] == 1
     assert body["library"]["photos"] == 0 and body["shares"]["total"] == 0 and body["atelier"]["lots"] == 0
     assert body["storage"]["total"] > 0
+
+
+def test_status_counts_videos_apart(settings):
+    app = create_app(settings)
+    owner = authed(app)
+    with inst(app).db.session() as s:
+        folder = Folder(rel_path="2024", name="2024")
+        s.add(folder)
+        s.flush()
+        for i, name in enumerate(("a.jpg", "b.mp4", "c.MOV", "mp4.jpg")):
+            s.add(Photo(uid=f"{i:016x}", rel_path=f"2024/{name}", folder_id=folder.id, size=10, mtime_ns=0))
+    library = owner.get("/api/settings/status").json()["library"]
+    assert (library["photos"], library["videos"], library["videos_size"]) == (2, 2, 20)
 
 
 def test_log_gathers_and_filters_without_leaking(settings):

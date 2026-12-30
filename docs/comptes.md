@@ -64,7 +64,7 @@ Ce qui concerne la photothèque est dans ses **Paramètres**, pour le propriéta
 | **Utilisateurs** | Comptes et rôles (ci-dessus) | `/api/users` |
 | **Sécurité** | [Double authentification](#double-authentification) obligatoire, durée des appareils de confiance | `GET` / `PUT /api/settings/security` |
 | **Synchro mobile** | Activer la synchro, voir et retirer les téléphones de chacun | `GET` / `PUT /api/settings/sync` |
-| **État** | Photos, à dater, atelier, partages ; photos en attente par utilisateur ; espace occupé (mesuré en tâche de fond) | `GET /api/settings/status` |
+| **État** | [À faire](interface.md#état-et-lancement) ; photos, vidéos, à dater, atelier, partages ; photos en attente par utilisateur ; espace occupé (mesuré en tâche de fond) | `GET /api/settings/status` |
 | **Journal** | Comptes, partages et accès, e-mails, synchro, actions de la console, opérations en échec ; filtre par type et « Erreurs seulement » | `GET /api/settings/log?source=…&errors=true` |
 
 Le journal ne montre jamais le contenu d'un e-mail.
