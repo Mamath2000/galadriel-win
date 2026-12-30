@@ -1,13 +1,24 @@
 import type { LatLng, Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef, useState } from "react";
 import { href } from "../router";
-import { fmt, library, photos, type Box, type MapCluster, type MapData } from "./api";
+import { fmt, library, photos, type Box, type MapCluster, type MapData, type MapFolder } from "./api";
+import { Icon } from "../icons";
 import { background, loadLeaflet, wrap, type Leaflet } from "./leaflet";
 import { PhotoGrid } from "./PhotoGrid";
 import "./map.css";
 
 const MAX_ZOOM = 18;
 const MARK = 60; // côté d'une vignette (px), voir map.css ; le serveur espace les zones de 72
+
+type Zone = { box: Box; count?: number };
+
+/** La vue, gardée dans l'historique du navigateur : au retour d'un dossier, la carte se rouvre où on l'a laissée. */
+interface Kept {
+  center: [number, number];
+  zoom: number;
+  zone: Zone | null;
+}
+const kept = (): Kept | null => (history.state as { map?: Kept } | null)?.map ?? null;
 
 function visible(map: LeafletMap): Box {
   const b = map.getBounds();
@@ -53,7 +64,7 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
   const [view, setView] = useState(0); // incrémenté quand la vue change
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zone, setZone] = useState<{ box: Box; count?: number } | null>(null); // ses photos, dans le panneau
+  const [zone, setZone] = useState<Zone | null>(() => kept()?.zone ?? null); // ses photos et leurs dossiers, dans le panneau
   const marks = useRef(new Map<string, Marker>());
 
   useEffect(() => {
@@ -69,7 +80,10 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
           maxBounds: [[-85, -Infinity], [85, Infinity]],
           maxBoundsViscosity: 1,
           zoomControl: false,
-        }).setView([25, 10], box.clientWidth < 700 ? 1 : 2);
+        });
+        const back = kept();
+        if (back) map.setView(back.center, back.zoom);
+        else map.setView([25, 10], box.clientWidth < 700 ? 1 : 2);
         L.control.zoom({ zoomInTitle: "Zoomer", zoomOutTitle: "Dézoomer" }).addTo(map);
         background(L).addTo(map);
         map.on("moveend", () => setView((v) => v + 1));
@@ -82,11 +96,11 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
         setReady({ L, map });
       })
       .catch(() => live && setError("La carte n'a pas pu être chargée."));
-    const kept = marks.current;
+    const posed = marks.current;
     return () => {
       live = false;
       clean?.();
-      kept.clear();
+      posed.clear();
     };
   }, []);
 
@@ -103,7 +117,19 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
     return () => stop.abort();
   }, [ready, view, year, version]);
 
-  useEffect(() => setZone(null), [year]);
+  const shownYear = useRef(year);
+  useEffect(() => {
+    if (shownYear.current === year) return;
+    shownYear.current = year;
+    setZone(null);
+  }, [year]);
+
+  useEffect(() => {
+    // la visionneuse a sa propre entrée dans l'historique ; une autre adresse est celle de l'écran suivant
+    if (!ready || !location.hash.startsWith("#/carte") || location.hash.includes("photo=")) return;
+    const { lat, lng } = ready.map.getCenter();
+    history.replaceState({ map: { center: [lat, lng], zoom: ready.map.getZoom(), zone } satisfies Kept }, "");
+  }, [ready, view, zone, year]);
 
   // Les vignettes déjà posées restent en place : seules celles qui changent sont retirées ou ajoutées.
   useEffect(() => {
@@ -167,10 +193,51 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
               <h2>{zone.count ? photos(zone.count) : "Photos affichées"}</h2>
               <button className="btn small" onClick={() => setZone(null)}>Fermer</button>
             </div>
+            <ZoneFolders box={zone.box} year={year} version={version} />
             <PhotoGrid filter={{ box: zone.box, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
           </aside>
         )}
       </div>
     </main>
+  );
+}
+
+const FIRST = 5; // dossiers montrés avant « Tous les dossiers »
+
+/** Les dossiers où sont rangées les photos de la zone, les plus fournis d'abord ; un clic ouvre le dossier. */
+function ZoneFolders({ box, year, version }: { box: Box; year?: number; version: number }) {
+  const [folders, setFolders] = useState<MapFolder[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const stop = new AbortController();
+    setFolders([]);
+    setError(null);
+    setAll(false);
+    library
+      .mapFolders(box, year, stop.signal)
+      .then(setFolders)
+      .catch((e) => !stop.signal.aborted && setError((e as Error).message));
+    return () => stop.abort();
+  }, [box, year, version]);
+
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!folders.length) return null;
+  return (
+    <nav className="map-folders" aria-label="Dossiers de ces photos">
+      <h3>{folders.length > 1 ? `${fmt(folders.length)} dossiers` : "Dossier"}</h3>
+      {(all ? folders : folders.slice(0, FIRST)).map((f) => (
+        <a key={f.id} href={href({ name: "folder", id: f.id })} title={`Ouvrir ${f.rel_path || "Bibliothèque"}`}>
+          <Icon name="folders" size={16} />
+          <span className="name">{f.name || "Bibliothèque"}</span>
+          <span className="n">{photos(f.count)}</span>
+        </a>
+      ))}
+      {!all && folders.length > FIRST && (
+        <button className="btn small" onClick={() => setAll(true)}>
+          Tous les dossiers ({fmt(folders.length)})
+        </button>
+      )}
+    </nav>
   );
 }

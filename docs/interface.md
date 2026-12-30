@@ -122,6 +122,8 @@ une miniature et le nombre de photos.
 - **Zoomer** divise les zones, jusqu'à la position exacte. Un clic sur une zone s'en approche ; si ses photos sont toutes au même
   endroit (commune choisie à la main, par exemple), il ouvre leur liste à côté de la carte.
 - **Voir les photos affichées** ouvre la liste de toutes les photos de la vue ; un clic sur l'une d'elles ouvre la visionneuse.
+- **Dossiers** : au-dessus de ces photos, les dossiers où elles sont rangées, les plus fournis d'abord ; un clic ouvre le dossier. Le retour
+  arrière ramène à la carte au même endroit, liste ouverte.
 - **Année** : facultative ; seules les années qui ont des photos localisées sont proposées. Sans choix, les photos sans date y sont aussi.
 - En haut, le nombre de photos sur la carte et de celles qui n'ont pas de position (un lieu écrit sans coordonnées n'y suffit pas).
 - **Partages** : pas de carte, et la recherche par zone y est refusée : elle ferait retrouver un lieu exact masqué.

@@ -530,6 +530,28 @@ def create_router(
             "clusters": clusters.cluster(points, zoom),
         }
 
+    @w.get("/map/folders")
+    def map_folders(
+        request: Request,
+        bbox: str = Query(description="zone de la carte : sud,ouest,nord,est"),
+        year: int | None = None,
+    ):
+        """Dossiers qui contiennent directement les photos d'une zone, avec le nombre de ces photos, les plus fournis
+        d'abord."""
+        n = func.count(Photo.id)
+        with db.session() as s:
+            where = [_in_box(_box(bbox)), *vis(request, s)]
+            if year is not None:
+                where.append(Photo.year == year)
+            rows = s.execute(
+                select(Folder.id, Folder.name, Folder.rel_path, n)
+                .join(Photo, Photo.folder_id == Folder.id)
+                .where(*where)
+                .group_by(Folder.id)
+                .order_by(n.desc(), Folder.rel_path)
+            ).all()
+        return [{"id": i, "name": name, "rel_path": rel, "count": c} for i, name, rel, c in rows]
+
     @r.get("/photos")
     def photos(
         request: Request,

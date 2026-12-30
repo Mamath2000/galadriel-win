@@ -7,6 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **Carte** : sur le site et dans GalWin, un nouvel écran part de la carte du monde et montre où il y a des photos, avec une miniature et leur nombre par zone. Plus on zoome, plus les zones se divisent et se placent précisément. Un clic s'approche de la zone, ou montre ses photos quand elles sont toutes au même endroit ; « Voir les photos affichées » les montre à tout moment. On peut se limiter à une année. Pas de carte dans les partages. (homelab#405)
+- **Carte, dossiers des photos** : à côté des photos d'une zone, la liste des dossiers où elles sont rangées, avec leur nombre ; un clic ouvre le dossier. Le retour arrière du navigateur ramène à la carte, au même endroit. (homelab#405)
 - **GalWin s'ouvre sur l'écran État**, en pleine page, avec en tête « À faire » : photos arrivées dans la boîte d'arrivée ou en route depuis les téléphones, lots de l'Atelier, photos à publier, serveur injoignable. Chaque carte mène à l'écran concerné, et le logo du menu ramène à État. Le site s'ouvre toujours sur Explorer.
 - **État** : les vidéos sont comptées à part des photos, avec leur taille.
 - **Chronologie** : un bouton au-dessus de la frise inverse l'ordre des mois, décembre en premier ; le choix est gardé dans le navigateur. Dans chaque dossier, les photos restent dans l'ordre chronologique.

@@ -70,6 +70,14 @@ export interface MapData {
   clusters: MapCluster[];
 }
 
+/** Dossier qui contient des photos d'une zone, et leur nombre. */
+export interface MapFolder {
+  id: number;
+  name: string;
+  rel_path: string;
+  count: number;
+}
+
 const boxParam = (b: Box) => [b.south, b.west, b.north, b.east].join(",");
 
 export interface SearchResult extends PhotoPage {
@@ -348,6 +356,8 @@ export const library = {
     const q = filterParams({ box, year }, new URLSearchParams({ zoom: String(zoom) }));
     return call<MapData>(`/api/library/map?${q}`, { signal });
   },
+  mapFolders: (box: Box, year?: number, signal?: AbortSignal) =>
+    call<MapFolder[]>(`/api/library/map/folders?${filterParams({ box, year }, new URLSearchParams())}`, { signal }),
   tags: () => call<TagInfo[]>("/api/library/tags"),
   albums: (sort: "name" | "count" | "recent" = "name") => call<AlbumInfo[]>(`/api/library/albums?sort=${sort}`),
   album: (id: number) => call<AlbumInfo>(`/api/library/albums/${id}`),

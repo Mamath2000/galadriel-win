@@ -20,12 +20,12 @@ def client(paths, settings):
     paths.library.mkdir(parents=True, exist_ok=True)
     app = create_app(settings)
     with inst(app).db.session() as s:
-        root = Folder(rel_path="", name="")
-        s.add(root)
+        root, trip = Folder(rel_path="", name=""), Folder(rel_path="1985/Voyage", name="Voyage")
+        s.add_all([root, trip])
         s.flush()
 
-        def add(rel, year, at):
-            p = Photo(uid=photo_id(PurePosixPath(rel)), rel_path=rel, folder_id=root.id, size=1, mtime_ns=1)
+        def add(rel, year, at, folder=root):
+            p = Photo(uid=photo_id(PurePosixPath(rel)), rel_path=rel, folder_id=folder.id, size=1, mtime_ns=1)
             when = datetime(year, 1, 1) if year else None
             p.set_date(when, DatePrecision.YEAR if year else None, DateSource.EXIF)
             p.lat, p.lon = at or (None, None)
@@ -33,8 +33,8 @@ def client(paths, settings):
 
         for i in range(3):
             add(f"p{i}.jpg", 1970, PARIS)
-        add("v.jpg", 1985, VERSAILLES)
-        add("s.jpg", 1985, SYDNEY)
+        add("v.jpg", 1985, VERSAILLES, trip)
+        add("s.jpg", 1985, SYDNEY, trip)
         add("undated.jpg", None, SYDNEY)
         add("nowhere.jpg", 1970, None)
     return authed(app)
@@ -75,10 +75,20 @@ def test_photos_of_a_zone(client):
     assert count("-40,150,-30,-170") == 2  # à travers le méridien 180
 
 
+def test_folders_of_a_zone(client):
+    def folders(q):
+        return [(f["rel_path"], f["count"]) for f in client.get(f"/api/library/map/folders?bbox={q}").json()]
+
+    assert folders("48,2,49,3") == [("", 3), ("1985/Voyage", 1)]
+    assert folders("48,2,49,3&year=1985") == [("1985/Voyage", 1)]
+    assert folders("0,0,1,1") == []
+
+
 @pytest.mark.parametrize("bbox", ["", "1,2,3", "a,b,c,d", "nan,0,1,1", "10,0,-10,5", "0,-200,1,1"])
 def test_bad_zone(client, bbox):
     assert client.get(f"/api/library/map?zoom=2&bbox={bbox}").status_code == 422
     assert client.get(f"/api/library/photos?bbox={bbox}").status_code == 422
+    assert client.get(f"/api/library/map/folders?bbox={bbox}").status_code == 422
 
 
 def test_marks_never_overlap_and_nothing_is_lost():

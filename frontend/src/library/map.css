@@ -22,6 +22,14 @@
 .map-photos-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 10px; background: var(--surface); }
 .map-photos-head h2 { margin: 0; font-size: 18px; }
 .map-photos-head .btn { padding: 0 10px; }
+.map-folders { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.map-folders h3 { margin: 0 0 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.map-folders a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card); font-size: 14px; }
+.map-folders a:hover { border-color: var(--accent); }
+.map-folders .icon { flex: none; color: var(--muted); }
+.map-folders .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.map-folders .n { flex: none; font-size: 12px; color: var(--muted); }
+.map-folders .btn { align-self: flex-start; padding: 0 10px; }
 @media (max-width: 900px) {
   .map-bar { padding: 10px 16px; }
   .map-tools { margin-left: 0; gap: 8px; flex-wrap: nowrap; }
