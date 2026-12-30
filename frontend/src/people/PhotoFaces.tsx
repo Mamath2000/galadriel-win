@@ -15,6 +15,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface PhotoFaces extends Faces {
   shown: boolean;
   toggle: () => void;
+  /** Personnes privilégiées sur cette photo (`favour`), null si on ne l'a pas demandé. */
+  among: number[] | null;
+  /** Cherche de nouveau qui sont les visages sans nom sûr, parmi ces personnes d'abord ; vaut tant que la photo est affichée. */
+  favour: (people: number[]) => void;
   /** En passant à la photo suivante (« Modifier le dossier ») : les noms sûrs affichés sont acceptés. `failed` : la photo
    * n'est plus à l'écran, c'est à l'appelant de dire l'échec. */
   accept: (failed: (why: string) => void) => void;
@@ -28,6 +32,8 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
   const [selected, select] = useState<number | null>(null);
   const [shown, setShown] = useState(() => store.get(KEY) !== "0");
   const [turn, setTurn] = useState(0); // relire maintenant
+  const [favoured, setFavoured] = useState<{ uid: string; people: number[] } | null>(null);
+  const among = favoured && favoured.uid === uid ? favoured.people : null;
   const now = useRef(uid);
   now.current = uid;
   const named = useRef(onNamed);
@@ -36,6 +42,7 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
   useEffect(() => {
     select(null);
     setError(null);
+    setFavoured(null);
   }, [uid]);
 
   useEffect(() => {
@@ -44,7 +51,7 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
     let timer = 0;
     const tick = async () => {
       try {
-        const look = await people.photo(uid);
+        const look = await people.photo(uid, among ?? []);
         if (!live) return;
         setState({ uid, rev, look });
         if (look.status === "waiting") timer = window.setTimeout(tick, 700);
@@ -57,7 +64,7 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
       live = false;
       window.clearTimeout(timer);
     };
-  }, [uid, rev, turn]);
+  }, [uid, rev, turn, among]);
 
   const run = useCallback(async (what: () => Promise<unknown>) => {
     const at = now.current;
@@ -109,6 +116,8 @@ export function usePhotoFaces(uid: string | null, rev: number, onNamed: () => vo
     ignore: (f) => void act({ kind: f.excluded ? "restore" : "exclude", faces: [f.id] }),
     search: () => uid && void run(() => people.analyze({ uids: [uid] })),
     shown,
+    among,
+    favour: (ids) => uid && setFavoured({ uid, people: ids }),
     toggle: () => {
       store.set(KEY, shown ? "0" : "1");
       setShown(!shown);
@@ -157,9 +166,9 @@ export function PhotoFrames({ img, ready, faces, disabled = false }: { img: Reac
   );
 }
 
-/** `accepted` : voir `FacePanel`. */
-export function PhotoPeople({ faces, accepted }: { faces: PhotoFaces; accepted?: string }) {
-  return <FacePanel photo={WHOLE} faces={faces} disabled={false} library accepted={accepted} />;
+/** `accepted`, `first` : voir `FacePanel`. */
+export function PhotoPeople({ faces, accepted, first }: { faces: PhotoFaces; accepted?: string; first?: string[] }) {
+  return <FacePanel photo={WHOLE} faces={faces} disabled={false} library accepted={accepted} first={first} />;
 }
 
 /** Affiche ou masque les cadres ; le choix est gardé. Absent quand il n'y a pas de cadre. */

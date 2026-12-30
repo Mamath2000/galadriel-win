@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -83,16 +83,17 @@ def create_router(people: People, db: Database) -> APIRouter:
         return people.atelier.detect(_photo(uid))
 
     @r.get("/photos/{uid}")
-    def photo(uid: str):
+    def photo(uid: str, among: Annotated[list[int] | None, Query(max_length=1000)] = None):
         """Visages d'une photo de la bibliothèque, cadres dans le repère de l'image affichée. Ne lance aucune analyse :
-        `status` `new` si elle n'en a pas eu."""
+        `status` `new` si elle n'en a pas eu. `among` : personnes (celles du dossier) à proposer d'abord aux visages
+        sans nom sûr ; rien n'est enregistré."""
         with db.session() as s:
             row = s.execute(
                 select(Photo.id, Photo.rel_path, Photo.size, Photo.mtime_ns).where(Photo.uid == uid)
             ).one_or_none()
         if row is None:
             raise HTTPException(404, "photo introuvable")
-        return people.look(row)
+        return people.look(row, among or ())
 
     @r.get("/persons/{person_id}")
     def person(person_id: int):

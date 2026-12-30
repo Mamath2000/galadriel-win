@@ -58,6 +58,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   const [formRev, setFormRev] = useState(0); // les champs du panneau repartent de l'état des photos
   const [list, setList] = useState(() => store.get("gal.edit.view") === "list");
   const [big, setBig] = useState<string | null>(null);
+  const bigNow = useRef(big);
+  bigNow.current = big;
   const [drag, setDrag] = useState(false);
   const [over, setOver] = useState<{ folder?: Key | "new"; at?: number } | null>(null);
   const [review, setReview] = useState(false);
@@ -142,6 +144,22 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   });
   const muted = !!big && !!desk?.all.has(big) && desk.show(big).off; // coupée ici, même si ce n'est pas encore enregistré
   const faces: PhotoFaces = muted && read.look ? { ...read, look: { ...read.look, status: "off" } } : read;
+
+  /** Personnes confirmées sur les photos lues ici, la plus présente d'abord. */
+  const known = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const u of desk?.all.keys() ?? []) for (const name of desk!.show(u).names) seen.set(name, (seen.get(name) ?? 0) + 1);
+    return [...seen].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  }, [desk]);
+  const favour = async () => {
+    const uid = big;
+    try {
+      const { people: all } = await people.overview();
+      if (uid === bigNow.current) faces.favour(all.filter((x) => known.includes(x.name)).map((x) => x.id));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   /** `form` : les champs du panneau sont à relire (tout sauf une saisie faite dans ces champs). */
   const change = useCallback(
@@ -596,6 +614,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   orderable={orderable}
                   busy={busy}
                   faces={big ? faces : null}
+                  known={known}
+                  onFavour={() => void favour()}
                   accepted={shown.at(-1)?.photo.uid === big ? "Accepté par « Terminer »" : "Accepté en passant à la suivante"}
                   analyzing={running}
                   onAnalyze={(on) => void analyze(on)}

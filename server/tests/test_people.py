@@ -552,6 +552,36 @@ def test_sure_names_accepted_on_the_seen_photo_only(world):
     assert see_photo(world, "m2.jpg")["faces"][0]["state"] == "auto" and world.names("m2.jpg") == set()
 
 
+def test_the_people_of_the_folder_are_proposed_first(world):
+    """Bouton « parmi les personnes du dossier » : un visage peu ressemblant reçoit leur nom, comme douteux ; les noms
+    confirmés, sûrs ou refusés ne changent pas, et rien n'est enregistré."""
+    faint = [vector("paul", 32, 3.5), vector("luc", 31)]  # trop loin de Paul pour lui être proposé d'habitude
+    boxes = [(0.1, 0.2, 0.2, 0.3), (0.4, 0.2, 0.2, 0.3)]
+    world.analyze("Plage")
+    for name, who in (("p1.jpg", "Paul"), ("l1.jpg", "Luc")):
+        world.act("attach", groups=[world.group_of(name)["id"]], name=who)
+    found = [Found(b, 0.9, v, b"\xff\xd8vignette") for b, v in zip(boxes, faint, strict=True)]
+    FakeEngine.faces, before = (lambda self, path, rotate=0: found), FakeEngine.faces
+    try:
+        far, luc = identify(world, "m1.jpg")["faces"]
+    finally:
+        FakeEngine.faces = before
+    ids = {p["name"]: p["id"] for p in world.see()["people"]}
+    assert far["person"] is None and (luc["state"], luc["person"]["name"]) == ("auto", "Luc")
+
+    def favour(*people: str) -> list[dict]:
+        r = world.client.get(f"/api/people/photos/{world.uid('m1.jpg')}", params={"among": [ids[p] for p in people]})
+        assert r.status_code == 200, r.text
+        return r.json()["faces"]
+
+    assert favour("Paul", "Luc") == [{**far, "state": "guess", "person": {"id": ids["Paul"], "name": "Paul"}}, luc]
+    assert favour("Luc") == [far, luc]  # Luc est déjà sur la photo
+    assert see_photo(world, "m1.jpg")["faces"] == [far, luc]
+    world.act("name", faces=[far["id"]], person=ids["Paul"])
+    world.act("detach", groups=[see_photo(world, "m1.jpg")["faces"][0]["group"]])
+    assert favour("Paul", "Luc")[0]["person"] is None  # « ce n'est pas elle » est retenu
+
+
 def test_a_photo_that_cannot_be_identified_says_why(world, monkeypatch):
     del FakeEngine.shown["p1.jpg"]
     assert identify(world, "p1.jpg")["error"] == "photo illisible"

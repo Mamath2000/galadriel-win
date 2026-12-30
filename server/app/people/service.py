@@ -35,6 +35,7 @@ log = logging.getLogger("galadriel.people")
 BATCH = 300  # photos entre deux regroupements : ce qui est fait reste acquis si l'analyse est arrêtée
 SAME_FACE = 0.6  # après une nouvelle détection : ressemblance qui fait reconnaître le même visage de la même photo
 GUESS = 0.28  # au-dessous de THRESHOLD : un nom est proposé, pas rattaché
+AMONG = 0.2  # au-dessous de GUESS : proposé quand on ne cherche que parmi les personnes d'un dossier
 MARGIN = 0.04  # avance exigée sur la deuxième personne la plus ressemblante
 OVERLAP = 0.1  # part tolérée de photos où la personne est déjà confirmée sur un autre visage
 CHUNK = 500
@@ -873,8 +874,9 @@ class People:
         out["names"] = self._names_status(len({p for p, _ in (*add, *remove)}))
         return out
 
-    def look(self, row) -> dict:
-        """Visages d'une photo de la bibliothèque (`_look`) ; `off` : détection coupée, restent les noms gardés."""
+    def look(self, row, among: Iterable[int] = ()) -> dict:
+        """Visages d'une photo de la bibliothèque (`_look`) ; `off` : détection coupée, restent les noms gardés.
+        `among` : personnes à privilégier (`_favour`)."""
         out = self._look(row)
         if self.store.empty():
             return out
@@ -885,7 +887,55 @@ class People:
             return {**out, "status": "off", "error": None, "faces": named}
         if out["status"] == "done" and not all(f["excluded"] or f["group"] for f in out["faces"]):
             return {**out, "status": "new", "faces": []}  # réactivée : ses visages attendent la prochaine analyse
+        if among and out["status"] == "done":
+            with self.store.tx() as c:
+                self._favour(c, out["faces"], set(among))
         return out
+
+    def _favour(self, c: sqlite3.Connection, faces: list[dict], among: set[int]) -> None:
+        """Visages d'une photo sans nom, ou au nom douteux : celle des personnes `among` qui ressemble le plus à chacun
+        lui est proposée, toujours comme douteuse. Un nom confirmé ou sûr ne change pas. Rien n'est enregistré."""
+        todo = {f["id"]: f for f in faces if not f["excluded"] and f["state"] in (None, "guess")}
+        taken = {f["person"]["id"] for f in faces if f["id"] not in todo and f["person"]}
+        groups: dict[int, list[sqlite3.Row]] = defaultdict(list)
+        for r in c.execute(
+            "SELECT f.id, f.grp, f.vector, n.id who, n.name FROM face f JOIN grp g ON g.id = f.grp"
+            " JOIN person n ON n.id = g.person WHERE g.state = 'confirmed'"
+        ):
+            if r["who"] in among and r["who"] not in taken:
+                groups[r["grp"]].append(r)
+        if not todo or not groups:
+            return
+        marks = _marks(list(todo))
+        vectors = {
+            r["id"]: np.frombuffer(r["vector"], np.float32)
+            for r in c.execute(f"SELECT id, vector FROM face WHERE id IN ({marks})", list(todo))
+        }
+        no = {(r["face"], r["person"]) for r in c.execute("SELECT face, person FROM refusal")}
+        # Séparé par l'utilisateur d'un groupe de cette personne ; un visage à nommer est son propre nœud (négatif).
+        node = {r["id"]: g for g, members in groups.items() for r in members} | {f: -f for f in todo}
+        for a, b in self._apart_pairs(c, node):
+            if min(a, b) < 0 < max(a, b):
+                no.add((-min(a, b), groups[max(a, b)][0]["who"]))
+        sums = np.array([np.sum([np.frombuffer(r["vector"], np.float32) for r in m], axis=0) for m in groups.values()])
+        counts = np.array([len(m) for m in groups.values()], np.float32)
+        sim = cluster.similarity(np.array([vectors[f] for f in todo]), np.ones(len(todo), np.float32), sums, counts)
+        ranked = sorted(
+            (-float(sim[i, j]), f, m[0]["who"], m[0]["name"])
+            for i, f in enumerate(todo)
+            for j, m in enumerate(groups.values())
+            if sim[i, j] >= AMONG and (f, m[0]["who"]) not in no
+        )
+        found: dict[int, dict] = {}
+        for _, f, who, name in ranked:  # une personne n'est qu'une fois sur une photo : au plus ressemblant
+            if f not in found and who not in taken:
+                found[f] = {"id": who, "name": name}
+                taken.add(who)
+        for f, face in todo.items():
+            if f in found:
+                face |= {"state": "guess", "person": found[f]}
+            elif face["person"] and face["person"]["id"] in taken:
+                face |= {"state": None, "person": None}
 
     def _look(self, row) -> dict:
         """Visages d'une photo de la bibliothèque (`row` : `id`, `rel_path`, `size`, `mtime_ns`) et ce qu'on sait d'eux,

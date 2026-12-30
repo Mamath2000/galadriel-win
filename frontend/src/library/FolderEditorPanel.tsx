@@ -197,6 +197,8 @@ export function EditorPanel(p: {
   orderable: boolean;
   busy: boolean;
   faces: PhotoFaces | null; // visages de la photo en grand
+  known: string[]; // personnes déjà identifiées dans le dossier
+  onFavour: () => void; // chercher d'abord parmi elles qui est sur la photo en grand
   accepted: string; // ce qui accepte leurs noms sûrs
   analyzing: boolean;
   onAnalyze: (uids: string[]) => void;
@@ -217,6 +219,10 @@ export function EditorPanel(p: {
   const cuts = all.filter((s) => s.off).length;
   const todo = all.filter((s) => s.todo);
   const ready = todo.filter((s) => !s.photo.detection.off).map((s) => s.photo.uid); // coupée dans les fichiers : enregistrer d'abord
+  const seen = p.faces && !cuts && p.faces.look?.status === "done" ? p.faces.look.faces.filter((f) => !f.excluded) : [];
+  const unsure = seen.filter((f) => f.state === null || f.state === "guess");
+  const among = p.faces?.among;
+  const hits = among ? unsure.filter((f) => f.person && among.includes(f.person.id)).length : 0;
   const people = new Map<string, number>();
   for (const s of all) for (const name of s.names) people.set(name, (people.get(name) ?? 0) + 1);
 
@@ -369,6 +375,25 @@ export function EditorPanel(p: {
         title="Détection des personnes"
         kind={cuts && cuts < n ? "mixed" : "same"}
         text={cuts === n ? "coupée" : cuts ? `coupée sur ${cuts} des ${n} photos` : "activée"}
+        tools={
+          seen.length > 0 && (
+            <button
+              className={`fe-pencil${among ? " on" : ""}`}
+              aria-label="Chercher parmi les personnes du dossier"
+              title={
+                !p.known.length
+                  ? "Personne n'est encore identifié dans ce dossier"
+                  : !unsure.length
+                    ? "Tous les visages de cette photo ont déjà un nom sûr"
+                    : "Chercher de nouveau qui est sur cette photo, parmi les personnes du dossier d'abord. Les noms confirmés ou sûrs ne changent pas."
+              }
+              disabled={p.busy || p.analyzing || !p.known.length || !unsure.length}
+              onClick={p.onFavour}
+            >
+              <Icon><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5" /></Icon>
+            </button>
+          )
+        }
       >
         {(close) => (
           <div className="fe-links">
@@ -394,7 +419,12 @@ export function EditorPanel(p: {
         {todo.length > ready.length && <span className="at-meta">{ready.length ? `${todo.length - ready.length} de plus après « Enregistrer »` : "Analyse possible après « Enregistrer »"} : leur détection était coupée.</span>}
         {p.faces && !cuts && (p.faces.error || (p.faces.look?.status === "done" && p.faces.look.faces.length > 0)) && (
           <>
-            <PhotoPeople faces={p.faces} accepted={p.accepted} />
+            {among && unsure.length > 0 && (
+              <span className="at-meta" role="status">
+                {hits ? `${hits > 1 ? `${hits} noms proposés` : "1 nom proposé"} parmi les personnes du dossier, à confirmer.` : "Aucune personne du dossier ne ressemble aux visages sans nom sûr."}
+              </span>
+            )}
+            <PhotoPeople faces={p.faces} accepted={p.accepted} first={p.known} />
             <span className="at-meta">Un nom accepté est écrit tout de suite, sans attendre « Enregistrer ». Il s'annule dans Personnes.</span>
           </>
         )}

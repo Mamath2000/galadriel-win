@@ -157,8 +157,8 @@ export function FaceFrames({ photo, faces, disabled }: { photo: Placed; faces: F
 }
 
 /** `library` : photo de la bibliothèque. `accepted` : ce qui accepte les noms sûrs ; sans lui (visionneuse), un nom proposé
- * se confirme toujours d'un clic. */
-export function FacePanel({ photo, faces, disabled, library = false, accepted }: { photo: Placed; faces: Faces; disabled: boolean; library?: boolean; accepted?: string }) {
+ * se confirme toujours d'un clic. `first` : noms des personnes du dossier, proposés avant les autres. */
+export function FacePanel({ photo, faces, disabled, library = false, accepted, first }: { photo: Placed; faces: Faces; disabled: boolean; library?: boolean; accepted?: string; first?: string[] }) {
   const { look } = faces;
   const [known, setKnown] = useState<PersonInfo[]>([]);
   useEffect(() => {
@@ -209,7 +209,7 @@ export function FacePanel({ photo, faces, disabled, library = false, accepted }:
             </button>
             {open && (
               <div className="ppl-choose" ref={reveal} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), faces.select(null))}>
-                <PersonPicker ask="C'est :" people={known} busy={false} onPick={(who) => void faces.act({ kind: "name", faces: [f.id], ...who })} />
+                <PersonPicker ask="C'est :" people={known} first={first} busy={false} onPick={(who) => void faces.act({ kind: "name", faces: [f.id], ...who })} />
               </div>
             )}
           </div>

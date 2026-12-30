@@ -116,7 +116,8 @@
 .fe-value.none { color: var(--muted); }
 .fe-value.mixed { color: var(--text-2); font-style: italic; }
 .fe-pencil { flex: none; width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-3); border-radius: 7px; background: none; cursor: pointer; }
-.fe-pencil:hover, .fe-pencil.on { border-color: var(--accent); color: var(--accent); }
+.fe-pencil:disabled { opacity: .4; cursor: default; }
+.fe-pencil:hover:not(:disabled), .fe-pencil.on { border-color: var(--accent); color: var(--accent); }
 /* plusieurs boutons : la valeur passe dessous */
 .fe-field-head.wide { flex-wrap: wrap; }
 .fe-field-head.wide h3 { flex: 1; }

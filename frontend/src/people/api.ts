@@ -97,8 +97,8 @@ export const people = {
   poll: () => call<Overview>("/api/people", { headers: { "X-Galadriel-Background": "1" } }),
   job: () => call<Job>("/api/people/job", { headers: { "X-Galadriel-Background": "1" } }),
   look: (photo: string) => call<Look>(`/api/people/atelier/${photo}`),
-  /** Visages d'une photo de la bibliothèque. */
-  photo: (uid: string) => call<Look>(`/api/people/photos/${uid}`),
+  /** Visages d'une photo de la bibliothèque. `among` : personnes à proposer d'abord aux visages sans nom sûr. */
+  photo: (uid: string, among: number[] = []) => call<Look>(`/api/people/photos/${uid}${among.length ? `?${among.map((id) => `among=${id}`).join("&")}` : ""}`),
   detect: (photo: string) => call<Look>(`/api/people/atelier/${photo}/detect`, { method: "POST" }),
   person: (id: number) => call<Person>(`/api/people/persons/${id}`),
   groups: (lone: boolean) => call<Group[]>(`/api/people/groups?lone=${lone}`),

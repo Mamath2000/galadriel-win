@@ -52,6 +52,7 @@
 .ppl-picker { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 14px; border-top: 1px solid var(--line-2); }
 .ppl-picker label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
 .ppl-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.ppl-chips-title { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 .ppl-chip { padding: 4px 14px 4px 5px; }
 .ppl-chip img { border-radius: 50%; object-fit: cover; }
 
