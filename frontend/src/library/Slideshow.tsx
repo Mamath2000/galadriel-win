@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { formatDate, type PhotoDetail, type PhotoItem } from "./api";
 import { store } from "./folderParts";
 import { useSource } from "./source";
 import { hostFullscreen } from "./hostWindow";
+import { SlideshowMap, type Spot } from "./SlideshowMap";
 import "./slideshow.css";
 import { VideoSlide } from "../video";
 
@@ -43,6 +44,7 @@ interface SlideshowActions {
 const SlideshowContext = createContext<SlideshowActions | null>(null);
 const PAGE_SIZE = 500;
 const DURATIONS = [3, 5, 8, 15] as const;
+const MAX_ZOOM = 1.18; // mouvement marqué
 
 function shuffle(items: PhotoItem[]): PhotoItem[] {
   const shuffled = [...items];
@@ -97,6 +99,10 @@ function savedMotion(): Motion {
   return value === "light" || value === "marked" ? value : "none";
 }
 
+function savedMap(): boolean {
+  return store.get("gal.show.map") === "true";
+}
+
 function kenBurnsStyle(uid: string, motion: Motion, duration: Duration, playing: boolean): KenBurnsStyle | null {
   if (motion === "none") return null;
   let hash = 2166136261;
@@ -105,7 +111,7 @@ function kenBurnsStyle(uid: string, motion: Motion, duration: Duration, playing:
   }
   const value = hash >>> 0;
   const distance = motion === "light" ? 1.5 : 3;
-  const scale = motion === "light" ? 1.08 : 1.18;
+  const scale = motion === "light" ? 1.08 : MAX_ZOOM;
   const zoomIn = (value & 4) === 0;
   return {
     "--kb-from": String(zoomIn ? 1 : scale),
@@ -115,6 +121,25 @@ function kenBurnsStyle(uid: string, motion: Motion, duration: Duration, playing:
     animationDuration: `${duration}s`,
     animationPlayState: playing ? "running" : "paused",
   };
+}
+
+/** Photo en mouvement, dessinée dans un canvas : une seule texture à agrandir. Une `<img>` animée est découpée en tuiles par
+ * le navigateur, et leurs jointures apparaissaient en traits fins sur la photo. */
+function MovingPhoto({ image, label, style }: { image: HTMLImageElement; label: string; style: KenBurnsStyle }) {
+  const el = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const canvas = el.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    // Taille à l'écran, au plus fort du zoom ; celle de l'écran et non de la fenêtre, le plein écran s'ouvrant en même temps.
+    const fit = Math.min(screen.width / image.naturalWidth, screen.height / image.naturalHeight);
+    const scale = Math.min(1, fit * devicePixelRatio * MAX_ZOOM);
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  }, [image]);
+  return <canvas ref={el} className="ken-burns" role="img" aria-label={label} style={style} />;
 }
 
 function isAbort(error: unknown): boolean {
@@ -364,8 +389,10 @@ function Slideshow({
   close: () => void;
   client: ReturnType<typeof useSource>["client"];
 }) {
+  const mapAllowed = !useSource().share?.hideGps; // partage sans lieu exact : ni carte ni interrupteur
   const [playing, setPlaying] = useState(true);
-  const [displayedUid, setDisplayedUid] = useState<string | null>(null);
+  const [displayed, setDisplayed] = useState<{ uid: string; image: HTMLImageElement } | null>(null);
+  const displayedUid = displayed?.uid ?? null;
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -374,6 +401,8 @@ function Slideshow({
   const [motion, setMotion] = useState<Motion>(savedMotion);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [loop, setLoop] = useState(savedLoop);
+  const [mapOn, setMapOn] = useState(savedMap);
+  const [spot, setSpot] = useState<Spot | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const inactivityTimer = useRef<number | null>(null);
@@ -623,6 +652,14 @@ function Slideshow({
     };
   }, [client, session.uid]);
 
+  // La carte change avec la photo, pas avant : elle garde l'ancienne position pendant le chargement.
+  useEffect(() => {
+    if (displayedUid !== session.uid) return;
+    if (detail?.uid === session.uid) {
+      setSpot(detail.lat !== null && detail.lon !== null ? { lat: detail.lat, lon: detail.lon } : null);
+    } else if (detailError) setSpot(null);
+  }, [detail, detailError, displayedUid, session.uid]);
+
   useEffect(() => {
     if (!session.items.length || currentIndex < 0 || !hasMore(session)) return;
     // Random draws over the whole list: fetch every page in the background, not only near the end.
@@ -637,7 +674,7 @@ function Slideshow({
     image.onload = () => {
       if (!live || sessionRef.current.uid !== session.uid) return;
       failures.current = 0;
-      setDisplayedUid(session.uid);
+      setDisplayed({ uid: session.uid, image });
     };
     image.onerror = () => {
       if (!live || sessionRef.current.uid !== session.uid) return;
@@ -786,6 +823,11 @@ function Slideshow({
     store.set("gal.show.loop", String(checked));
   };
 
+  const changeMap = (checked: boolean) => {
+    setMapOn(checked);
+    store.set("gal.show.map", String(checked));
+  };
+
   const photoItem: PhotoItem | null = current
     ? detail
       ? { ...detail, folder_id: detail.folder.id, folder: detail.folder.name }
@@ -862,14 +904,15 @@ function Slideshow({
             onEnded={() => navigate(1)}
             onFail={() => setUnplayable(session.uid)}
           />
-        ) : displayedUid ? (
-          <img
-            key={displayedUid}
-            className={imageMotion ? "ken-burns" : undefined}
-            src={client.image(displayedUid)}
-            alt={detail?.description ?? detail?.file_name ?? ""}
-            style={imageMotion ?? undefined}
+        ) : displayed && imageMotion ? (
+          <MovingPhoto
+            key={displayed.uid}
+            image={displayed.image}
+            label={detail?.description ?? detail?.file_name ?? "Photo"}
+            style={imageMotion}
           />
+        ) : displayed ? (
+          <img key={displayed.uid} src={client.image(displayed.uid)} alt={detail?.description ?? detail?.file_name ?? ""} />
         ) : (
           <span className="slideshow-loading">Chargement…</span>
         )}
@@ -888,6 +931,8 @@ function Slideshow({
           <span aria-hidden="true">›</span>
         </button>
       </div>
+
+      {mapAllowed && mapOn && <SlideshowMap spot={spot} />}
 
       <span className="slideshow-count" aria-hidden="true">
         {currentIndex >= 0 ? `${currentIndex + 1} / ${hasMore(session) ? `${session.items.length}+` : session.items.length}` : "…"}
@@ -954,6 +999,12 @@ function Slideshow({
           <input type="checkbox" checked={loop} onChange={(event) => changeLoop(event.target.checked)} />
           Boucler
         </label>
+        {mapAllowed && (
+          <label className="slideshow-switch">
+            <input type="checkbox" role="switch" checked={mapOn} onChange={(event) => changeMap(event.target.checked)} />
+            Minimap
+          </label>
+        )}
         {wakeLockActive && (
           <span className="slideshow-wake">
             <span aria-hidden="true" />

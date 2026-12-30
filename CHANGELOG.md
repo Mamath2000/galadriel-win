@@ -7,6 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **Documentation** : captures d'écran du site, de GalWin et de la console, faites avec une famille et des photos inventées ; `make captures` les refait. (homelab#383)
+- **Présentation, minimap** : un interrupteur « Minimap » dans la barre de réglages affiche en haut à gauche une petite carte de l'endroit où la photo a été prise. Elle suit les photos, reste à l'écran quand les réglages se masquent et s'efface pour une photo sans position GPS. Le choix est gardé dans le navigateur. Pas de minimap dans un partage qui masque le lieu exact.
 
 ### Modifié
 
@@ -14,6 +15,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
+- **Présentation, effet de mouvement** : des traits fins, verticaux et horizontaux, pouvaient apparaître sur la photo pendant le zoom.
 - **État** : « Dernière photo indexée » affichait l'heure avec le décalage du fuseau en trop (une heure en hiver, deux en été).
 
 ## 1.1.11 - 2026-12-30
