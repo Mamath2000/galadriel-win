@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import time
+from datetime import UTC, datetime
+
+import pytest
 from conftest import authed, inst
 from PIL import Image
 from sqlalchemy import select
@@ -64,6 +68,32 @@ def test_status_counts_videos_apart(settings):
             s.add(Photo(uid=f"{i:016x}", rel_path=f"2024/{name}", folder_id=folder.id, size=10, mtime_ns=0))
     library = owner.get("/api/settings/status").json()["library"]
     assert (library["photos"], library["videos"], library["videos_size"]) == (2, 2, 20)
+
+
+@pytest.fixture
+def paris_time():
+    """Serveur à l'heure de Paris ; sous Windows, sans tzset, le fuseau du poste reste en place."""
+    if not hasattr(time, "tzset"):
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Europe/Paris")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def test_status_gives_the_index_time_in_utc(settings, paris_time):
+    app = create_app(settings)
+    owner = authed(app)
+    at = datetime(2024, 7, 1, 12, 0)  # heure locale, comme l'écrit le scanner
+    with inst(app).db.session() as s:
+        folder = Folder(rel_path="2024", name="2024")
+        s.add(folder)
+        s.flush()
+        s.add(Photo(uid="0" * 16, rel_path="2024/a.jpg", folder_id=folder.id, size=10, mtime_ns=0, indexed_at=at))
+    got = owner.get("/api/settings/status").json()["library"]["indexed_at"]
+    assert datetime.fromisoformat(got) == at.astimezone(UTC)
 
 
 def test_log_gathers_and_filters_without_leaking(settings):

@@ -52,7 +52,7 @@ MAILS = {
 
 
 def _utc(at: datetime | None, *, local: bool = False) -> str | None:
-    """Les dates de la base commune sont en UTC, celles de l'audit et des opérations à l'heure du serveur."""
+    """Dates de la base commune : en UTC ; de l'audit, des opérations et de l'index : à l'heure du serveur."""
     if at is None:
         return None
     return (at.astimezone(UTC) if local else at.replace(tzinfo=UTC)).isoformat(timespec="seconds")
@@ -91,7 +91,7 @@ class Overview:
                 "favorites": count(Favorite),
                 "folders": count(Folder, Folder.rel_path != ""),
                 "albums": count(Album),
-                "indexed_at": _utc(s.scalar(select(func.max(Photo.indexed_at)))),
+                "indexed_at": _utc(s.scalar(select(func.max(Photo.indexed_at))), local=True),
             }
             shares = {
                 "total": count(Share),
