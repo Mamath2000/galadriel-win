@@ -483,7 +483,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .vw-val { font-size: 15px; color: var(--text); }
 .vw-val.muted { color: var(--muted); }
 .vw-desc { white-space: pre-wrap; line-height: 1.45; }
-.vw-map { position: relative; height: 180px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-3); background: var(--field); }
+.vw-map { isolation: isolate; position: relative; height: 180px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-3); background: var(--field); }
 .vw-map-view { position: absolute; inset: 0; }
 .vw-map-link { position: absolute; inset: 0 0 20px 0; z-index: 500; }
 .vw-map .leaflet-control-attribution { font-size: 10px; }

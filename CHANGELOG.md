@@ -15,6 +15,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **Du plus récent au plus ancien** : les dossiers datés (arborescence et sous-dossiers, partages compris) et les années de la Chronologie. Les dossiers sans date viennent après, par ordre alphabétique. L'ordre des photos ne change pas.
 
+### Corrigé
+
+- **Éditeur de photo** : la petite carte de la visionneuse ne recouvre plus le champ Lieu.
+
 ## 1.1.9 - 2026-12-30
 
 ### Corrigé

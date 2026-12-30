@@ -380,7 +380,7 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
               <MapIcon />
             </button>
           </div>
-          <span className="pe-hint">Les coordonnées viennent du lieu choisi (GeoNames) ; une photo qui a déjà son GPS le garde.</span>
+          <span className="pe-hint">Les coordonnées viennent du lieu choisi (GeoNames), sauf si la photo a déjà son GPS, ou du point choisi sur la carte.</span>
         </div>
 
         <label className="pe-f">
