@@ -18,7 +18,7 @@ export type Route =
   | { name: "years" }
   | { name: "year"; year: number }
   | { name: "timeline"; year?: number; month?: number; filter?: TimelineFilter }
-  | { name: "map"; year?: number } // carte du monde (site, homelab#405)
+  | { name: "map"; year?: number } // carte du monde (homelab#405)
   | { name: "undated" }
   | { name: "search"; q: string }
   | { name: "folder"; id: number }

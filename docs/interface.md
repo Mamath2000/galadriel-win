@@ -21,7 +21,7 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Explorer | `#/explorer` | Décennies puis années : 4 photos, nombre de photos, frise des 12 mois. Sur grand écran, chaque année est à sa place dans la décennie (une année manquante laisse un vide) |
 | Mois d'une année | `#/explorer/1977` | Les 12 mois (vides en pointillés), plus « Mois inconnu » pour les photos datées de l'année seulement |
 | Chronologie | `#/chronologie/1977[/7][?filtre=…]` | Voir ci-dessous |
-| Carte | `#/carte[?annee=1977]` | Site seulement : voir ci-dessous |
+| Carte | `#/carte[?annee=1977]` | Voir ci-dessous |
 | Recherche | `#/recherche?q=…` | Ce que la requête a compris, suggestions (années, dossiers, tags), photos trouvées. Syntaxe : [Recherche](bibliotheque.md#recherche) |
 | Dossiers | `#/dossiers`, `#/dossier/<id>` | Voir ci-dessous |
 | Tag | `#/tag/<id>` | Photos d'un tag |
@@ -116,7 +116,7 @@ Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant pro
 
 ## Carte
 
-Sur le site seulement (homelab#405). La carte du monde montre les photos qui ont des coordonnées GPS, regroupées par zone :
+Sur le site et dans GalWin (homelab#405). La carte du monde montre les photos qui ont des coordonnées GPS, regroupées par zone :
 une miniature et le nombre de photos.
 
 - **Zoomer** divise les zones, jusqu'à la position exacte. Un clic sur une zone s'en approche ; si ses photos sont toutes au même

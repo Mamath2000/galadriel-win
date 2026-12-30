@@ -59,7 +59,7 @@ export function Menu(p: Props) {
         { label: "Explorer", icon: "explorer", route: { name: "years" }, match: ["years", "year"], n: p.summary?.total },
         { label: "Chronologie", icon: "timeline", route: { name: "timeline" }, match: ["timeline"] },
         { label: "Dossiers", icon: "folders", route: { name: "folders" }, match: ["folders", "folder"] },
-        ...(editor ? [] : [{ label: "Carte", icon: "map", route: { name: "map" }, match: ["map"] } satisfies Entry]),
+        { label: "Carte", icon: "map", route: { name: "map" }, match: ["map"] },
         ...(canEdit ? [{ label: "Personnes", icon: "people", route: { name: "people" }, match: ["people"] } satisfies Entry] : []),
       ],
     },
