@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.14 - 2026-12-30
+
 ### Ajouté
 
 - **GalWin, « Modifier le dossier », photo en grand** : en nommant ou en changeant un visage, les personnes déjà identifiées dans le dossier sont proposées en premier, la plus présente d'abord. Un bouton à côté du crayon de « Détection des personnes » cherche de nouveau qui est sur la photo, parmi ces personnes d'abord : les visages sans nom, ou au nom douteux, reçoivent le nom de celle qui leur ressemble le plus, à confirmer par « Oui ». Un nom confirmé ou sûr ne change pas. (homelab#533)
