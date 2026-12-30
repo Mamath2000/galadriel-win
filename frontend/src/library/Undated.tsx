@@ -112,7 +112,7 @@ export function Undated({ version, onChanged }: { version: number; onChanged: ()
                   ))}
                 </span>
                 <span className="ud-info">
-                  <span className="ud-name">{g.name || "Archives"}</span>
+                  <span className="ud-name">{g.name || "Bibliothèque"}</span>
                   <span className="ud-path">{g.rel_path}</span>
                   <span>{photos(g.count)}</span>
                   {g.hint && <span className="ud-hint">Piste : {g.hint.proposal}</span>}
@@ -129,7 +129,7 @@ export function Undated({ version, onChanged }: { version: number; onChanged: ()
             <button className="btn" onClick={() => (setCurrent(null), setSelected(new Set()))}>
               ← Tous les dossiers
             </button>
-            <h2>{group.rel_path || "Archives"}</h2>
+            <h2>{group.rel_path || "Bibliothèque"}</h2>
             <span className="muted">{photos(group.count)}</span>
             <span className="grow" />
             {canEdit && (
@@ -153,7 +153,7 @@ export function Undated({ version, onChanged }: { version: number; onChanged: ()
       {dialog && group && (
         <BatchDialog
           title="Dater"
-          scope={dialog === "selection" ? "La sélection" : `Tout le dossier « ${group.name || "Archives"} », photos sans date`}
+          scope={dialog === "selection" ? "La sélection" : `Tout le dossier « ${group.name || "Bibliothèque"} », photos sans date`}
           count={dialog === "selection" ? selected.size : group.count}
           target={dialog === "selection" ? { uids: [...selected] } : { folder: group.folder_id, direct: true }}
           hint={hintOf(group)}

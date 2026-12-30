@@ -10,7 +10,7 @@ const weight = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e
 const total = (list: TrashEntry[]) => list.reduce((n, e) => n + e.count, 0);
 
 /** Le dossier d'où vient une photo, et la fiche d'une disparue. */
-const folder = (p: TrashPhoto) => p.rel.split("/").slice(0, -1).join("/") || "Archives";
+const folder = (p: TrashPhoto) => p.rel.split("/").slice(0, -1).join("/") || "Bibliothèque";
 const card = (p: TrashPhoto) =>
   p.taken_at === undefined
     ? folder(p)

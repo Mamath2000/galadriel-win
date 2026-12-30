@@ -397,7 +397,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
         <header className="fe-head">
           <div className="fe-name">
             <h1 id="fe-title">Modifier le dossier</h1>
-            {root && <div className="at-meta">{[root.name || "Archives", photos(root.folders.reduce((n, f) => n + f.count, root.count)).toLowerCase()].join(", ")}</div>}
+            {root && <div className="at-meta">{[root.name || "Bibliothèque", photos(root.folders.reduce((n, f) => n + f.count, root.count)).toLowerCase()].join(", ")}</div>}
           </div>
           <div className="seg fe-mode" role="radiogroup" aria-label="Affichage">
             {[false, true].map((v) => (
@@ -428,7 +428,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         />
                       )}
                       <button aria-pressed={f.key === open} onClick={() => void show(f.key)}>
-                        {f.fresh ? "Ouvrir" : f.name || "Archives"} <span>{fmt(desk.count(f.key))}</span>
+                        {f.fresh ? "Ouvrir" : f.name || "Bibliothèque"} <span>{fmt(desk.count(f.key))}</span>
                         {desk.folderIsOff(f.key) && <span className="fe-cut">détection coupée</span>}
                       </button>
                       {f.fresh && (
@@ -712,7 +712,7 @@ function foldersChanged(d: Desk): { id: string; title: string; text: string; rev
       .filter((f) => f.key in d.plan.folderOff)
       .map((f) => ({
         id: `off ${f.key}`,
-        title: f.name || "Archives",
+        title: f.name || "Bibliothèque",
         text: `Détection des personnes ${d.plan.folderOff[f.key] ? "coupée" : "activée"} pour le dossier`,
         revert: (x: Desk) => {
           const { [f.key]: _gone, ...folderOff } = x.plan.folderOff;

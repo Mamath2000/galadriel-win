@@ -443,7 +443,7 @@ export function EditorPanel(p: {
         <label className="fe-field">
           Sous-dossier
           <select className="at-input" value={String(p.open)} onChange={(e) => p.onPut(desk.folders.find((f) => String(f.key) === e.target.value)?.key ?? "new")}>
-            {desk.folders.map((f) => <option key={f.key} value={String(f.key)}>{f.path ? f.name : f.name || "Archives"}</option>)}
+            {desk.folders.map((f) => <option key={f.key} value={String(f.key)}>{f.path ? f.name : f.name || "Bibliothèque"}</option>)}
             <option value="new">Nouveau sous-dossier…</option>
           </select>
         </label>

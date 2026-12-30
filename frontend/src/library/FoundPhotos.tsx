@@ -8,7 +8,7 @@ import "./ops.css";
 const FIRST = 24; // vignettes montrées avant « Tout afficher »
 
 const base = (rel: string) => rel.split("/").pop() ?? rel;
-const parent = (rel: string) => rel.split("/").slice(0, -1).join("/") || "Archives";
+const parent = (rel: string) => rel.split("/").slice(0, -1).join("/") || "Bibliothèque";
 /** Ce que la visionneuse attend d'une liste ; elle lit le reste (date, lieu…) elle-même. */
 const item = (p: FoundPhoto): PhotoItem => ({
   uid: p.uid, name: base(p.rel), taken_at: null, precision: null, width: null, height: null, folder_id: 0, folder: parent(p.rel),

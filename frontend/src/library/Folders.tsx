@@ -181,7 +181,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     if (!detail) return;
     const ok = await askConfirm({
       title: `Retirer le tag « ${t.name} » ?`,
-      text: `${t.count > 1 ? `${t.count} photos du dossier « ${detail.name || "Archives"} » le perdent` : `Une photo du dossier « ${detail.name || "Archives"} » le perd`}. Les fichiers seront modifiés.`,
+      text: `${t.count > 1 ? `${t.count} photos du dossier « ${detail.name || "Bibliothèque"} » le perdent` : `Une photo du dossier « ${detail.name || "Bibliothèque"} » le perd`}. Les fichiers seront modifiés.`,
       action: "Retirer le tag",
       danger: true,
     });
@@ -189,7 +189,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   };
 
   const range = detail ? dateRange(detail) : "";
-  const title = detail ? detail.name || "Archives" : "";
+  const title = detail ? detail.name || "Bibliothèque" : "";
 
   return (
     <div className="body">
@@ -204,7 +204,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
             <nav className="breadcrumb" aria-label="Fil d'Ariane">
               {detail.breadcrumb.map((b) => (
                 <span key={b.id}>
-                  <a href={href({ name: "folder", id: b.id })}>{b.name || "Archives"}</a>
+                  <a href={href({ name: "folder", id: b.id })}>{b.name || "Bibliothèque"}</a>
                   <span aria-hidden="true"> › </span>
                 </span>
               ))}

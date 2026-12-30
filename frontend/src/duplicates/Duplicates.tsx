@@ -17,7 +17,7 @@ const MAX = 95;
 const MIN_KEY = "galadriel.duplicates.min";
 const savedMin = () => Math.min(MAX, Math.max(MIN, Number(store.get(MIN_KEY)) || 60));
 const base = (rel: string) => rel.split("/").pop() ?? rel;
-const parent = (rel: string) => rel.split("/").slice(0, -1).join("/") || "Archives";
+const parent = (rel: string) => rel.split("/").slice(0, -1).join("/") || "Bibliothèque";
 const weight = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil(n / 1e3)} ko`).replace(".", ",");
 const count = (n: number) => (n === 0 ? "Aucun doublon possible" : n === 1 ? "1 doublon possible" : `${fmt(n)} doublons possibles`);
 const keyOf = (p: Pair) => p.photos.map((x) => x.uid).join("-");

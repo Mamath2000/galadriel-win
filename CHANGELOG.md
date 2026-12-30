@@ -17,6 +17,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **Du plus récent au plus ancien** : les dossiers datés (arborescence et sous-dossiers, partages compris) et les années de la Chronologie. Les dossiers sans date viennent après, par ordre alphabétique. L'ordre des photos ne change pas.
 - **Corbeille** : les suppressions d'une ou deux photos s'affichent côte à côte, sur autant de colonnes que la largeur le permet.
+- **« Bibliothèque » au lieu d'« Archives »** : la racine de la bibliothèque porte ce nom sur tous les écrans (Dossiers, Doublons, À dater, Corbeille, Partages, Personnes). « Archives » faisait penser au dossier des originaux. Aucun dossier n'est renommé sur le disque, et un partage déjà créé garde son nom.
 
 ### Corrigé
 

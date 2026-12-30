@@ -48,7 +48,7 @@ function Stranded({ list, busy, onRemove }: { list: Share[]; busy: boolean; onRe
       <ul className="share-stranded">
         {list.map((s) => (
           <li key={s.id}>
-            {s.name} <span className="hint">{[...s.folders.map((f) => f.rel_path || "Archives"), ...s.tags.map((t) => t.name)].join(" · ")}</span>
+            {s.name} <span className="hint">{[...s.folders.map((f) => f.rel_path || "Bibliothèque"), ...s.tags.map((t) => t.name)].join(" · ")}</span>
           </li>
         ))}
       </ul>
@@ -158,7 +158,7 @@ export function Shares() {
               </div>
               <div className="share-chips">
                 {s.folders.map((f) => (
-                  <span key={`f${f.id}`} className="scope-chip plain"><span className="kind">Dossier</span> {f.rel_path || "Archives"} <span className="n">{fmt(f.count)}</span></span>
+                  <span key={`f${f.id}`} className="scope-chip plain"><span className="kind">Dossier</span> {f.rel_path || "Bibliothèque"} <span className="n">{fmt(f.count)}</span></span>
                 ))}
                 {s.tags.map((t) => (
                   <span key={`t${t.id}`} className="scope-chip plain"><span className="kind">Tag</span> {t.name} <span className="n">{fmt(t.count)}</span></span>

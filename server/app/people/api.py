@@ -133,7 +133,7 @@ def create_router(people: People, db: Database) -> APIRouter:
                     raise HTTPException(404, "dossier introuvable")
                 cond = in_folder(s, folder.id)
                 ids = list(s.scalars(select(Photo.id).where(*([cond] if cond is not None else []))))
-                label = folder.name or "Archives"
+                label = folder.name or "Bibliothèque"
             else:
                 ids = list(s.scalars(select(Photo.id).where(Photo.uid.in_(target.uids))))
                 if len(ids) != len(set(target.uids)):

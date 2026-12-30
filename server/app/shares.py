@@ -326,7 +326,7 @@ class Shares:
         folders = []
         for f in s.scalars(select(Folder).where(Folder.id.in_(scope.folder_ids)).order_by(Folder.rel_path)):
             n = s.scalar(select(func.count()).select_from(Photo).where(*Scope(True, (f.id,)).where(s))) or 0
-            folders.append({"id": f.id, "rel_path": f.rel_path, "name": f.name or "Archives", "count": n})
+            folders.append({"id": f.id, "rel_path": f.rel_path, "name": f.name or "Bibliothèque", "count": n})
         tags = []
         for t in s.scalars(select(Tag).where(Tag.id.in_(scope.tag_ids)).order_by(Tag.category, Tag.name)):
             n = s.scalar(select(func.count()).select_from(PhotoTag).where(PhotoTag.tag_id == t.id)) or 0

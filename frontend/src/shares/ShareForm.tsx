@@ -48,7 +48,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
     const wanted = local.find((f) => f.id === asked.current);
     if (wanted) {
       const there = now.here(wanted);
-      setName((n) => n || wanted.name || "Archives");
+      setName((n) => n || wanted.name || "Bibliothèque");
       setAbsent(there ? null : wanted.rel_path);
       if (there) {
         setPickedFolders((all) => (all.includes(there.id) ? all : [...all, there.id]));
@@ -188,7 +188,7 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
     }
   };
 
-  const flabel = (f: { rel_path: string }) => f.rel_path || "Archives (toute la bibliothèque)";
+  const flabel = (f: { rel_path: string }) => f.rel_path || "Bibliothèque (entière)";
   if (!loaded)
     return (
       <main className="page shares-page">
@@ -247,8 +247,8 @@ export function ShareForm({ id, folder }: { id?: string; folder?: number }) {
               <div className="share-publish" role="status">
                 <span>
                   {missing.some((f) => f.rel_path === absent)
-                    ? `« ${absent || "Archives"} » n'est pas encore publié : le serveur n'a pas ses photos, personne ne pourrait les voir. Publiez-le, puis revenez ici.`
-                    : `Le serveur ne montre pas encore « ${absent || "Archives"} ». S'il vient d'être publié, il est en train de le ranger : actualisez dans un instant.`}
+                    ? `« ${absent || "Bibliothèque"} » n'est pas encore publié : le serveur n'a pas ses photos, personne ne pourrait les voir. Publiez-le, puis revenez ici.`
+                    : `Le serveur ne montre pas encore « ${absent || "Bibliothèque"} ». S'il vient d'être publié, il est en train de le ranger : actualisez dans un instant.`}
                 </span>
                 <div className="row">
                   <a className="btn small" href={href({ name: "publish" })}>Publier…</a>

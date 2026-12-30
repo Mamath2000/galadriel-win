@@ -111,7 +111,7 @@ export function OpDialog(p: {
   };
 
   const title = TITLES[p.kind];
-  const label = (f: FolderInfo) => f.rel_path || "Archives (racine)";
+  const label = (f: FolderInfo) => f.rel_path || "Bibliothèque (racine)";
   const shown = preview?.sample.slice(0, 8) ?? [];
 
   return (
@@ -129,7 +129,7 @@ export function OpDialog(p: {
       >
         <h2 id="op-title">{title}</h2>
         <p className="dialog-sub">
-          {p.kind === "delete_photos" || p.kind === "move_photos" ? `${photos(p.uids?.length ?? 0)} sélectionnée(s). ` : `« ${p.folder.rel_path || "Archives"} ». `}
+          {p.kind === "delete_photos" || p.kind === "move_photos" ? `${photos(p.uids?.length ?? 0)} sélectionnée(s). ` : `« ${p.folder.rel_path || "Bibliothèque"} ». `}
           {SUBS[p.kind]}
         </p>
         {needsName && (
