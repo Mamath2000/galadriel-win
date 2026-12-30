@@ -142,27 +142,35 @@ export function People({ view }: { view?: PeopleView }) {
         </a>
       </SidePanel>
 
-      <main className="page">
+      <main className="page ppl-page">
         {info && <Progress info={info} onStop={() => void people.stop()} />}
         {error && <p className="error">{error}</p>}
-        {message && (
-          <div className="toast" role="status">
-            {message}
-            {info?.undo && (
-              <button className="undo" disabled={busy} onClick={() => run(people.undo)}>
-                Annuler
-              </button>
-            )}
-            <button aria-label="Fermer" onClick={() => setMessage(null)}>
-              ×
-            </button>
-          </div>
-        )}
         {info && !info.analyzed && !info.job.running ? (
           <Start />
         ) : info && ready ? (
           <Content key={String(current)} shown={ready} info={info} busy={busy} act={act} />
         ) : null}
+        {/* Hors du flux : ces messages vont et viennent sans décaler les groupes. */}
+        <div className="ppl-float">
+          {info?.names.writing && info.names.pending > 0 && (
+            <p className="ppl-note" role="status">
+              Noms en cours d'écriture dans {photos(info.names.pending).toLowerCase()}…
+            </p>
+          )}
+          {message && (
+            <div className="toast" role="status">
+              {message}
+              {info?.undo && (
+                <button className="undo" disabled={busy} onClick={() => run(people.undo)}>
+                  Annuler
+                </button>
+              )}
+              <button aria-label="Fermer" onClick={() => setMessage(null)}>
+                ×
+              </button>
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );
@@ -219,11 +227,6 @@ function Progress({ info, onStop }: { info: Overview; onStop: () => void }) {
           {job.off > 0 && `, ${photos(job.off).toLowerCase()} laissée${job.off > 1 ? "s" : ""} de côté : détection coupée`}
           {job.stopped && ", arrêtée avant la fin"}
           {job.failed > 0 && `. ${photos(job.failed)} illisible${job.failed > 1 ? "s" : ""} : ${job.failed_examples.join(" ; ")}`}.
-        </p>
-      )}
-      {names.writing && names.pending > 0 && (
-        <p className="ppl-note" role="status">
-          Noms en cours d'écriture dans {photos(names.pending).toLowerCase()}…
         </p>
       )}
       {!names.writing && (names.error || names.failed > 0) && (

@@ -11,6 +11,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Modifié
 
 - **Personnes, sélection des visages** : un clic sur un visage le choisit seul, à la place du précédent ; Ctrl + clic en choisit plusieurs. Cela vaut pour les groupes, « Visages sans nom » et « Visages exclus ».
+- **Personnes, messages** : la confirmation d'une action (avec « Annuler ») et « Noms en cours d'écriture… » s'affichent en bas de l'écran, par-dessus la page, et ne décalent plus les groupes.
 
 ## 1.1.12 - 2026-12-30
 
