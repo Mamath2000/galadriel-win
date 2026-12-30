@@ -11,6 +11,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Modifié
 
 - **GalWin, champs Lieu et fenêtre de la carte** : un clic dans le champ liste tous les lieux déjà nommés, dans l'atelier comme dans la bibliothèque, même si le champ est déjà rempli : les derniers choisis, puis les plus fréquents, une seule ligne par nom. À la frappe, ils passent avant les communes, sans tenir compte des majuscules, des accents ni de l'ordre des mots. Un lieu nommé sans position est proposé aussi. « Dater » a le même champ.
+- **Dossiers** : le menu ouvre le premier dossier de l'arborescence au lieu de toute la bibliothèque, qui reste accessible par « Bibliothèque » dans le fil d'Ariane.
 
 ## 1.1.14 - 2026-12-30
 

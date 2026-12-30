@@ -61,7 +61,7 @@ function dateKey(name: string): string | null {
 }
 
 /** Dossiers datés du plus récent au plus ancien, puis les autres par ordre alphabétique. */
-function recentFirst(a: { name: string }, b: { name: string }): number {
+export function recentFirst(a: { name: string }, b: { name: string }): number {
   const [x, y] = [dateKey(a.name), dateKey(b.name)];
   if (x !== y) return x === null ? 1 : y === null ? -1 : y.localeCompare(x);
   return a.name.localeCompare(b.name, "fr", { numeric: true });

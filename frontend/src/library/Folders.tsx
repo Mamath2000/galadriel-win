@@ -21,7 +21,7 @@ import { OpDialog } from "./OpDialog";
 import { type OpInfo, type OpKind } from "./ops";
 import "./ops.css";
 import { useInfinite, usePager } from "./pager";
-import { dateRange, FolderSortSelect, SIZES, store, Subfolders, Tree, useFolderSort } from "./folderParts";
+import { dateRange, FolderSortSelect, recentFirst, SIZES, store, Subfolders, Tree, useFolderSort } from "./folderParts";
 import { TagPicker } from "./TagPicker";
 import { people } from "../people/api";
 import { Tile } from "./Tile";
@@ -59,7 +59,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   }, [version, refresh]);
 
   const root = folders?.find((f) => f.rel_path === "");
-  const current = id ?? root?.id;
+  // Sans dossier demandé (menu « Dossiers ») : le premier de l'arborescence ; la racine reste accessible par le fil d'Ariane.
+  const first = root && folders?.filter((f) => f.parent_id === root.id).sort(recentFirst)[0];
+  const current = id ?? first?.id ?? root?.id;
 
   useEffect(() => {
     if (current === undefined) return;
