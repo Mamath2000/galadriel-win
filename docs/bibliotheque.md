@@ -267,6 +267,9 @@ Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran 
   directement ; la même partout, elle s'affiche ; sinon elle est notée « Différentes », avec l'étendue. Le crayon la modifie.
 - **Date et heure** se modifient séparément : changer le jour garde l'heure de chaque photo, sauf si la nouvelle date n'a
   pas de jour. Choisir un lieu proposé donne sa position aux photos qui n'en ont pas.
+- **Position GPS**, à côté du crayon : **copier** la position (la même sur toutes les photos choisies), la **coller** sur une autre
+  photo ou une sélection, dans ce dossier ou un autre (elle remplace celle qu'elles avaient), ou la
+  [choisir sur la carte](interface.md#choisir-une-position-sur-la-carte).
 - **Analyser** cherche tout de suite les personnes sur les photos choisies qui ne l'ont pas encore été. On peut continuer à
   préparer pendant ce temps ; « Enregistrer » attend la fin de l'analyse. Une photo dont la détection vient d'être réactivée
   s'analyse après l'enregistrement.

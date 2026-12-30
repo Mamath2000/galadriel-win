@@ -2,15 +2,12 @@ import type { LatLng, Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef, useState } from "react";
 import { href } from "../router";
 import { fmt, library, photos, type Box, type MapCluster, type MapData } from "./api";
-import { background, loadLeaflet, type Leaflet } from "./leaflet";
+import { background, loadLeaflet, wrap, type Leaflet } from "./leaflet";
 import { PhotoGrid } from "./PhotoGrid";
 import "./map.css";
 
 const MAX_ZOOM = 18;
 const MARK = 60; // côté d'une vignette (px), voir map.css ; le serveur espace les zones de 72
-
-/** Longitude ramenée entre -180 et 180 : la carte du monde se répète de gauche à droite. */
-const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 function visible(map: LeafletMap): Box {
   const b = map.getBounds();

@@ -25,6 +25,7 @@
 .pe-row { display: flex; gap: 8px; }
 .pe-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .pe-f.grow { flex: 1; }
+.pe-pick { align-self: flex-end; }
 .pe-field { height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-3); background: var(--field); color: var(--text); font: inherit; font-size: 14px; width: 100%; }
 .pe-text { padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line-3); background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 1.4; resize: none; width: 100%; }
 .pe-hint { font-size: 12px; color: var(--muted); line-height: 1.5; }

@@ -347,7 +347,8 @@ coordonnées, gardés dans `instances/<id>/state/places.json`), puis à la frapp
 bibliothèque) et les lieux **GeoNames** hors ligne (« Neuville-de-Poitou — Vienne », « London — England, United
 Kingdom »). Choisir une suggestion donne les coordonnées, marquées **GPS** dans le champ, écrites dans le fichier à
 l'export (`GPSLatitude` / `GPSLongitude`, relues comme le reste) et dans l'index. Un texte libre (« Chez Mamie ») reste
-possible : un lieu sans coordonnées, sans GPS. Modifier le texte après un choix retire les coordonnées. Le GPS du
+possible : un lieu sans coordonnées, sans GPS. Modifier le texte après un choix retire les coordonnées, sauf si le point vient de la
+[carte](interface.md#choisir-une-position-sur-la-carte), ouverte par le bouton à côté du champ. Le GPS du
 téléphone n'est jamais repris pour un scan : c'est le lieu du scan. Les lieux GeoNames se
 téléchargent une fois, depuis ce champ (voir [Lieux GeoNames](#lieux-geonames)).
 

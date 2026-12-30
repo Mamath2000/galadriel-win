@@ -1,0 +1,22 @@
+/* Choix d'une position sur la carte (PositionPicker.tsx) : <dialog> modal, au-dessus de tout */
+.dialog.pos { width: calc(100% - 32px); max-width: 1100px; height: calc(100dvh - 32px); max-height: 820px; margin: auto; color: var(--text); outline: none; }
+.dialog.pos:not([open]) { display: none; }
+.dialog.pos::backdrop { background: rgba(5, 6, 8, .66); }
+.pos-field { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--text-2); }
+.pos-field > span { flex: none; }
+.pos-field .at-place { flex: 1; max-width: 520px; }
+/* `isolation` : les plans de Leaflet restent sous la liste des lieux */
+.pos-map { flex: 1; min-height: 0; isolation: isolate; border-radius: 10px; background: #aad3df; font: inherit; }
+.pos-map.leaflet-grab { cursor: crosshair; }
+.pos-map.leaflet-dragging { cursor: grabbing; }
+.pos-pin svg { display: block; fill: var(--accent); stroke: #1b1405; stroke-width: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .5)); }
+.pos-pin circle { fill: #1b1405; }
+.pos .dialog-actions { flex-wrap: wrap; align-items: center; }
+.pos-at { flex: 1 1 200px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* Champ Lieu et son bouton (atelier/PlaceField.tsx) */
+.pos-place { display: flex; gap: 8px; }
+.pos-place .at-place { flex: 1; }
+.pos-btn { flex: none; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line-3); border-radius: 9px; background: none; color: var(--text); cursor: pointer; }
+.pos-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pos-btn:disabled { opacity: .55; cursor: default; }

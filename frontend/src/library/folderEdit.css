@@ -113,7 +113,11 @@
 .fe-value.none { color: var(--muted); }
 .fe-value.mixed { color: var(--text-2); font-style: italic; }
 .fe-pencil { flex: none; width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-3); border-radius: 7px; background: none; cursor: pointer; }
-.fe-pencil:hover { border-color: var(--accent); color: var(--accent); }
+.fe-pencil:hover, .fe-pencil.on { border-color: var(--accent); color: var(--accent); }
+/* plusieurs boutons : la valeur passe dessous */
+.fe-field-head.wide { flex-wrap: wrap; }
+.fe-field-head.wide h3 { flex: 1; }
+.fe-field-head.wide .fe-value { order: 1; flex: 1 0 100%; }
 .fe-under .ppl-panel { align-self: stretch; }
 .fe-under .ppl-panel > .lbl { display: none; }
 .fe-under { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: -1px; padding: 0 18px 12px; border-bottom: 1px solid var(--line); }

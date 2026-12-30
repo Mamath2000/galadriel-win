@@ -3,7 +3,8 @@ import { photos as nPhotos } from "../library/api";
 import { useKnownTags } from "../library/tags";
 import { atelier, dateFields, formatGroupDate, groupDate, PRESETS, presetOf, type CropRatio, type Group, type Preset, type RawWb, type RetouchOptions, type StartBody } from "./api";
 import { badDate, DateInputs } from "./DateInputs";
-import { PlaceInput, type PlaceValue } from "./PlaceInput";
+import { PlaceField } from "./PlaceField";
+import type { PlaceValue } from "./PlaceInput";
 import { TagZone } from "./TagZone";
 
 const PRESET_TEXT: Record<Preset, { name: string; sub: string }> = {
@@ -216,7 +217,7 @@ export function OptionsDialog(p: { group: Group; preset: Preset | null; identify
               </section>
               <section>
                 <h3>Lieu</h3>
-                <PlaceInput value={place} onChange={setPlace} />
+                <PlaceField value={place} onChange={setPlace} />
                 {erase ? (
                   <span className="at-meta">L'EXIF est effacé : le GPS du lieu est écrit dans toutes les photos.</span>
                 ) : (

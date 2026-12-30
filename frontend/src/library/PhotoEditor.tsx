@@ -4,6 +4,7 @@ import { askConfirm } from "../confirm";
 import { library, MONTHS, type PhotoDetail, type TagCategory, type TagRef } from "./api";
 import { css, IDENTITY, isIdentity, mirrorH, mirrorV, sideways, turn, type Orient } from "./orient";
 import { MiniMap } from "./MiniMap";
+import { MapIcon, pickPosition } from "./PositionPicker";
 import { TagPicker } from "./TagPicker";
 import "./editor.css";
 
@@ -173,6 +174,14 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
     } finally {
       setBusy(false);
     }
+  };
+
+  const pick = async () => {
+    const at = typeof parsedLat === "number" && typeof parsedLon === "number" ? { lat: parsedLat, lon: parsedLon } : null;
+    const v = await pickPosition({ at });
+    if (!v) return;
+    setLat(String(v.geo.lat));
+    setLon(String(v.geo.lon));
   };
 
   const closeRef = useRef(close);
@@ -367,6 +376,9 @@ export function PhotoEditor(p: { detail: PhotoDetail; src: string; onClose: () =
               Longitude
               <input className="pe-field" inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} />
             </label>
+            <button type="button" className="pos-btn pe-pick" aria-label="Choisir la position sur la carte" title="Choisir la position sur la carte" disabled={busy} onClick={() => void pick()}>
+              <MapIcon />
+            </button>
           </div>
           <span className="pe-hint">Les coordonnées viennent du lieu choisi (GeoNames) ; une photo qui a déjà son GPS le garde.</span>
         </div>

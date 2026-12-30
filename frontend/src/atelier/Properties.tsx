@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { MONTHS } from "../library/api";
 import { MiniMap } from "../library/MiniMap";
 import { dateFields, formatGroupDate, groupDate, type AtelierPhoto, type Geo, type PhotoPatch, type ValueSource } from "./api";
-import { PlaceInput, type PlaceValue } from "./PlaceInput";
+import { PlaceField } from "./PlaceField";
+import type { PlaceValue } from "./PlaceInput";
 
 /** Saisie en cours : ce qu'il faut enregistrer (vide si rien n'a changé), ou null si elle est invalide. */
 export type Draft = () => PhotoPatch | null;
@@ -175,9 +176,9 @@ function Editor(p: { photo: AtelierPhoto; disabled: boolean; draft: React.Mutabl
           <input className="pe-field" inputMode="numeric" value={year} disabled={p.disabled} onChange={field(0)} style={{ width: 78 }} />
         </label>
       </div>
-      <PlaceInput
+      <PlaceField
         label="Lieu"
-        value={place}
+        value={{ place: place.place, geo }}
         disabled={p.disabled}
         onChange={(v) => {
           setPlace(v);

@@ -5,6 +5,7 @@ import { MONTHS, photos, type TagRef } from "./api";
 import { dayOf, fieldsOf, hasTag, readDate, readGps, readTime, showDate, showGps, timeOf, withDay, type Desk, type Key, type Plan } from "./folderEdit";
 import { OnOff } from "./FolderEditor";
 import { facesText, Mark, type MarkKey, type MarkState } from "./folderMarks";
+import { MapIcon, pickPosition } from "./PositionPicker";
 import { TagPicker } from "./TagPicker";
 import "../atelier/atelier.css";
 
@@ -25,6 +26,15 @@ function differ(what: string, values: (string | null)[], show: ((v: string) => s
   return `${given.length > 1 ? `${what}${range}` : `${show ? show(given[0]) : given[0]} sur ${values.length - missing}`}${missing ? ` ; ${missing} ${without}` : ""}`;
 }
 
+/** Position copiée : gardée d'une photo, d'une sélection ou d'un dossier à l'autre. */
+let copied: [number, number] | null = null;
+
+const Icon = (p: { children: React.ReactNode }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {p.children}
+  </svg>
+);
+
 /** Une donnée du panneau : absente partout, elle se saisit tout de suite ; sinon on la lit, et le crayon la modifie. */
 function Field(p: {
   mark?: MarkKey;
@@ -32,6 +42,7 @@ function Field(p: {
   title: string;
   kind: Common["kind"];
   text: React.ReactNode;
+  tools?: React.ReactNode; // boutons à côté du crayon
   view?: React.ReactNode; // sous le titre, quand on ne modifie pas
   children: (close: (() => void) | null) => React.ReactNode;
 }) {
@@ -48,10 +59,11 @@ function Field(p: {
   };
   return (
     <section ref={box} onSubmit={close}>
-      <div className="fe-field-head">
+      <div className={`fe-field-head${p.tools && p.kind !== "none" ? " wide" : ""}`}>
         {p.mark && <Mark of={p.mark} state={p.state ?? (p.kind === "none" ? "no" : "on")} />}
         <h3>{p.title}</h3>
         <span className={`fe-value ${p.kind}`}>{p.text}</span>
+        {p.tools}
         {!open && (
           <button className="fe-pencil" aria-label={`Modifier : ${p.title}`} title="Modifier" onClick={() => { setEdit(true); setAsked(true); }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -209,6 +221,21 @@ export function EditorPanel(p: {
   const people = new Map<string, number>();
   for (const s of all) for (const name of s.names) people.set(name, (people.get(name) ?? 0) + 1);
 
+  const [clip, setClip] = useState(copied);
+  const copy = () => {
+    copied = all[0].gps;
+    setClip(copied);
+  };
+  const locate = (point: [number, number]) => p.onChange((d) => d.edit(uids, () => ({ gps: point, near: false })));
+  const pickOnMap = async () => {
+    const at = all.find((s) => s.gps)?.gps;
+    p.onPicking(true);
+    const v = await pickPosition({ at: at ? { lat: at[0], lon: at[1] } : null });
+    p.onPicking(false);
+    if (v) locate([v.geo.lat, v.geo.lon]);
+  };
+  const isCopied = !!clip && gps.value === showGps(clip);
+
   const [picker, setPicker] = useState(false);
   const pick = (on: boolean) => {
     setPicker(on);
@@ -280,7 +307,29 @@ export function EditorPanel(p: {
         }
       </Field>
 
-      <Field mark="gps" title="Position GPS" kind={gps.kind} text={gps.kind === "none" ? "aucune" : (gps.value ?? differ("Différentes", points, null, "sans position"))}>
+      <Field
+        mark="gps"
+        title="Position GPS"
+        kind={gps.kind}
+        text={gps.kind === "none" ? "aucune" : (gps.value ?? differ("Différentes", points, null, "sans position"))}
+        tools={
+          <>
+            {gps.value && (
+              <button className={`fe-pencil${isCopied ? " on" : ""}`} aria-label="Copier la position" title={isCopied ? "Position copiée : choisissez d'autres photos pour la coller" : "Copier la position"} onClick={copy}>
+                <Icon>{isCopied ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M9 9h11v11H9zM15 5V4H4v11h1" />}</Icon>
+              </button>
+            )}
+            {clip && !isCopied && (
+              <button className="fe-pencil" aria-label={`Coller la position ${showGps(clip)}`} title={`Coller la position ${showGps(clip)}${n > 1 ? ` sur les ${n} photos` : ""}`} onClick={() => locate(clip)}>
+                <Icon><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM12 10v7M9 14l3 3 3-3" /></Icon>
+              </button>
+            )}
+            <button className="fe-pencil" aria-label="Choisir la position sur la carte" title="Choisir la position sur la carte" onClick={() => void pickOnMap()}>
+              <MapIcon />
+            </button>
+          </>
+        }
+      >
         {(close) => (
           <TextForm
             key={points.join()}

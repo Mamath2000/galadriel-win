@@ -12,3 +12,6 @@ export const background = (L: Leaflet) =>
     maxZoom: 19,
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
   });
+
+/** Longitude ramenée entre -180 et 180 : la carte du monde se répète de gauche à droite. */
+export const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useKnownTags } from "../library/tags";
 import { dateFields, formatGroupDate, groupDate, type Group, type GroupBody, type RetouchOptions } from "./api";
 import { badDate, DateInputs } from "./DateInputs";
-import { PlaceInput, type PlaceValue } from "./PlaceInput";
+import { PlaceField } from "./PlaceField";
+import type { PlaceValue } from "./PlaceInput";
 import { TagZone } from "./TagZone";
 
 /** Modifier un groupe validé (homelab#490) : nom, date, lieu, tags, et la façon de les écrire quand l'EXIF est conservé. Ce
@@ -88,7 +89,7 @@ export function GroupEdit(p: { group: Group; busy: boolean; onSave: (body: Group
         </div>
         <div className="at-field">
           Lieu
-          <PlaceInput value={place} onChange={setPlace} disabled={busy} />
+          <PlaceField value={place} onChange={setPlace} disabled={busy} />
           {keeps && (
             <div className="at-row" role="radiogroup" aria-label="Écriture du GPS">
               <label className="at-check">
