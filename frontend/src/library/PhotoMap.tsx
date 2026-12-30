@@ -10,8 +10,9 @@ import "./map.css";
 const MAX_ZOOM = 18;
 const MARK = 60; // côté d'une vignette (px), voir map.css ; le serveur espace les zones de 72
 
-/** Zone dont les photos sont dans le panneau. `spot` : des photos au même endroit, montrées par dossier sur la carte. */
-type Zone = Box & { spot?: { lat: number; lon: number } };
+/** Zone dont les photos sont dans le panneau. `spot` : des photos au même endroit, montrées par dossier sur la carte.
+ * `folder` : le seul dossier retenu, choisi sur la carte. */
+type Zone = Box & { spot?: { lat: number; lon: number }; folder?: number };
 
 /** La vue, gardée dans l'historique du navigateur : au retour d'un dossier, la carte se rouvre où on l'a laissée. */
 interface Kept {
@@ -58,13 +59,18 @@ function mark(L: Leaflet, c: MapCluster, at: LatLng): Marker {
 
 const FAN = 4; // dossiers montrés sur la carte ; les autres sont dans le panneau
 
-/** Une image par dossier, à la place d'une zone qu'on ne peut plus diviser ; un clic ouvre le dossier. */
-function fan(L: Leaflet, folders: MapFolder[], at: LatLng): Marker {
+/** Une image par dossier, à la place d'une zone qu'on ne peut plus diviser. `pick` : un clic ne garde que ce dossier, ou les
+ * remontre tous (`undefined`, bouton de retour du dossier retenu). */
+function fan(L: Leaflet, folders: MapFolder[], at: LatLng, chosen: MapFolder | undefined, pick: (id?: number) => void): Marker {
   const el = document.createElement("div");
-  for (const f of folders.slice(0, FAN)) {
-    const a = document.createElement("a");
-    a.href = href({ name: "folder", id: f.id });
-    a.title = `Ouvrir ${f.rel_path || "Bibliothèque"} (${photos(f.count)})`;
+  const shown = chosen ? [chosen] : folders.slice(0, FAN);
+  el.style.setProperty("--n", String(shown.length)); // en ligne, voir map.css
+  for (const f of shown) {
+    const a = document.createElement("button");
+    a.type = "button";
+    a.className = "folder";
+    a.title = chosen ? "Revenir aux autres dossiers" : `Voir seulement ${f.rel_path || "Bibliothèque"} (${photos(f.count)})`;
+    a.onclick = () => pick(chosen ? undefined : f.id);
     const img = document.createElement("img");
     img.src = library.thumb(f.uid);
     img.alt = "";
@@ -76,10 +82,16 @@ function fan(L: Leaflet, folders: MapFolder[], at: LatLng): Marker {
     name.className = "name";
     name.textContent = f.name || "Bibliothèque";
     a.append(img, n, name);
+    if (chosen) {
+      const back = document.createElement("span");
+      back.className = "back";
+      back.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 5.5L4.5 12l6.5 6.5" /></svg>';
+      a.append(back);
+    }
     el.append(a);
   }
   const more = folders.length - FAN;
-  if (more > 0) {
+  if (more > 0 && !chosen) {
     const p = document.createElement("p");
     p.textContent = more > 1 ? `${fmt(more)} autres dossiers dans la liste` : "1 autre dossier dans la liste";
     el.append(p);
@@ -190,16 +202,18 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
   const { folders, error: foldersError } = useZoneFolders(zone, year, `${area}-${version}`);
 
   const spot = zone?.spot;
+  const chosen = folders?.find((f) => f.id === zone?.folder);
+  const pick = (folder?: number) => setZone((z) => z && { ...z, folder });
   useEffect(() => {
     if (!ready || !spot || !folders || folders.length < 2) return;
     const { L, map } = ready;
     // la copie du monde qu'on regarde
     const lon = spot.lon + 360 * Math.round((map.getCenter().lng - spot.lon) / 360);
-    const m = fan(L, folders, L.latLng(spot.lat, lon)).addTo(map);
+    const m = fan(L, folders, L.latLng(spot.lat, lon), chosen, pick).addTo(map);
     const { x, y } = map.getSize(); // petite carte : au centre
-    map.panInside([spot.lat, lon], { padding: [Math.min(150, x / 2 - 1), Math.min(150, y / 2 - 1)] });
+    map.panInside([spot.lat, lon], { padding: [Math.min(260, x / 2 - 1), Math.min(150, y / 2 - 1)] });
     return () => void m.remove();
-  }, [ready, spot, folders]);
+  }, [ready, spot, folders, chosen]);
 
   const open = (map: LeafletMap, L: Leaflet, c: MapCluster, shift: number) => {
     if (map.getZoom() >= MAX_ZOOM || inseparable(map, c)) return setZone({ ...c, spot: { lat: c.lat, lon: c.lon } });
@@ -240,7 +254,7 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
       <div className="map-body">
         <div ref={el} className="map-view" aria-label="Carte du monde des photos" />
         {/* `key` : une autre zone repart du haut de la liste */}
-        {zone && <ZonePanel key={area} box={zone} folders={folders} error={foldersError} year={year} version={version} onClose={() => setZone(null)} />}
+        {zone && <ZonePanel key={`${area}-${zone.folder}`} box={zone} folders={folders} folder={zone.folder} onAll={() => pick()} error={foldersError} year={year} version={version} onClose={() => setZone(null)} />}
       </div>
     </main>
   );
@@ -265,9 +279,10 @@ function useZoneFolders(zone: Box | null, year: number | undefined, key: string)
 
 const FIRST = 5; // dossiers montrés avant « Tous les dossiers »
 
-/** Les photos d'une zone et leurs dossiers ; un clic ouvre le dossier. */
-function ZonePanel(p: { box: Box; folders: MapFolder[] | null; error: string | null; year?: number; version: number; onClose: () => void }) {
-  const { folders, error, year, version, onClose } = p;
+/** Les photos d'une zone et leurs dossiers ; un clic ouvre le dossier. `folder` : ce seul dossier, `onAll` les remontre tous. */
+function ZonePanel(p: { box: Box; folders: MapFolder[] | null; folder?: number; onAll: () => void; error: string | null; year?: number; version: number; onClose: () => void }) {
+  const { folder, error, year, version, onClose } = p;
+  const folders = folder === undefined ? p.folders : (p.folders?.filter((f) => f.id === folder) ?? null);
   const { south, west, north, east } = p.box;
   const [all, setAll] = useState(false);
 
@@ -293,9 +308,14 @@ function ZonePanel(p: { box: Box; folders: MapFolder[] | null; error: string | n
               Tous les dossiers ({fmt(folders.length)})
             </button>
           )}
+          {folder !== undefined && (p.folders?.length ?? 0) > 1 && (
+            <button className="btn small" onClick={p.onAll}>
+              Revenir aux {fmt(p.folders!.length)} dossiers
+            </button>
+          )}
         </nav>
       )}
-      <PhotoGrid filter={{ box: { south, west, north, east }, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
+      <PhotoGrid filter={{ box: { south, west, north, east }, year, folder, direct: folder !== undefined }} version={version} tile={120} empty="Aucune photo dans cette zone." />
     </aside>
   );
 }
