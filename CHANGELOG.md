@@ -16,6 +16,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Modifié
 
 - **Du plus récent au plus ancien** : les dossiers datés (arborescence et sous-dossiers, partages compris) et les années de la Chronologie. Les dossiers sans date viennent après, par ordre alphabétique. L'ordre des photos ne change pas.
+- **Corbeille** : les suppressions d'une ou deux photos s'affichent côte à côte, sur autant de colonnes que la largeur le permet.
 
 ### Corrigé
 

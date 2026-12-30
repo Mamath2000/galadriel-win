@@ -79,10 +79,18 @@
 .found-folder { color: var(--muted); }
 .found-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
 .found-more { margin-top: 10px; }
-.trash { max-width: none; }
-.trash .hist-item { flex-wrap: wrap; }
-.trash .hist-main { flex: 1; }
-.trash-photos { flex: 0 0 100%; min-width: 0; }
+/* Corbeille : les petites suppressions côte à côte, celles de plus de 2 photos (`wide`) sur toute la largeur */
+.trash { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.trash .hist-item { flex-direction: column; justify-content: flex-start; gap: 8px; min-width: 0; }
+.trash .hist-actions { order: 1; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
+.trash-photos { min-width: 0; }
+.trash .wide { grid-column: 1 / -1; }
+@media (min-width: 701px) {
+  .trash .wide { flex-flow: row wrap; gap: 16px; }
+  .trash .wide .hist-main { flex: 1; }
+  .trash .wide .hist-actions { order: 0; margin-top: 0; padding-top: 0; }
+  .trash .wide .trash-photos { flex: 0 0 100%; }
+}
 .dialog.report { max-width: 1400px; width: calc(100vw - 48px); max-height: calc(100vh - 48px); }
 .report-body { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
 .report-body h3 { margin: 0; font-size: 15px; }

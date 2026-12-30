@@ -87,7 +87,7 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
       {list?.length === 0 && <div className="notice">La corbeille est vide.</div>}
       <ol className="history trash">
         {list?.map((e) => (
-          <li key={e.id} className="hist-item">
+          <li key={e.id} className={e.photos.length > 2 ? "hist-item wide" : "hist-item"}>
             <div className="hist-main">
               <div className="hist-top">
                 <span className="hist-kind">{e.restorable ? "Supprimées dans GalWin" : "Disparues du PC"}</span>
