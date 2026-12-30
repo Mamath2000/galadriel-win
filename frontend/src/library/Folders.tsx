@@ -77,17 +77,22 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
     anchor.current = null;
   }, [current, sort]);
 
-  const toggle = (uid: string, index: number, shift: boolean) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (shift && anchor.current !== null) {
-        const [a, b] = [anchor.current, index].sort((x, y) => x - y);
-        for (const it of items.slice(a, b + 1)) next.add(it.uid);
-      } else if (next.has(uid)) next.delete(uid);
-      else next.add(uid);
-      return next;
-    });
+  const clear = () => {
+    anchor.current = null;
+    if (selected.size) setSelected(new Set());
+  };
+  /** Comme dans « Modifier le dossier » : un clic remplace la photo choisie. `add` (Ctrl, case à cocher) l'ajoute ou la
+   * retire ; dès deux photos, tout clic le fait aussi. */
+  const pick = (uid: string, index: number, shift: boolean, add: boolean) => {
+    const many = add || selected.size > 1;
+    if (!many && !shift && selected.has(uid)) return;
+    const next = new Set(many || shift ? selected : []);
+    if (shift && anchor.current !== null) {
+      const [a, b] = [anchor.current, index].sort((x, y) => x - y);
+      for (const it of items.slice(a, b + 1)) next.add(it.uid);
+    } else if (!next.delete(uid)) next.add(uid);
     anchor.current = index;
+    setSelected(next);
   };
 
   const report = (r: TagResult, what: string) => {
@@ -201,7 +206,8 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
         {folders && root && <Tree folders={folders} root={root.id} current={current} />}
       </SidePanel>
 
-      <main className="page fd-main">
+      {/* Un clic dans le vide, autour des photos, vide la sélection. */}
+      <main className="page fd-main" onClick={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).matches(".sel-grid, .sentinel, .subfolders, .fd-head")) clear(); }}>
         {error && <p className="error">{error}</p>}
         {detail && (
           <>
@@ -351,7 +357,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
               tile={SIZES[size] ?? SIZES[2]}
               selected={selected}
               onItems={setItems}
-              onToggle={toggle}
+              onPick={pick}
             />
           </>
         )}
@@ -383,7 +389,7 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
           <button className="btn" onClick={() => setSelected(new Set(items.map((i) => i.uid)))}>
             Tout sélectionner
           </button>
-          <button className="icon-btn" aria-label="Désélectionner" onClick={() => setSelected(new Set())}>
+          <button className="icon-btn" aria-label="Désélectionner" onClick={clear}>
             ×
           </button>
         </div>
@@ -401,14 +407,15 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   );
 }
 
-/** Photos du dossier (sous-dossiers compris), par pages, avec cases de sélection. */
+/** Photos du dossier (sous-dossiers compris), par pages. Un clic ouvre la photo ; avec le droit de modifier, il la choisit et
+ * le double-clic (ou le bouton en haut à droite) l'ouvre. */
 function SelectableGrid(p: {
   folder: number;
   sort: "date" | "name";
   tile: number;
   selected: Set<string>;
   onItems: (items: PhotoItem[]) => void;
-  onToggle: (uid: string, index: number, shift: boolean) => void;
+  onPick: (uid: string, index: number, shift: boolean, add: boolean) => void;
 }) {
   const sentinel = useRef<HTMLDivElement>(null);
   const viewer = useViewer();
@@ -429,20 +436,28 @@ function SelectableGrid(p: {
       <div className={`sel-grid ${selecting ? "selecting" : ""}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${p.tile}px, 1fr))`, gridAutoRows: p.tile }}>
         {items.map((it, i) => {
           const on = p.selected.has(it.uid);
-          const label = `${on ? "Désélectionner" : "Sélectionner"} la photo ${i + 1} (${formatDate(it)})`;
+          const name = `la photo ${i + 1} (${formatDate(it)})`;
+          const open = () => viewer.open(it.uid, { items, more: loadMore });
           return (
             <div key={it.uid} className={`sel-cell ${on ? "on" : ""}`} style={it.width && it.height && it.width / it.height > 1.3 ? { gridColumn: "span 2" } : undefined}>
-              <Tile uid={it.uid} video={it.video} label={`Ouvrir la photo ${i + 1} (${formatDate(it)})`} onOpen={() => viewer.open(it.uid, { items, more: loadMore })} />
+              <Tile uid={it.uid} video={it.video} label={`Ouvrir ${name}`} onOpen={canEdit ? undefined : open} />
               {canEdit && (
-                <button className="sel-box" aria-pressed={on} aria-label={label} onClick={(e) => p.onToggle(it.uid, i, e.shiftKey)}>
-                  {on && (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                <>
+                  <button className="sel-hit" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => p.onPick(it.uid, i, e.shiftKey, e.ctrlKey || e.metaKey)} onDoubleClick={open} />
+                  <button className="sel-box" aria-pressed={on} aria-label={`Ajouter ${name} à la sélection`} title={on ? "Retirer de la sélection" : "Ajouter à la sélection"} onClick={(e) => p.onPick(it.uid, i, e.shiftKey, true)}>
+                    {on && (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    )}
+                  </button>
+                  <button className="sel-zoom" aria-label={`Ouvrir ${name}`} title="Voir en grand" onClick={open}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
                     </svg>
-                  )}
-                </button>
+                  </button>
+                </>
               )}
-              {selecting && <button className="sel-hit" tabIndex={-1} aria-hidden="true" onClick={(e) => p.onToggle(it.uid, i, e.shiftKey)} />}
             </div>
           );
         })}

@@ -196,7 +196,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     anchor.current = null;
     if (selected.size) select([]);
   };
-  /** Un clic remplace la photo choisie. `add` (case à cocher) l'ajoute ; dès deux photos, tout clic ajoute ou retire. */
+  /** Un clic remplace la photo choisie. `add` (Ctrl, case à cocher) l'ajoute ou la retire ; dès deux photos, tout clic ajoute ou retire. */
   const pick = (uid: string, shift: boolean, add = false) => {
     const many = add || selected.size > 1;
     if (!many && !shift && selected.has(uid)) return; // déjà seule choisie : la saisie en cours dans le panneau reste
@@ -561,7 +561,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         const on = selected.has(uid);
                         const mark = over?.at === i ? " before" : over?.at === shown.length && i === shown.length - 1 ? " after" : "";
                         return (
-                          <tr key={uid} className={`${on ? "on" : ""}${mark}`} {...cell(uid, i)} onClick={(e) => pick(uid, e.shiftKey)}>
+                          <tr key={uid} className={`${on ? "on" : ""}${mark}`} {...cell(uid, i)} onClick={(e) => pick(uid, e.shiftKey, e.ctrlKey || e.metaKey)}>
                             <td className="c-box" onClick={(e) => { e.stopPropagation(); pick(uid, e.shiftKey, true); }}>
                               <input type="checkbox" checked={on} readOnly aria-label={`Ajouter ${name} à la sélection`} />
                             </td>
@@ -594,7 +594,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         <div className="fe-img">
                           <img src={library.thumb(uid)} alt="" loading="lazy" decoding="async" draggable={false} />
                           {s.photo.video && <VideoMark />}
-                          <button className="fe-pick" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => pick(uid, e.shiftKey)} onDoubleClick={() => { setBig(uid); setFormRev((n) => n + 1); }} />
+                          <button className="fe-pick" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => pick(uid, e.shiftKey, e.ctrlKey || e.metaKey)} onDoubleClick={() => { setBig(uid); setFormRev((n) => n + 1); }} />
                           <button className="fe-check" aria-pressed={on} aria-label={`Ajouter ${name} à la sélection`} title={on ? "Retirer de la sélection" : "Ajouter à la sélection"} onClick={(e) => pick(uid, e.shiftKey, true)}>{on ? "✓" : ""}</button>
                           <button className="fe-zoom" aria-label={`Voir ${name} en grand`} title="Voir en grand" onClick={() => { setBig(uid); setFormRev((n) => n + 1); }}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

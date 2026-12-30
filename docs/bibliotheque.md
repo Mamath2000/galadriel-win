@@ -265,8 +265,10 @@ Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran 
   fois ; ce qui est préparé dans l'un reste quand on passe à l'autre.
 - **Pictos** sous chaque photo : date, heure, position GPS, personnes, tags. En couleur : renseigné (ou photo analysée) ;
   estompé : absent (ou à analyser) ; barré : détection des personnes coupée. La valeur s'affiche au survol.
-- **Sélection** : clic, Maj + clic pour une suite, ou « Tout », « Sans date », « Sans heure », « Sans GPS », « À analyser »,
-  « Sans tag ».
+- **Sélection** : un clic choisit la photo seule, à la place de la précédente ; Ctrl + clic ou la case en haut à gauche en ajoute
+  ou en retire une, Maj + clic prend toute la suite. Dès deux photos choisies, chaque clic ajoute ou retire. Un clic dans le vide
+  désélectionne tout. Boutons « Tout », « Sans date », « Sans heure », « Sans GPS », « À analyser », « Sans tag ». Pour voir
+  une photo en grand : double-clic dans la grille, clic sur la miniature dans la liste.
 - **Panneau de droite** : date, heure, position GPS, nom du lieu, [détection des
   personnes](personnes.md#couper-la-détection), tags, rangement. Une donnée absente de toutes les photos choisies se saisit
   directement ; la même partout, elle s'affiche ; sinon elle est notée « Différentes », avec l'étendue. Le crayon la modifie.

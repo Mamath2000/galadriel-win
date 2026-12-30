@@ -119,8 +119,11 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
   personnes, en une fois. Voir [Modifier le dossier](bibliotheque.md#modifier-le-dossier).
 - **Sous-dossiers** en cartes (4 photos), puis les **photos** du dossier, sous-dossiers compris : taille réglable
   (5 crans), tri par date ou par nom, réglages mémorisés dans le navigateur.
-- **Sélection** : case en haut à gauche de chaque photo (Maj+clic : toute la plage), puis barre d'actions :
-  **Ajouter un tag**, **Déplacer vers…**, **Supprimer…** (corbeille), Tout sélectionner, Désélectionner.
+- **Ouvrir une photo** : un clic sur le site ; dans GalWin, un double-clic ou le bouton en haut à droite de la photo.
+- **Sélection** (GalWin) : un clic choisit la photo seule, à la place de la précédente ; Ctrl + clic ou la case en haut à gauche
+  en ajoute ou en retire une, Maj + clic prend toute la suite. Dès deux photos choisies, chaque clic ajoute ou retire. Un clic
+  dans le vide désélectionne tout. Barre d'actions : **Ajouter un tag**, **Identifier les personnes**, **Déplacer vers…**,
+  **Supprimer…** (corbeille), Tout sélectionner, Désélectionner.
 - **Dossier ▾** (opérateur, propriétaire) : identifier les personnes, nouveau sous-dossier, déplacer, fusionner, historique du dossier, supprimer. Voir [Organiser la bibliothèque](bibliotheque.md#organiser-la-bibliothèque).
 
 Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant proposé à la saisie reprend sa catégorie.

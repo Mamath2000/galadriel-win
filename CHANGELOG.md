@@ -11,6 +11,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Modifié
 
 - **GalWin, menu « Personnes »** : il ouvre « À vérifier » pour toute la bibliothèque, au lieu de la première personne, et l'écran ne change plus tout seul pendant l'analyse.
+- **GalWin, Dossiers, sélection** : comme dans « Modifier le dossier », un clic sur une photo la choisit seule, à la place de la précédente. Ctrl + clic ou la case en haut à gauche en ajoute une autre, Maj + clic toute la suite ; dès deux photos choisies, chaque clic ajoute ou retire. Un clic dans le vide désélectionne tout. Une photo s'ouvre maintenant par un double-clic, ou par le bouton en haut à droite.
+- **GalWin, « Modifier le dossier », sélection** : Ctrl + clic ajoute ou retire une photo, dans la grille comme dans la liste. (homelab#533)
 
 ## 1.1.15 - 2026-12-30
 

@@ -278,6 +278,13 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .sel-cell:hover .sel-box, .sel-box:focus-visible, .selecting .sel-box, .sel-cell.on .sel-box { opacity: 1; }
 .sel-cell.on .sel-box { background: var(--accent); border-color: var(--accent); }
 .sel-hit { position: absolute; inset: 0; z-index: 1; border: 0; padding: 0; background: none; cursor: pointer; }
+.sel-hit:focus-visible { outline-offset: -3px; }
+.sel-zoom {
+  position: absolute; top: 6px; right: 6px; z-index: 2; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+  background: rgba(10, 11, 13, .72); cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .12s;
+}
+.sel-cell:hover .sel-zoom, .sel-zoom:focus-visible { opacity: 1; }
+.sel-zoom:hover { background: var(--accent); color: var(--accent-ink); }
 .selbar {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 6px;
   flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 32px);
