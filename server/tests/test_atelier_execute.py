@@ -360,6 +360,38 @@ def test_the_export_points_to_its_original(paths, client, exif, data):
     assert meta(out)["XMP:Description"] == "Au salon" and reference(out) == before
 
 
+SAMSUNG = b"\x00\x00\xe0\x08\x12\x00\x00\x00" + b"Panorama_Shot_Info" * 2
+SAMSUNG += b"SEFH" + b"".join(n.to_bytes(4, "little") for n in (107, 1, 0x08E00000, 44, 44, 24)) + b"SEFT"
+
+
+def test_a_jpeg_without_end_marker_is_copied_with_one(paths, client):
+    """Panorama Samsung sans EOI : exiftool refuse d'y écrire. Pixels et original inchangés."""
+    a = put(paths, LOT, "a", make_slide, state="checked")
+    source = paths.atelier / LOT / "a.jpg"
+    whole = source.read_bytes()
+    assert whole.endswith(b"\xff\xd9")
+    source.write_bytes(whole[:-2] + SAMSUNG)
+    with Image.open(source) as img:
+        pixels = img.convert("RGB").tobytes()
+    run(client, [group(client, [a], options={**SCANS, "exif": "keep"})["id"]])
+    (out,) = (paths.library / "1987").rglob("*.jpg")
+    archived = run_dir(paths, LOT) / "a.jpg"
+    assert reference(out) == expected(paths, archived)
+    assert archived.read_bytes() == whole[:-2] + SAMSUNG
+    assert out.read_bytes().endswith(b"\xff\xd9" + SAMSUNG)
+    with Image.open(out) as img:
+        assert img.convert("RGB").tobytes() == pixels
+
+
+def test_a_truncated_jpeg_is_not_exported(paths, client):
+    a = put(paths, LOT, "a", make_slide, state="checked")
+    source = paths.atelier / LOT / "a.jpg"
+    source.write_bytes(source.read_bytes()[: source.stat().st_size // 2])
+    state = run(client, [group(client, [a], options={**SCANS, "exif": "keep"})["id"]])
+    assert "JPEG incomplet" in json.dumps(state, ensure_ascii=False)
+    assert source.is_file() and not list(paths.library.rglob("*.jpg"))
+
+
 def test_the_reference_has_the_name_given_in_the_archive(paths, client):
     """Nom déjà pris dans l'archive, puis libéré pendant l'export (GalWin envoie et retire l'archive) : le nom écrit
     dans la photo reste celui de l'original."""

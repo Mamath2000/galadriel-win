@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Corrigé
+
+- **Export d'un panorama Samsung** : certains sont enregistrés sans la marque de fin d'un JPEG, et l'export échouait avec « référence à l'original non écrite ». La marque est ajoutée à la photo exportée, sans ré-encodage ; l'original reste tel quel. Une photo réellement coupée reste dans l'atelier, avec le message « JPEG incomplet ».
+
 ## 1.1.8 - 2026-12-30
 
 ### Ajouté

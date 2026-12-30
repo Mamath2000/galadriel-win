@@ -16,6 +16,44 @@ def is_supported(path: Path) -> bool:
     return path.suffix.lower() in IMAGE_EXTS
 
 
+def _samsung_trailer(data: bytes) -> int:
+    """Début du bloc ajouté par les téléphones Samsung après l'image (`SEFH … SEFT`), sinon la fin du fichier."""
+    end = len(data)
+    if data[-4:] != b"SEFT":
+        return end
+    head = end - 8 - int.from_bytes(data[-8:-4], "little")
+    if head < 0 or data[head : head + 4] != b"SEFH":
+        return end
+    count = int.from_bytes(data[head + 8 : head + 12], "little")
+    # Entrées de 12 octets : type, recul du bloc depuis `SEFH`, taille.
+    if not count or head + 12 + 12 * count > end - 8:
+        return end
+    back = max(int.from_bytes(data[head + 16 + 12 * i : head + 20 + 12 * i], "little") for i in range(count))
+    return head - back if back <= head else end
+
+
+def add_missing_jpeg_end(data: bytes) -> bytes | None:
+    """JPEG complété de son marqueur de fin (EOI), sinon `None` s'il l'a déjà ou n'est pas un JPEG lisible.
+
+    Certains panoramas Samsung n'en ont pas : ils s'affichent, mais exiftool refuse d'y écrire. L'image n'est pas
+    ré-encodée. À l'appelant de vérifier d'abord que l'image est entière."""
+    if data[:2] != b"\xff\xd8":
+        return None
+    pos = 2
+    while data[pos : pos + 1] == b"\xff" and pos + 4 <= len(data):
+        marker = data[pos + 1]
+        if marker == 0xFF:  # octet de remplissage
+            pos += 1
+            continue
+        pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker == 0xDA:  # données de l'image : un EOI trouvé avant serait celui d'une miniature
+            if data.find(b"\xff\xd9", pos) >= 0:
+                return None
+            end = max(_samsung_trailer(data), pos)
+            return data[:end] + b"\xff\xd9" + data[end:]
+    return None
+
+
 RAW_WB = ("camera", "auto", "daylight")
 RAW_EV_MAX = 3.0
 

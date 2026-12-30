@@ -46,7 +46,7 @@ from sqlalchemy import select
 from .. import fsutil
 from ..db import Database
 from ..db.models import Photo, TagCategory
-from ..images import is_supported, load_image_ex, orientation_for, rotate_image, warp_quad
+from ..images import add_missing_jpeg_end, is_supported, load_image_ex, orientation_for, rotate_image, warp_quad
 from ..library import thumbs
 from ..library.exiftool import ExifTool
 from ..library.scanner import Entry, Scanner, merge_sidecar
@@ -300,6 +300,20 @@ def reference_for(entry: PhotoEntry, stamp: str, names: dict[str, str]) -> Refer
     return Reference(f"{entry.lot}/{stamp}/{names.get(src.name, src.name)}", sha)
 
 
+def copy_jpeg(src: Path, dest: Path) -> None:
+    """Copie telle quelle ; un JPEG entier mais sans marqueur de fin le reçoit dans la copie (exiftool l'exige)."""
+    fixed = add_missing_jpeg_end(src.read_bytes())
+    if fixed is None:
+        shutil.copyfile(src, dest)
+        return
+    try:
+        with Image.open(src) as img:
+            img.load()
+    except OSError as err:
+        raise ExportError("JPEG incomplet : la fin de l'image manque") from err
+    dest.write_bytes(fixed)
+
+
 def write_photo(item: Item, dest: Path, et: ExifTool, ref: Reference) -> dict:
     """Fichier final, métadonnées (relues) et mise en place de `dest` ; rend les métadonnées relues.
 
@@ -314,7 +328,7 @@ def write_photo(item: Item, dest: Path, et: ExifTool, ref: Reference) -> dict:
         d = item.entry.data
         written = [*item.change.args(in_file=True), *ref.args()]
         if item.copies:
-            shutil.copyfile(item.entry.source_file, tmp)
+            copy_jpeg(item.entry.source_file, tmp)
             exif = []
             if d.rotate or d.flip:
                 exif = [f"-Orientation#={orientation_for(item.shot.orientation, d.rotate, d.flip)}"]
