@@ -45,7 +45,7 @@ from ..db.models import AlbumTag, Favorite, Folder, LibraryOp, LibraryOpItem, Op
 from ..images import IMAGE_EXTS, RAW_EXTS
 from ..service import photo_id
 from ..video import VIDEO_EXTS
-from . import folder_meta, thumbs
+from . import folder_meta, history, thumbs
 from . import writer as writer_mod
 from .exiftool import ExifTool
 from .scanner import photo_search_text
@@ -1182,7 +1182,9 @@ class LibraryOps:
                             conds.append(col.like(stem.replace("%", "\\%").replace("_", "\\_") + ".%", escape="\\"))
                 ids = select(LibraryOpItem.op_id).where(or_(*conds))
                 q = q.where(LibraryOp.id.in_(ids))
-            return [self._dto(s, op) for op in s.scalars(q)]
+            found = list(s.scalars(q))
+            more = history.details(s, found)
+            return [{**self._dto(s, op), "detail": more[op.id]} for op in found]
 
     def _dto(self, s: Session, op: LibraryOp) -> dict:
         data = json.loads(op.data or "{}")

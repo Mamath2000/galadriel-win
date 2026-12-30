@@ -16,12 +16,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Modifié
 
 - **Du plus récent au plus ancien** : les dossiers datés (arborescence et sous-dossiers, partages compris) et les années de la Chronologie. Les dossiers sans date viennent après, par ordre alphabétique. L'ordre des photos ne change pas.
+- **Historique** : chaque opération est une carte avec les miniatures de ses photos et ce qu'elle a changé, avant → après : date, lieu, description, position, orientation, tags, dossiers. On voit donc ce qu'une annulation rétablirait. Les cartes sont groupées par jour, occupent toute la largeur de l'écran et se filtrent par type ; une opération annulée ne prend plus qu'une carte, grisée. (homelab#423)
 - **Corbeille** : les suppressions d'une ou deux photos s'affichent côte à côte, sur autant de colonnes que la largeur le permet.
 - **« Bibliothèque » au lieu d'« Archives »** : la racine de la bibliothèque porte ce nom sur tous les écrans (Dossiers, Doublons, À dater, Corbeille, Partages, Personnes). « Archives » faisait penser au dossier des originaux. Aucun dossier n'est renommé sur le disque, et un partage déjà créé garde son nom.
 - **Menu** : le bloc « photos à publier » n'a plus de bouton « Publier », qui laissait croire que le clic publiait. Un clic sur le bloc ouvre l'écran Publier et son aperçu.
 
 ### Corrigé
 
+- **Annuler un retrait de tag** remet vraiment le tag. Avant, l'annulation était annoncée faite mais ne changeait rien, car le tag retiré n'était pas noté dans l'historique. Les retraits faits avant cette version ne se rétablissent toujours pas : il faut remettre le tag à la main. (homelab#423)
 - **Éditeur de photo** : la petite carte de la visionneuse ne recouvre plus le champ Lieu.
 - **Chronologie** : la bulle du mois en cours, à côté de la frise, n'est plus coupée par l'en-tête du mois et ne cache plus le nom du mois.
 

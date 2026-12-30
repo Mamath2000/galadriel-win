@@ -35,6 +35,35 @@ export interface OpPreview {
   target: string | null;
 }
 
+/** Photo d'une opération, là où elle est maintenant : bibliothèque (`rel`), corbeille (`trash`), ou introuvable. */
+export interface OpThumb {
+  uid: string | null;
+  rel?: string;
+  video?: boolean;
+  trash?: number;
+}
+
+type ChangeValue = string | { taken_at: string; precision: "year" | "month" | "day" | "time" } | null;
+
+/** Champ modifié : la valeur commune à toutes les photos, ou seulement le nombre de valeurs différentes. */
+export interface OpChange {
+  field: "date" | "place" | "description" | "gps" | "orientation";
+  before: ChangeValue;
+  before_count: number;
+  after: ChangeValue;
+  after_count: number;
+}
+
+export interface OpDetail {
+  thumbs: OpThumb[]; // au plus 24
+  from: string[]; // dossiers de départ, ou ceux où l'opération a eu lieu si `to` est absent
+  from_count: number;
+  to: string | null;
+  changes: OpChange[];
+  added: string[]; // tags
+  removed: string[];
+}
+
 export interface OpInfo {
   id: number;
   kind: OpKind | "edit" | "undo" | "missing"; // missing : photos qu'un scan n'a plus trouvées
@@ -53,6 +82,11 @@ export interface OpInfo {
   trash_until: string | null;
   target: string | null;
   target_id?: number | null;
+}
+
+/** Ligne de l'historique : l'opération et ce qu'elle a changé. */
+export interface OpEntry extends OpInfo {
+  detail: OpDetail;
 }
 
 export interface UndoCheck {
@@ -92,11 +126,12 @@ const change = (url: string, init: RequestInit) => call<OpInfo>(url, init).final
 export const ops = {
   preview: (r: OpRequest) => call<OpPreview>("/api/library/ops/preview", json("POST", r)),
   run: (r: OpRequest) => change("/api/library/ops", json("POST", r)),
-  history: (f: { folder?: number; photo?: string } = {}) => {
+  history: (f: { folder?: number; photo?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();
+    if (f.limit) q.set("limit", String(f.limit));
     if (f.folder !== undefined) q.set("folder", String(f.folder));
     if (f.photo) q.set("photo", f.photo);
-    return call<OpInfo[]>(`/api/library/ops?${q}`);
+    return call<OpEntry[]>(`/api/library/ops?${q}`);
   },
   undoCheck: (id: number) => call<UndoCheck>(`/api/library/ops/${id}/undo/preview`, { method: "POST" }),
   undo: (id: number) => change(`/api/library/ops/${id}/undo`, { method: "POST" }),
