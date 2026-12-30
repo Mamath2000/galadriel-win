@@ -67,7 +67,7 @@ function Signed() {
   const { editor, isOwner } = useAuth();
   // avant la première lecture de l'adresse par useRoute : Explorer ne s'affiche pas un instant
   useState(() => {
-    if (editor && isOwner && !location.hash) history.replaceState(null, "", href({ name: "settings", section: "status" }));
+    if (editor && isOwner && !location.hash) history.replaceState(null, "", href({ name: "status" }));
   });
   const route = useRoute();
   return route.name === "shared" ? <NamedGallery key={route.id} id={route.id} /> : <App />;

@@ -33,7 +33,7 @@ function Figure({ icon, label, n, children }: { icon: IconName; label: string; n
   return <div><dt><Icon name={icon} size={16} />{label}</dt><dd>{count(n)}</dd><span>{children}</span></div>;
 }
 
-/** Paramètres › État, et premier écran de GalWin : ce qui attend, puis ce que contient l'instance, en nombres. */
+/** Paramètres › État, et premier écran de GalWin (`#/etat`, sans le menu des paramètres) : ce qui attend, puis ce que contient l'instance, en nombres. */
 export function Status({ publication }: { publication: Publication | null }) {
   const [data, setData] = useState<StatusInfo | null>(null);
   const [error, setError] = useState<string | null>(null);

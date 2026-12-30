@@ -39,7 +39,8 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 
 ## État et lancement
 
-GalWin s'ouvre sur **Paramètres › État** (`#/parametres/etat`) ; le site, sur Explorer. Le logo du menu y ramène. En tête, **À faire** réunit ce qui
+GalWin s'ouvre sur **État** (`#/etat`) ; le site, sur Explorer. Le logo du menu y ramène. Le même contenu est dans
+Paramètres › État, sur le site aussi. En tête, **À faire** réunit ce qui
 attend, chaque carte menant à l'écran qui s'en occupe :
 
 - photos et vidéos de la boîte d'arrivée, fichiers des téléphones encore en route depuis le serveur, lots de l'Atelier ;

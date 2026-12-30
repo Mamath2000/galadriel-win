@@ -27,6 +27,7 @@ import { href, useRoute, type Route } from "./router";
 import { Duplicates } from "./duplicates/Duplicates";
 import { MyShares } from "./gallery/MyShares";
 import { Settings } from "./settings/Settings";
+import { Status } from "./settings/Status";
 import { SlideshowProvider } from "./library/Slideshow";
 import { usePublication } from "./library/usePublication";
 import { Icon } from "./icons";
@@ -34,7 +35,7 @@ import { Menu } from "./Menu";
 import { PanelSlots } from "./SidePanel";
 
 /** Écrans du seul propriétaire. */
-const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publish"];
+const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "status", "publish"];
 
 /** Pourquoi un écran n'est pas ouvert à ce compte, s'il ne l'est pas. Les albums sont désactivés (homelab#509) ; l'atelier
  *, l'historique et la corbeille n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
@@ -248,6 +249,11 @@ export default function App() {
       ) : route.name === "account" ? (
         <main className="page">
           <Account />
+        </main>
+      ) : route.name === "status" ? (
+        <main className="page">
+          <div className="page-head"><h1>État</h1></div>
+          <Status publication={publishes ? publication : null} />
         </main>
       ) : route.name === "settings" ? (
         <Settings key={route.section} section={route.section} publication={publishes ? publication : null} />

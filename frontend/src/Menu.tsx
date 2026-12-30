@@ -43,7 +43,7 @@ export function Menu(p: Props) {
 
   const { route, onClose } = p;
   // le premier écran : État dans GalWin (comme au lancement, main.tsx), Explorer sur le site
-  const home: Route = editor && isOwner ? { name: "settings", section: "status" } : { name: "years" };
+  const home: Route = editor && isOwner ? { name: "status" } : { name: "years" };
   useEffect(() => onClose(), [route, onClose]);
   useEffect(() => {
     if (!p.open) return;
@@ -109,7 +109,7 @@ export function Menu(p: Props) {
             </button>
           ) : (
             <>
-              <a className="menu-brand" href={href(home)} onClick={onClose}>
+              <a className="menu-brand" href={href(home)} onClick={onClose} aria-current={route.name === "status" ? "page" : undefined}>
                 <Logo />
                 Galadriel
               </a>

@@ -14,6 +14,7 @@ const SETTINGS: Record<string, SettingsSection> = {
 };
 
 export type Route =
+  | { name: "status" } // État, seul : premier écran de GalWin (le même que Paramètres › État)
   | { name: "years" }
   | { name: "year"; year: number }
   | { name: "timeline"; year?: number; month?: number; filter?: TimelineFilter }
@@ -58,6 +59,8 @@ export function parse(hash: string): Route {
   const [head, a, b, c] = path.split("/");
   const num = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
   switch (head) {
+    case "etat":
+      return { name: "status" };
     case "explorer": {
       const year = num(a);
       return year ? { name: "year", year } : { name: "years" };
@@ -135,6 +138,8 @@ export function parse(hash: string): Route {
 
 export function href(r: Route): string {
   switch (r.name) {
+    case "status":
+      return "#/etat";
     case "years":
       return "#/explorer";
     case "year":
