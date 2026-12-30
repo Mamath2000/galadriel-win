@@ -559,6 +559,26 @@ def test_undoing_a_tag_removal_puts_the_tag_back(paths, lib, settings):
     assert [t["name"] for t in c.get(f"/api/library/photos/{u}").json()["tags"]] == ["été"]
 
 
+def test_an_old_tag_removal_without_its_values_is_not_undone(lib, settings):
+    """Avant la correction, un retrait était noté sous `XMP-dc:Subject-`, sans valeur : l'annuler ne ferait rien."""
+    c = authed(lib)
+    u = uid(lib, "vrac/a.jpg")
+    tag = [{"name": "été", "category": "theme"}]
+    c.post("/api/library/tags/apply", json={"uids": [u], "add": tag})
+    c.post("/api/library/tags/apply", json={"uids": [u], "remove": tag})
+    op = c.get("/api/library/ops").json()[0]
+    with inst(lib).db.session() as s:
+        row = s.get(LibraryOp, op["id"])
+        data = json.loads(row.data)
+        snap = data["edit"]["vrac/a.jpg"]
+        snap.update(tags=[f"{t}-" for t in snap["tags"]], values={}, after={})
+        row.data = json.dumps(data)
+    check = c.post(f"/api/library/ops/{op['id']}/undo/preview").json()
+    assert not check["ok"] and "à remettre à la main" in check["problems"][0]
+    assert c.post(f"/api/library/ops/{op['id']}/undo").status_code == 422
+    assert c.get("/api/library/ops").json()[0]["status"] == "done"  # pas marquée annulée
+
+
 def test_folder_tags_are_journaled_as_one_operation(lib):
     c = authed(lib)
     c.post(

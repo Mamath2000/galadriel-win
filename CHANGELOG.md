@@ -23,7 +23,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Corrigé
 
-- **Annuler un retrait de tag** remet vraiment le tag. Avant, l'annulation était annoncée faite mais ne changeait rien, car le tag retiré n'était pas noté dans l'historique. Les retraits faits avant cette version ne se rétablissent toujours pas : il faut remettre le tag à la main. (homelab#423)
+- **Annuler un retrait de tag** remet vraiment le tag. Avant, l'annulation était annoncée faite mais ne changeait rien, car le tag retiré n'était pas noté dans l'historique. Les retraits faits avant cette version ne peuvent pas être rétablis : leur annulation est maintenant refusée, avec un message qui invite à remettre le tag à la main. (homelab#423)
 - **Éditeur de photo** : la petite carte de la visionneuse ne recouvre plus le champ Lieu.
 - **Chronologie** : la bulle du mois en cours, à côté de la frise, n'est plus coupée par l'en-tête du mois et ne cache plus le nom du mois.
 

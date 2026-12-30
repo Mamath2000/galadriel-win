@@ -1236,6 +1236,10 @@ def _read_tags(et: ExifTool, paths: list[Path], tags: list[str]) -> dict[str, di
 def _check_edit(ex: Executor, files: dict) -> list[str]:
     """Une modification s'annule tant que les champs qu'elle a écrits ont encore la valeur qu'elle leur a donnée
     (la date du fichier peut avoir changé : une autre modification de ces champs, déjà annulée, par exemple)."""
+    # Retraits de tags journalisés sous un nom de champ faux (`XMP-dc:Subject-`) avant la correction de
+    # `writer._TAG_ARG` : la valeur d'avant n'a pas été relevée, il n'y a rien à rétablir.
+    if any("XMP-dc:Subject-" in (t := snap.get("tags", [])) and "XMP-dc:Subject" not in t for snap in files.values()):
+        return ["les tags retirés n'avaient pas été notés par cette ancienne version : à remettre à la main"]
     problems: list[str] = []
     with ExifTool() as et:
         for rel, snap in files.items():
