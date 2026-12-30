@@ -21,6 +21,8 @@ const PATHS = {
   video: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9v6l5-3z" /></>,
   alert: <><path d="M12 4L2.8 19.5h18.4z" /><path d="M12 10v4.5M12 17v.1" /></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  edit: <path d="M4 20l1-4.5L16.5 4a2 2 0 013 0l.5.5a2 2 0 010 3L8.5 19 4 20zM14.5 6l3.5 3.5" />,
+  move: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
   flip: <path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M17 20V4M13.5 7.5L17 4l3.5 3.5" />,
   fold: <path d="M14.5 5.5L8 12l6.5 6.5" />,
 };

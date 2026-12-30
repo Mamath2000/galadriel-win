@@ -329,8 +329,18 @@ jamais pendant un scan, une écriture de métadonnées ou l'exécution du plan d
 ## Historique, annulation et corbeille
 
 **Bibliothèque › Historique** (et **Historique du dossier**, **Modifications de cette photo** dans la
-visionneuse) liste les opérations sur les fichiers et les modifications de date, de lieu, de description et de tags, la
-plus récente d'abord, avec qui les a faites.
+visionneuse) montre les opérations sur les fichiers et les modifications de date, de lieu, de description et de tags, la
+plus récente d'abord, jour par jour. Chaque carte dit ce que l'opération a changé, donc ce que l'annuler rétablirait :
+
+- les **miniatures** de ses photos (24 au plus, et leur nombre), à ouvrir d'un clic. Une photo déplacée ou supprimée depuis
+  est retrouvée en suivant les opérations suivantes ; renommée hors de Galadriel, elle est « sans miniature » ;
+- les **valeurs avant → après** : date, lieu, description, position, orientation, tags ajoutés et retirés. Quand les photos
+  n'avaient pas toutes la même, seul le nombre de valeurs différentes est donné ;
+- les **dossiers** de départ et d'arrivée ;
+- qui l'a faite et, si elle a été annulée, quand et par qui (la carte est grisée ; l'annulation n'a pas de carte à elle).
+
+On peut n'afficher que les informations, les dossiers et déplacements, ou les suppressions. L'écran montre les 100 dernières
+opérations, 500 avec **Voir plus loin**.
 
 - **Annuler** une opération la défait, tant que ses fichiers n'ont pas changé depuis : l'annulation est simulée avant
   d'être jouée, et refusée avec la liste des problèmes sinon (fichier modifié, nom repris, opération suivante à annuler

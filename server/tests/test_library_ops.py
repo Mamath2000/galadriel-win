@@ -547,6 +547,18 @@ def test_adding_tags_into_a_sidecar_and_undoing(paths, lib, settings):
     assert [t["name"] for t in c.get(f"/api/library/photos/{u}").json()["tags"]] == ["plage"]
 
 
+def test_undoing_a_tag_removal_puts_the_tag_back(paths, lib, settings):
+    c = authed(lib)
+    u = uid(lib, "vrac/a.jpg")
+    tag = [{"name": "été", "category": "theme"}]
+    c.post("/api/library/tags/apply", json={"uids": [u], "add": tag})
+    c.post("/api/library/tags/apply", json={"uids": [u], "remove": tag})
+    op = c.get("/api/library/ops").json()[0]
+    assert c.post(f"/api/library/ops/{op['id']}/undo").status_code == 200
+    assert read(paths.library / "vrac/a.jpg", "XMP-dc:Subject")["XMP-dc:Subject"] == "été"
+    assert [t["name"] for t in c.get(f"/api/library/photos/{u}").json()["tags"]] == ["été"]
+
+
 def test_folder_tags_are_journaled_as_one_operation(lib):
     c = authed(lib)
     c.post(

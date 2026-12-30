@@ -349,7 +349,8 @@ class Journal(Protocol):
     ) -> None: ...
 
 
-_TAG_ARG = re.compile(r"^-([A-Za-z][A-Za-z0-9-]*(?::[A-Za-z][A-Za-z0-9-]*)?)[-+]?#?=")
+# Noms au plus court : le `-` de `-=` (tag retiré) n'en fait pas partie, sinon la valeur d'avant n'est pas relevée.
+_TAG_ARG = re.compile(r"^-([A-Za-z][A-Za-z0-9-]*?(?::[A-Za-z][A-Za-z0-9-]*?)?)[-+]?#?=")
 
 
 def touched_tags(change: Change, in_file: bool) -> list[str]:
