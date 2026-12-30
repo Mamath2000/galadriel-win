@@ -7,6 +7,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Ajouté
 
 - **Carte** : sur le site, un nouvel écran part de la carte du monde et montre où il y a des photos, avec une miniature et leur nombre par zone. Plus on zoome, plus les zones se divisent et se placent précisément. Un clic s'approche de la zone, ou montre ses photos quand elles sont toutes au même endroit ; « Voir les photos affichées » les montre à tout moment. On peut se limiter à une année. Pas de carte dans les partages. (homelab#405)
+- **Chronologie** : un bouton au-dessus de la frise inverse l'ordre des mois, décembre en premier ; le choix est gardé dans le navigateur. Dans chaque dossier, les photos restent dans l'ordre chronologique.
+
+### Modifié
+
+- **Du plus récent au plus ancien** : les dossiers datés (arborescence et sous-dossiers, partages compris) et les années de la Chronologie. Les dossiers sans date viennent après, par ordre alphabétique. L'ordre des photos ne change pas.
 
 ## 1.1.9 - 2026-12-30
 

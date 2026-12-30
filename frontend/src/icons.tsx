@@ -18,6 +18,7 @@ const PATHS = {
   settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9.5 4v16" /></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  flip: <path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M17 20V4M13.5 7.5L17 4l3.5 3.5" />,
   fold: <path d="M14.5 5.5L8 12l6.5 6.5" />,
 };
 export type IconName = keyof typeof PATHS;

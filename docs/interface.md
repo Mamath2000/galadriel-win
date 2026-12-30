@@ -86,6 +86,8 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
 
 - **Arborescence** dans le [panneau](#menu), repliable (les dossiers dépliés sont mémorisés dans le navigateur) ; le dossier courant
   et ses parents sont dépliés. Chaque dossier affiche son nombre de photos, sous-dossiers compris.
+- **Ordre des dossiers**, dans l'arborescence comme dans les cartes : du plus récent au plus ancien d'après la date en tête
+  du nom (`xx` compte comme le début de la période), puis les dossiers sans date, par ordre alphabétique.
 - **Fil d'Ariane**, nom du dossier, étendue des dates, nombre de photos et de sous-dossiers.
 - **Tags du dossier** : les tags de ses photos (sous-dossiers compris) avec leur nombre. « × » retire le tag de toutes
   les photos du dossier (après confirmation).
@@ -202,7 +204,11 @@ Les photos d'une année, **par mois puis par dossier** (l'événement : « 1977 
 
 - **Mois inconnu** en tête : les photos datées de l'année seulement.
 - **Frise** à droite : les mois et leur densité ; le mois à l'écran est signalé par une bulle, un clic y mène.
-- **Années** : précédente et suivante dans l'en-tête, toutes les années dans le [panneau](#menu).
+- **Ordre des mois** : janvier en premier ; le bouton au-dessus de la frise l'inverse (décembre en premier, « Mois inconnu »
+  à la fin), et le choix est gardé dans le navigateur. Les dossiers d'un mois s'inversent aussi, mais les photos de chaque
+  dossier restent dans l'ordre chronologique. Un mois ne s'affiche alors qu'une fois entièrement chargé.
+- **Années** : précédente et suivante dans l'en-tête, toutes les années dans le [panneau](#menu), de la plus
+  récente à la plus ancienne.
 - **Filtres** (gardés dans l'adresse, appliqués aussi aux comptes et à la frise) :
 
 | Filtre | `?filtre=` | Photos |

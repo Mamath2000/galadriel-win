@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { href, type TimelineFilter } from "../router";
 import { library, MONTHS, photos, type PhotoFilter, type PhotoItem, type YearDetail, type YearInfo } from "./api";
+import { store } from "./folderParts";
 import { useInfinite, usePager } from "./pager";
 import { Tile } from "./Tile";
 import { useViewer } from "./viewer";
+import { Icon } from "../icons";
 import { SidePanel } from "../SidePanel";
 
 const ABBR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
@@ -35,6 +37,7 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
   const [detail, setDetail] = useState<YearDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<number | null>(null);
+  const [desc, setDesc] = useState(() => store.get("gal.months") === "desc"); // décembre en premier
 
   useEffect(() => {
     library.years().then(setYears).catch((e) => setError((e as Error).message));
@@ -53,12 +56,14 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
       .catch((e) => setError((e as Error).message));
   }, [year, apiFilter, props.version]);
 
-  // Sections : « mois inconnu » d'abord (ces photos sont rangées au début de l'année), puis les mois avec photos.
-  const sections = useMemo(() => {
+  // Frise : « mois inconnu » d'abord (ces photos sont rangées au début de l'année), puis les 12 mois ; ou l'inverse.
+  const scrub = useMemo(() => {
     if (!detail) return [];
-    const list = [{ month: 0, count: detail.undated_month.count }, ...detail.months.map((m) => ({ month: m.month, count: m.count }))];
-    return list.filter((s) => s.count > 0);
-  }, [detail]);
+    const list = detail.months.map((m) => ({ month: m.month, count: m.count }));
+    if (detail.undated_month.count) list.unshift({ month: 0, count: detail.undated_month.count });
+    return desc ? list.reverse() : list;
+  }, [detail, desc]);
+  const sections = useMemo(() => scrub.filter((s) => s.count > 0), [scrub]);
 
   // Arrivée sur un mois (lien de l'Explorer, frise) : on s'y place une fois les sections connues.
   useEffect(() => {
@@ -101,23 +106,25 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
     history.replaceState(null, "", href({ name: "timeline", year, month: m, filter: props.filter }));
   };
 
+  // Sens des mois, mémorisé ; on repart du haut de l'année.
+  const flip = () => {
+    setDesc(!desc);
+    store.set("gal.months", desc ? "asc" : "desc");
+    window.scrollTo(0, 0);
+    history.replaceState(null, "", href({ name: "timeline", year, filter: props.filter }));
+  };
+
   const idx = years?.findIndex((y) => y.year === year) ?? -1;
   const prev = idx > 0 ? years![idx - 1].year : undefined;
   const next = years && idx >= 0 && idx < years.length - 1 ? years[idx + 1].year : undefined;
   const filled = detail?.months.filter((m) => m.count > 0).length ?? 0;
   const max = Math.max(1, ...(detail?.months.map((m) => m.count) ?? []), detail?.undated_month.count ?? 0);
-  const scrub = detail
-    ? [
-        ...(detail.undated_month.count ? [{ month: 0, count: detail.undated_month.count }] : []),
-        ...detail.months.map((m) => ({ month: m.month, count: m.count })),
-      ]
-    : [];
 
   return (
     <div className="body tl">
       <SidePanel id="years" title="Années" label="Années" hint="Masquer les années" width={232}>
         <div className="year-chips">
-          {years?.map((y) => (
+          {years && [...years].reverse().map((y) => (
             <a
               key={y.year}
               className="year-chip"
@@ -168,6 +175,7 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
               month={s.month}
               count={s.count}
               filter={apiFilter}
+              desc={desc}
               eager={s.month === (props.month ?? sections[0].month)}
             />
           ))}
@@ -175,7 +183,17 @@ export function Timeline(props: { year?: number; month?: number; filter?: Timeli
 
       {detail && year !== undefined && (
         <nav className="frise" aria-label={`Frise des mois de ${year}`}>
-          <div className="frise-title">Aller à</div>
+          <div className="frise-title">
+            Aller à
+            <button
+              className={`frise-flip ${desc ? "on" : ""}`}
+              onClick={flip}
+              aria-label="Inverser l'ordre des mois"
+              title={desc ? "Remettre janvier en premier" : "Mettre décembre en premier"}
+            >
+              <Icon name="flip" size={16} />
+            </button>
+          </div>
           <div className="frise-track">
             {scrub.map((m) => {
               const on = m.month === active;
@@ -233,8 +251,9 @@ interface Group {
   items: PhotoItem[];
 }
 
-/** Un mois : chargé quand il approche de l'écran, par pages ; hauteur estimée tant qu'il n'est pas complet. */
-function MonthSection(p: { year: number; month: number; count: number; filter: PhotoFilter; eager: boolean }) {
+/** Un mois : chargé quand il approche de l'écran, par pages ; hauteur estimée tant qu'il n'est pas complet.
+ * `desc` : dossiers du plus récent au plus ancien, chacun gardant ses photos dans l'ordre chronologique. */
+function MonthSection(p: { year: number; month: number; count: number; filter: PhotoFilter; desc: boolean; eager: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(p.eager);
@@ -262,7 +281,12 @@ function MonthSection(p: { year: number; month: number; count: number; filter: P
   }, [visible]);
 
   // Pages suivantes au défilement.
-  useInfinite(sentinel, !!next, loadMore);
+  useInfinite(sentinel, !!next && !p.desc, loadMore);
+
+  // Sens inverse : le dernier dossier n'est connu qu'une fois tout le mois lu ; rien n'est affiché d'ici là.
+  useEffect(() => {
+    if (p.desc && next) void loadMore();
+  }, [p.desc, next, loadMore]);
 
   // Largeur de la grille, pour estimer la hauteur du mois avant chargement complet.
   useEffect(() => {
@@ -273,17 +297,19 @@ function MonthSection(p: { year: number; month: number; count: number; filter: P
     return () => ro.disconnect();
   }, []);
 
+  const complete = next === null;
   const groups = useMemo(() => {
+    if (p.desc && !complete) return [];
     const by = new Map<number, Group>();
     for (const it of items) {
       const g = by.get(it.folder_id) ?? { folderId: it.folder_id, folder: it.folder, items: [] };
       g.items.push(it);
       by.set(it.folder_id, g);
     }
-    return [...by.values()];
-  }, [items]);
+    const list = [...by.values()];
+    return p.desc ? list.reverse() : list;
+  }, [items, p.desc, complete]);
 
-  const complete = next === null;
   const cols = Math.max(1, Math.floor((width + GAP) / (ROW + GAP)));
   const estimate = Math.ceil((p.count * 1.25) / cols) * (ROW + GAP) + 60; // ~25 % de photos sur deux cases
   return (

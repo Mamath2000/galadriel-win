@@ -54,13 +54,26 @@ export function dateRange(d: FolderDetail): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
-/** Arborescence repliable ; les parents du dossier courant sont dépliés. */
+/** Date en tête d'un nom de dossier (« 1977 », « 1977-07-xx - Été »), en clé de tri ; `xx` ou absent : début de la période. */
+function dateKey(name: string): string | null {
+  const m = /^(\d{4})(?:-(\d\d|xx))?(?:-(\d\d|xx))?(?!\d)/i.exec(name);
+  return m && [m[1], m[2] ?? "00", m[3] ?? "00"].join("").replace(/x/gi, "0");
+}
+
+/** Dossiers datés du plus récent au plus ancien, puis les autres par ordre alphabétique. */
+function recentFirst(a: { name: string }, b: { name: string }): number {
+  const [x, y] = [dateKey(a.name), dateKey(b.name)];
+  if (x !== y) return x === null ? 1 : y === null ? -1 : y.localeCompare(x);
+  return a.name.localeCompare(b.name, "fr", { numeric: true });
+}
+
+/** Arborescence repliable, dossiers récents en premier ; les parents du dossier courant sont dépliés. */
 export function Tree({ folders, root, current }: { folders: FolderInfo[]; root: number; current?: number }) {
   const { links } = useSource();
   const kids = useMemo(() => {
     const m = new Map<number, FolderInfo[]>();
     for (const f of folders) if (f.parent_id !== null) m.set(f.parent_id, [...(m.get(f.parent_id) ?? []), f]);
-    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
+    for (const list of m.values()) list.sort(recentFirst);
     return m;
   }, [folders]);
   const [open, setOpen] = useState<Set<number>>(() => new Set(JSON.parse(store.get("gal.tree") ?? "[]") as number[]));
@@ -114,13 +127,13 @@ export function Tree({ folders, root, current }: { folders: FolderInfo[]; root: 
   return <ul className="tree">{rows(root, 0)}</ul>;
 }
 
-/** Sous-dossiers en cartes (4 photos). */
+/** Sous-dossiers en cartes (4 photos), récents en premier. */
 export function Subfolders({ folders }: { folders: FolderDetail["children"] }) {
   const { links } = useSource();
   if (!folders.length) return null;
   return (
     <div className="subfolders">
-      {folders.map((c) => (
+      {[...folders].sort(recentFirst).map((c) => (
         <a key={c.id} className="subfolder" href={links.folder(c.id)}>
           <div className="sf-cover">
             {[0, 1, 2, 3].map((i) => (
