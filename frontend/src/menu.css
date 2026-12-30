@@ -29,11 +29,10 @@
 .menu-n { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .menu-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 12px 10px; border-top: 1px solid var(--line); }
 
-.menu-publish { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #5b4a24; border-radius: 12px; background: var(--accent-bg); }
-.menu-publish .btn { height: 36px; justify-content: center; color: var(--accent-ink); }
-.menu-pending { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.35; }
-.menu-pending strong, .menu-pending div > span { display: block; }
-.menu-pending div > span { color: var(--text-2); }
+.menu-publish { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #5b4a24; border-radius: 12px; background: var(--accent-bg); font-size: 13px; line-height: 1.35; }
+.menu-publish:hover, .menu-publish[aria-current="page"] { border-color: var(--accent); }
+.menu-publish strong, .menu-publish div > span { display: block; }
+.menu-publish div > span { color: var(--text-2); }
 .menu-count { flex: none; display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 7px; border-radius: 15px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .menu-badge { position: absolute; top: 2px; right: 0; min-width: 10px; height: 10px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; text-align: center; }
 .menu-badge:not(:empty) { min-width: 18px; height: 18px; padding: 0 5px; line-height: 18px; }

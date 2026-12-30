@@ -139,7 +139,8 @@ export function Menu(p: Props) {
   );
 }
 
-/** Ce qui attend d'être publié (GalWin relié, propriétaire). Le bouton ouvre l'écran Publier : rien ne part sans aperçu. */
+/** Ce qui attend d'être publié (GalWin relié, propriétaire). Le bloc mène à l'écran Publier, sans bouton qui laisserait croire
+ * que le clic publie : rien ne part sans aperçu. */
 function PublishRow({ publication, mini, current, onGo }: { publication: Publication; mini: boolean; current: boolean; onGo: () => void }) {
   const { preview, status } = publication;
   const link = { href: href({ name: "publish" }), onClick: onGo, "aria-current": current ? ("page" as const) : undefined };
@@ -175,19 +176,13 @@ function PublishRow({ publication, mini, current, onGo }: { publication: Publica
     );
   }
   return (
-    <div className="menu-publish">
-      <div className="menu-pending">
-        {n > 0 && <span className="menu-count">{fmt(n)}</span>}
-        <div>
-          <strong>{what}</strong>
-          <span>pas encore sur le serveur</span>
-        </div>
+    <a className="menu-publish" {...link}>
+      {n > 0 && <span className="menu-count">{fmt(n)}</span>}
+      <div>
+        <strong>{what}</strong>
+        <span>pas encore sur le serveur</span>
       </div>
-      <a className="btn primary" {...link}>
-        <Icon name="publish" size={16} />
-        Publier
-      </a>
-    </div>
+    </a>
   );
 }
 

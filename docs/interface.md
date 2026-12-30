@@ -58,8 +58,8 @@ demandent un PC relié au serveur.
 
 En bas, sur tous les écrans :
 
-- **Publier** (GalWin relié, propriétaire) : le nombre de photos en attente, ou « Tout est publié ». Le bouton ouvre l'écran
-  Publier, qui montre ce qui partira. Le nombre est recalculé au lancement, après une modification et à la fin d'une
+- **Publier** (GalWin relié, propriétaire) : le nombre de photos en attente, ou « Tout est publié ». Un clic ouvre l'écran
+  Publier, qui montre ce qui partira ; rien n'est envoyé depuis le menu. Le nombre est recalculé au lancement, après une modification et à la fin d'une
   publication ; « Modifications à publier », sans nombre : des favoris ou des dossiers seulement.
 - **Index** : son état et l'heure du dernier scan, sa progression pendant un scan. Au clic, le détail et, pour le
   propriétaire, **Mettre à jour** (scan de la bibliothèque) et **Voir le rapport**.
