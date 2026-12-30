@@ -235,7 +235,7 @@ hardened-pin: ## Affiche l'empreinte (digest) d'une image publiée, pour l'épin
 	@d=$$(docker buildx imagetools inspect mathmath350/galadriel:$(or $(TAG),latest) 2>/dev/null | awk '/^Digest:/ {print $$2; exit}'); \
 		if [ -n "$$d" ]; then echo "mathmath350/galadriel@$$d   # mathmath350/galadriel:$(or $(TAG),latest)"; else echo "empreinte introuvable : mathmath350/galadriel:$(or $(TAG),latest)" >&2; exit 1; fi
 
-docker-release: check ## Release dev : version +1 (X.Y.Z+1), commit, build et push Docker Hub (dev, X.Y.Z-dev ; amd64 + arm64), tag git, push
+docker-release: check ## Release dev : version +1 (X.Y.Z+1), commit, build et push Docker Hub (dev, X.Y.Z-dev ; amd64), tag git, push
 	bash docker-release.sh release
 
 docker-release-minor: check ## Release dev : mineur +1, build remis à 0 (X.Y+1.0), commit, build et push dev, tag git, push

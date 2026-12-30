@@ -2,7 +2,7 @@
 # Build / release Docker de Galadriel (sur le modèle de docker-release.sh de homelab-manager).
 #   build         : image locale galadriel:latest pour l'architecture courante (aucun push)
 #   release       : build +1 (X.Y.Z → X.Y.Z+1 : server/pyproject.toml, frontend/package.json) commitée « Release X.Y.Z »,
-#                   build multi-arch et push Docker Hub sur le canal dev (dev, X.Y.Z-dev, ref git), tag git vX.Y.Z
+#                   build amd64 et push Docker Hub sur le canal dev (dev, X.Y.Z-dev, ref git), tag git vX.Y.Z
 #                   — l'image X.Y.Z-dev contient exactement ce commit ; commit et tags poussés
 #   release-minor : mineur +1, build remis à 0 (X.Y+1.0)
 #   release-major : majeur +1, mineur et build remis à 0 (X+1.0.0)
@@ -17,7 +17,7 @@
 #                   Rien n'est publié ni commité ; tags locaux dev et X.Y.Z-<ref git>.
 #                   Variables : DEPLOY_SSH et DEPLOY_DIR (dossier du compose), obligatoires ; DEPLOY_SERVICE (galadriel),
 #                   YES=1 (sans confirmation)
-# Variables : DOCKER_USER (défaut mathmath350), PLATFORMS (défaut linux/amd64,linux/arm64)
+# Variables : DOCKER_USER (défaut mathmath350), PLATFORMS (défaut linux/amd64 ; linux/amd64,linux/arm64 pour y ajouter ARM)
 set -e
 cd "$(dirname "$0")"
 # shellcheck source=tools/release-lib.sh
@@ -25,7 +25,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="galadriel"
 DOCKER_USER=${DOCKER_USER:-"mathmath350"}
-PLATFORMS=${PLATFORMS:-"linux/amd64,linux/arm64"}
+PLATFORMS=${PLATFORMS:-"linux/amd64"}
 BUILDER="galadriel-builder"
 SOURCE_URL="https://github.com/Mamath2000/galadriel"
 action=${1:-build}
@@ -226,8 +226,8 @@ trap - ERR
 trap 'echo "❌ Échec du build/push : annuler le commit de release avec  git reset --hard HEAD~1"' ERR
 GIT_REF=$(git rev-parse --short HEAD)
 
-# Un builder docker-container sait produire et pousser une image multi-arch.
-# Le Dockerfile compile tout sur la plateforme de build : pas besoin de QEMU.
+# Un builder docker-container sait pousser l'image avec SBOM et provenance.
+# amd64 seul par défaut : arm64 passerait par l'émulation QEMU (npm et pip compris), bien plus lente.
 # SBOM et provenance attachés à l'image (docker buildx imagetools inspect <image> --format '{{json .SBOM}}') ;
 # la promotion les recopie avec le manifeste.
 docker buildx inspect "$BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDER" --driver docker-container >/dev/null

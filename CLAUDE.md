@@ -116,7 +116,7 @@ Back : venv `server/.venv`, ruff (format + règles) et pytest. Front : `tsc` et 
 
 ## Release
 
-Sur le modèle de homelab-manager : `make docker-release[-minor|-major]` (build multi-arch, push Docker Hub canal dev, tag),
+Sur le modèle de homelab-manager : `make docker-release[-minor|-major]` (build amd64, push Docker Hub canal dev, tag),
 `make docker-promote` (X.Y.Z et latest, release GitHub depuis `CHANGELOG.md`), `make publish` (serveur de `.env.local`, `DEPLOY_SSH` / `DEPLOY_DIR` : récupère
 l'image `X.Y.Z-dev`, la fixe dans le `.env` du serveur et relance la stack ; `TAG=` pour une autre version, compose jamais épinglé par empreinte). La version est dans `server/pyproject.toml` (source unique). Toute fonction
 livrée ajoute une entrée à la section « Non publié » de `CHANGELOG.md`, avec sa référence `(homelab#N)`. Ces commandes

@@ -39,7 +39,7 @@ Le journal de `make dev` ne montre que les écritures et les demandes refusées 
 | `make check` | Tout : `make check-server` (ruff + pytest) et `make check-front` (`tsc` + build). La CI lance à chaque push ce qui a changé, et tout, Windows compris, pour une release |
 | `make audit` | Vulnérabilités connues : `npm audit` (dépendances livrées du front, bloquant en sévérité élevée) et `pip-audit` (back) ; la CI le lance avec un scan de secrets (gitleaks) |
 | `make build` / `make docker-build` | Build des deux interfaces (`dist/`, `dist-console/`) / image locale `galadriel:latest` |
-| `make docker-release` / `-minor` / `-major` | Release dev : version +1, build multi-architecture et push Docker Hub, tag git, voir [Release](#release) |
+| `make docker-release` / `-minor` / `-major` | Release dev : version +1, build amd64 et push Docker Hub, tag git, voir [Release](#release) |
 | `make docker-promote` | Prod : l'image `X.Y.Z-dev` devient `X.Y.Z` et `latest`, release GitHub |
 | `make publish` | Met à jour un serveur : récupère l'image, fixe sa version dans le `.env` et relance la stack (`TAG=X.Y.Z-dev` pour une autre version), voir [Mettre à jour un serveur](#mettre-à-jour-un-serveur) |
 | `make docker-direct` / `docker-prune` / `hardened-pin` | Contournement de Docker Hub par ssh / nettoyage du disque / empreinte d'une image publiée |
@@ -117,7 +117,7 @@ make docker-promote         # prod : X.Y.Z-dev → X.Y.Z + latest (PROMOTE_VERSI
 Une release lance d'abord `make check`. Elle refuse un arbre de travail non commité, ou l'absence de connexion à Docker Hub.
 Ensuite elle :
 1. met à jour la version (`server/pyproject.toml`, `frontend/package.json` et son verrou) et la commite (« 🔖 Release X.Y.Z ») ;
-2. construit l'image **amd64 + arm64**, avec SBOM et provenance, et la pousse sous `dev`, `X.Y.Z-dev` et le hash du commit ;
+2. construit l'image **amd64** (`PLATFORMS=linux/amd64,linux/arm64` pour y ajouter ARM, en émulation, bien plus lent), avec SBOM et provenance, et la pousse sous `dev`, `X.Y.Z-dev` et le hash du commit ;
 3. crée le tag git `vX.Y.Z` puis pousse le commit et le tag.
 
 Le tag déclenche le workflow `galwin.yml`, qui construit l'[installeur de GalWin](galwin.md#paquet-windows) et le joint à
