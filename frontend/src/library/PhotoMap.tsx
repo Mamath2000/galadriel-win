@@ -10,13 +10,11 @@ import "./map.css";
 const MAX_ZOOM = 18;
 const MARK = 60; // côté d'une vignette (px), voir map.css ; le serveur espace les zones de 72
 
-type Zone = { box: Box; count?: number };
-
 /** La vue, gardée dans l'historique du navigateur : au retour d'un dossier, la carte se rouvre où on l'a laissée. */
 interface Kept {
   center: [number, number];
   zoom: number;
-  zone: Zone | null;
+  zone: Box | null;
 }
 const kept = (): Kept | null => (history.state as { map?: Kept } | null)?.map ?? null;
 
@@ -64,7 +62,7 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
   const [view, setView] = useState(0); // incrémenté quand la vue change
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zone, setZone] = useState<Zone | null>(() => kept()?.zone ?? null); // ses photos et leurs dossiers, dans le panneau
+  const [zone, setZone] = useState<Box | null>(() => kept()?.zone ?? null); // ses photos et leurs dossiers, dans le panneau
   const marks = useRef(new Map<string, Marker>());
 
   useEffect(() => {
@@ -151,7 +149,8 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
   }, [ready, data, version]);
 
   const open = (map: LeafletMap, L: Leaflet, c: MapCluster, shift: number) => {
-    if (map.getZoom() >= MAX_ZOOM || inseparable(map, c)) return setZone({ box: c, count: c.count });
+    if (map.getZoom() >= MAX_ZOOM || inseparable(map, c)) return setZone(c);
+    setZone((z) => z && c); // panneau déjà ouvert : il suit la zone cliquée, pendant que la carte s'en approche
     const b = L.latLngBounds([c.south, c.west + shift], [c.north, c.east + shift]);
     const fit = map.getBoundsZoom(b, false, L.point(MARK * 2, MARK * 2));
     map.flyTo(b.getCenter(), Math.min(MAX_ZOOM, Math.max(map.getZoom() + 1, fit)), { duration: 0.6 });
@@ -180,23 +179,15 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
               </option>
             ))}
           </select>
-          <button className="btn" disabled={!ready || !data?.clusters.length} onClick={() => ready && setZone({ box: visible(ready.map) })}>
+          <button className="btn" disabled={!ready || !data?.clusters.length} onClick={() => ready && setZone(visible(ready.map))}>
             Voir les photos affichées
           </button>
         </div>
       </div>
       <div className="map-body">
         <div ref={el} className="map-view" aria-label="Carte du monde des photos" />
-        {zone && (
-          <aside className="map-photos" aria-label="Photos de la zone">
-            <div className="map-photos-head">
-              <h2>{zone.count ? photos(zone.count) : "Photos affichées"}</h2>
-              <button className="btn small" onClick={() => setZone(null)}>Fermer</button>
-            </div>
-            <ZoneFolders box={zone.box} year={year} version={version} />
-            <PhotoGrid filter={{ box: zone.box, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
-          </aside>
-        )}
+        {/* `key` : une autre zone repart du haut de la liste */}
+        {zone && <ZonePanel key={[zone.south, zone.west, zone.north, zone.east, year].join()} box={zone} year={year} version={version} onClose={() => setZone(null)} />}
       </div>
     </main>
   );
@@ -204,40 +195,48 @@ export function PhotoMap({ year, version }: { year?: number; version: number }) 
 
 const FIRST = 5; // dossiers montrés avant « Tous les dossiers »
 
-/** Les dossiers où sont rangées les photos de la zone, les plus fournis d'abord ; un clic ouvre le dossier. */
-function ZoneFolders({ box, year, version }: { box: Box; year?: number; version: number }) {
-  const [folders, setFolders] = useState<MapFolder[]>([]);
+/** Les photos d'une zone, et les dossiers où elles sont rangées, les plus fournis d'abord ; un clic ouvre le dossier. */
+function ZonePanel({ box, year, version, onClose }: { box: Box; year?: number; version: number; onClose: () => void }) {
+  const [folders, setFolders] = useState<MapFolder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   useEffect(() => {
     const stop = new AbortController();
-    setFolders([]);
     setError(null);
-    setAll(false);
     library
       .mapFolders(box, year, stop.signal)
       .then(setFolders)
       .catch((e) => !stop.signal.aborted && setError((e as Error).message));
     return () => stop.abort();
-  }, [box, year, version]);
+    // `box` : les mêmes bords, même si l'objet change (`key` du panneau)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
-  if (error) return <p className="error" role="alert">{error}</p>;
-  if (!folders.length) return null;
   return (
-    <nav className="map-folders" aria-label="Dossiers de ces photos">
-      <h3>{folders.length > 1 ? `${fmt(folders.length)} dossiers` : "Dossier"}</h3>
-      {(all ? folders : folders.slice(0, FIRST)).map((f) => (
-        <a key={f.id} href={href({ name: "folder", id: f.id })} title={`Ouvrir ${f.rel_path || "Bibliothèque"}`}>
-          <Icon name="folders" size={16} />
-          <span className="name">{f.name || "Bibliothèque"}</span>
-          <span className="n">{photos(f.count)}</span>
-        </a>
-      ))}
-      {!all && folders.length > FIRST && (
-        <button className="btn small" onClick={() => setAll(true)}>
-          Tous les dossiers ({fmt(folders.length)})
-        </button>
+    <aside className="map-photos" aria-label="Photos de la zone">
+      <div className="map-photos-head">
+        <h2>{folders ? photos(folders.reduce((n, f) => n + f.count, 0)) : "Photos"}</h2>
+        <button className="btn small" onClick={onClose}>Fermer</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!!folders?.length && (
+        <nav className="map-folders" aria-label="Dossiers de ces photos">
+          <h3>{folders.length > 1 ? `${fmt(folders.length)} dossiers` : "Dossier"}</h3>
+          {(all ? folders : folders.slice(0, FIRST)).map((f) => (
+            <a key={f.id} href={href({ name: "folder", id: f.id })} title={`Ouvrir ${f.rel_path || "Bibliothèque"}`}>
+              <Icon name="folders" size={16} />
+              <span className="name">{f.name || "Bibliothèque"}</span>
+              <span className="n">{photos(f.count)}</span>
+            </a>
+          ))}
+          {!all && folders.length > FIRST && (
+            <button className="btn small" onClick={() => setAll(true)}>
+              Tous les dossiers ({fmt(folders.length)})
+            </button>
+          )}
+        </nav>
       )}
-    </nav>
+      <PhotoGrid filter={{ box, year }} version={version} tile={120} empty="Aucune photo dans cette zone." />
+    </aside>
   );
 }

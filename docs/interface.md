@@ -120,7 +120,8 @@ Sur le site et dans GalWin (homelab#405). La carte du monde montre les photos qu
 une miniature et le nombre de photos.
 
 - **Zoomer** divise les zones, jusqu'à la position exacte. Un clic sur une zone s'en approche ; si ses photos sont toutes au même
-  endroit (commune choisie à la main, par exemple), il ouvre leur liste à côté de la carte.
+  endroit (commune choisie à la main, par exemple), il ouvre leur liste à côté de la carte. Liste déjà ouverte : elle suit chaque
+  zone cliquée.
 - **Voir les photos affichées** ouvre la liste de toutes les photos de la vue ; un clic sur l'une d'elles ouvre la visionneuse.
 - **Dossiers** : au-dessus de ces photos, les dossiers où elles sont rangées, les plus fournis d'abord ; un clic ouvre le dossier. Le retour
   arrière ramène à la carte au même endroit, liste ouverte.
