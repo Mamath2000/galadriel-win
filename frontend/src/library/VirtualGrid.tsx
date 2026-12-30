@@ -15,7 +15,7 @@ interface Metrics {
  *
  * La mise en page reste celle du CSS (`.grid` : colonnes et hauteur de rangée) : le nombre de colonnes et la hauteur d'une
  * rangée sont **lus** dans la grille calculée, jamais recalculés ici, pour que le visuel reste celui de la grille
- * d'origine. Le défilement est celui de la page.
+ * d'origine. Le défilement est celui de la page, ou d'un panneau qui contient la grille.
  *
  * Limite connue : une case hors de l'écran n'existe pas, donc la navigation au clavier (Tab) ne la rejoint pas avant
  * qu'on y défile.
@@ -76,11 +76,11 @@ export function VirtualGrid<T>({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(update);
     };
-    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("scroll", onScroll, { passive: true, capture: true }); // `capture` : aussi celui d'un panneau
     addEventListener("resize", onScroll);
     return () => {
       cancelAnimationFrame(frame);
-      removeEventListener("scroll", onScroll);
+      removeEventListener("scroll", onScroll, { capture: true });
       removeEventListener("resize", onScroll);
     };
   }, [update]);

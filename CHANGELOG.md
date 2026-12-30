@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Carte** : sur le site, un nouvel écran part de la carte du monde et montre où il y a des photos, avec une miniature et leur nombre par zone. Plus on zoome, plus les zones se divisent et se placent précisément. Un clic s'approche de la zone, ou montre ses photos quand elles sont toutes au même endroit ; « Voir les photos affichées » les montre à tout moment. On peut se limiter à une année. Pas de carte dans les partages. (homelab#405)
+
 ## 1.1.9 - 2026-12-30
 
 ### Corrigé

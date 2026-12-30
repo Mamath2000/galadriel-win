@@ -21,6 +21,7 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Explorer | `#/explorer` | Décennies puis années : 4 photos, nombre de photos, frise des 12 mois. Sur grand écran, chaque année est à sa place dans la décennie (une année manquante laisse un vide) |
 | Mois d'une année | `#/explorer/1977` | Les 12 mois (vides en pointillés), plus « Mois inconnu » pour les photos datées de l'année seulement |
 | Chronologie | `#/chronologie/1977[/7][?filtre=…]` | Voir ci-dessous |
+| Carte | `#/carte[?annee=1977]` | Site seulement : voir ci-dessous |
 | Recherche | `#/recherche?q=…` | Ce que la requête a compris, suggestions (années, dossiers, tags), photos trouvées. Syntaxe : [Recherche](bibliotheque.md#recherche) |
 | Dossiers | `#/dossiers`, `#/dossier/<id>` | Voir ci-dessous |
 | Tag | `#/tag/<id>` | Photos d'un tag |
@@ -38,7 +39,7 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 
 ## Menu
 
-Le même sur tous les écrans (homelab#536), en trois groupes : **Regarder** (Explorer, Chronologie, Dossiers, Personnes),
+Le même sur tous les écrans (homelab#536), en trois groupes : **Regarder** (Explorer, Chronologie, Dossiers, Carte, Personnes),
 **Travailler** (Atelier, À dater, Doublons, Corbeille, Historique) et **Partager** (Partages, Partagés avec moi). Chaque
 entrée suit le rôle du compte ; celles de l'atelier et des modifications ne sont que dans GalWin, celles des partages
 demandent un PC relié au serveur.
@@ -98,6 +99,19 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
 
 Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant proposé à la saisie reprend sa catégorie.
 **Les tags sont écrits dans les fichiers** : voir [Écriture dans les fichiers](bibliotheque.md#écriture-dans-les-fichiers).
+
+## Carte
+
+Sur le site seulement (homelab#405). La carte du monde montre les photos qui ont des coordonnées GPS, regroupées par zone :
+une miniature et le nombre de photos.
+
+- **Zoomer** divise les zones, jusqu'à la position exacte. Un clic sur une zone s'en approche ; si ses photos sont toutes au même
+  endroit (commune choisie à la main, par exemple), il ouvre leur liste à côté de la carte.
+- **Voir les photos affichées** ouvre la liste de toutes les photos de la vue ; un clic sur l'une d'elles ouvre la visionneuse.
+- **Année** : facultative ; seules les années qui ont des photos localisées sont proposées. Sans choix, les photos sans date y sont aussi.
+- En haut, le nombre de photos sur la carte et de celles qui n'ont pas de position (un lieu écrit sans coordonnées n'y suffit pas).
+- **Partages** : pas de carte, et la recherche par zone y est refusée : elle ferait retrouver un lieu exact masqué.
+- Le fond vient d'OpenStreetMap, comme la carte de la visionneuse : ce service voit les zones regardées, jamais les photos.
 
 ## Albums
 

@@ -17,6 +17,7 @@ export type Route =
   | { name: "years" }
   | { name: "year"; year: number }
   | { name: "timeline"; year?: number; month?: number; filter?: TimelineFilter }
+  | { name: "map"; year?: number } // carte du monde (site, homelab#405)
   | { name: "undated" }
   | { name: "search"; q: string }
   | { name: "folder"; id: number }
@@ -65,6 +66,8 @@ export function parse(hash: string): Route {
       const f = new URLSearchParams(query).get("filtre") as TimelineFilter | null;
       return { name: "timeline", year: num(a), month: num(b), filter: f && FILTERS.includes(f) ? f : undefined };
     }
+    case "carte":
+      return { name: "map", year: num(new URLSearchParams(query).get("annee") ?? undefined) };
     case "historique": {
       const q = new URLSearchParams(query);
       const photo = q.get("photo");
@@ -141,6 +144,8 @@ export function href(r: Route): string {
         ["#/chronologie", r.year, r.month].filter((v) => v !== undefined).join("/") +
         (r.filter ? `?filtre=${r.filter}` : "")
       );
+    case "map":
+      return `#/carte${r.year !== undefined ? `?annee=${r.year}` : ""}`;
     case "undated":
       return "#/a-dater";
     case "search":

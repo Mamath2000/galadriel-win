@@ -248,9 +248,12 @@ def test_a_share_is_read_only_and_has_no_albums_or_originals(env):
         ("get", f"/api/shared/{sid}/albums"),
         ("get", f"/api/shared/{sid}/places"),
         ("get", f"/api/shared/{sid}/undated"),
+        ("get", f"/api/shared/{sid}/map?zoom=2&bbox=-85,-180,85,180"),
         ("get", f"/api/shared/{sid}/photos/{a1}/original"),
     ):
         assert getattr(c, method)(url).status_code in (403, 404, 405), (method, url)
+    # chercher par zone, de plus en plus petite, donnerait le lieu exact même masqué
+    assert c.get(f"/api/shared/{sid}/photos?bbox=-85,-180,85,180").status_code == 422
     detail = c.get(f"/api/shared/{sid}/photos/{a1}").json()
     assert detail["albums"] == [] and detail["favorite"] is False
 

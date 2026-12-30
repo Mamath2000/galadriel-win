@@ -15,6 +15,7 @@ import { Folders } from "./library/Folders";
 import { History } from "./library/History";
 import { Trash } from "./library/Trash";
 import { hostPublisher, inHost, useHostReady, useHostUpdate, useSharing } from "./library/hostWindow";
+import { PhotoMap } from "./library/PhotoMap";
 import { People } from "./people/People";
 import { Publish } from "./library/Publish";
 import { SearchPage, TagPage } from "./library/Results";
@@ -39,6 +40,7 @@ const OWNER_ROUTES: Route["name"][] = ["shares", "share-form", "settings", "publ
  *, l'historique et la corbeille n'existent que dans GalWin, le serveur n'étant qu'un visualiseur. */
 function closedBecause(route: Route, canEdit: boolean, isOwner: boolean, editor: boolean): string | null {
   if (route.name === "albums" || route.name === "album") return "Les albums sont désactivés : rangez les photos en dossiers.";
+  if (route.name === "map" && editor) return "La carte est sur le site, pas dans GalWin.";
   if (!isOwner && OWNER_ROUTES.includes(route.name)) return "Cette page est réservée au propriétaire de la photothèque.";
   if (route.name.startsWith("atelier") || route.name === "history" || route.name === "trash" || route.name === "duplicates" || route.name === "publish" || route.name === "people") {
     if (!editor) return "L'atelier et les modifications se font dans GalWin, sur le PC du propriétaire.";
@@ -259,6 +261,8 @@ export default function App() {
         <Groups onDone={changed} />
       ) : route.name === "atelier-review" ? (
         <GroupReview key={route.id} id={route.id} />
+      ) : route.name === "map" ? (
+        <PhotoMap year={route.year} version={version} />
       ) : route.name === "timeline" ? (
         <Timeline year={route.year} month={route.month} filter={route.filter} version={version} />
       ) : route.name === "folders" || route.name === "folder" ? (

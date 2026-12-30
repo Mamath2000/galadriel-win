@@ -148,6 +148,7 @@ _add(
     "/api/library/albums/{album_id}",
     "/api/library/folders",
     "/api/library/folders/{folder_id}",
+    "/api/library/map",
     "/api/library/photos",
     "/api/library/photos/{uid}",
     "/api/library/photos/{uid}/image",

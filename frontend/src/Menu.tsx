@@ -28,7 +28,7 @@ interface Props {
 /** Menu de gauche, le même sur tous les écrans (homelab#536). En icônes à la demande, d'office en fenêtre moyenne ; un
  * tiroir en fenêtre étroite. Chaque entrée suit le rôle du compte, que le serveur vérifie aussi. */
 export function Menu(p: Props) {
-  const { canEdit, isOwner } = useAuth();
+  const { canEdit, isOwner, editor } = useAuth();
   const narrow = useMedia(NARROW);
   const medium = useMedia(MEDIUM);
   // un choix par largeur de fenêtre : déplier le menu sur un petit écran ne change rien au grand
@@ -57,6 +57,7 @@ export function Menu(p: Props) {
         { label: "Explorer", icon: "explorer", route: { name: "years" }, match: ["years", "year"], n: p.summary?.total },
         { label: "Chronologie", icon: "timeline", route: { name: "timeline" }, match: ["timeline"] },
         { label: "Dossiers", icon: "folders", route: { name: "folders" }, match: ["folders", "folder"] },
+        ...(editor ? [] : [{ label: "Carte", icon: "map", route: { name: "map" }, match: ["map"] } satisfies Entry]),
         ...(canEdit ? [{ label: "Personnes", icon: "people", route: { name: "people" }, match: ["people"] } satisfies Entry] : []),
       ],
     },

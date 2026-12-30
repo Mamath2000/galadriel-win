@@ -1,0 +1,31 @@
+/* Carte du monde (homelab#405) : toute la place sous la barre du haut. */
+.map-screen { height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); display: flex; flex-direction: column; min-width: 0; }
+.map-bar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.map-bar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.map-bar .sub { font-size: 14px; color: var(--muted); }
+.map-tools { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+.map-tools select { height: 38px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--line-3); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.map-body { flex: 1; min-height: 0; display: flex; }
+/* `isolation` : les plans de Leaflet (jusqu'à 1000) restent sous la barre, les tiroirs et la visionneuse */
+.map-view { flex: 1; min-width: 0; min-height: 0; position: relative; isolation: isolate; background: #aad3df; font: inherit; }
+.map-mark { border: 3px solid #fff; border-radius: 10px; background: var(--field); box-shadow: 0 2px 8px rgba(0, 0, 0, .45); cursor: pointer; }
+.map-mark:hover, .map-mark:focus-visible { border-color: var(--accent); outline: none; }
+/* `.map-view` : passe devant la taille que Leaflet donne aux images des repères */
+.map-mark > div, .map-view .map-mark > div > img { display: block; width: 100%; height: 100%; }
+.map-mark img { object-fit: cover; border-radius: 7px; }
+.map-mark span {
+  position: absolute; top: -10px; right: -10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; line-height: 22px; text-align: center;
+}
+.map-photos { width: min(420px, 40vw); flex: none; overflow-y: auto; padding: 0 16px 16px; border-left: 1px solid var(--line); background: var(--surface); }
+.map-photos .grid { grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); grid-auto-rows: var(--tile); }
+.map-photos-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 10px; background: var(--surface); }
+.map-photos-head h2 { margin: 0; font-size: 18px; }
+.map-photos-head .btn { padding: 0 10px; }
+@media (max-width: 900px) {
+  .map-bar { padding: 10px 16px; }
+  .map-tools { margin-left: 0; gap: 8px; flex-wrap: nowrap; }
+  .map-tools select, .map-tools .btn { padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  .map-body { flex-direction: column; }
+  .map-photos { width: auto; height: 50%; border-left: 0; border-top: 1px solid var(--line); }
+}

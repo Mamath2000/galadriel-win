@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { background, loadLeaflet } from "./leaflet";
 
 /** Carte miniature (OpenStreetMap, Leaflet chargé à la demande) : non interactive, centrée sur la photo ; un clic ouvre
  * la carte complète. Les tuiles viennent de tile.openstreetmap.org (le navigateur a besoin d'internet).
@@ -11,9 +12,8 @@ export function MiniMap(p: { lat: number | null; lon: number | null }) {
     if (lat === null || lon === null) return;
     let live = true;
     let remove: (() => void) | undefined;
-    Promise.all([import("leaflet"), import("leaflet/dist/leaflet.css")])
-      .then(([mod]) => {
-        const L = mod.default ?? mod;
+    loadLeaflet()
+      .then((L) => {
         if (!live || !el.current) return;
         const map = L.map(el.current, {
           zoomControl: false,
@@ -24,10 +24,7 @@ export function MiniMap(p: { lat: number | null; lon: number | null }) {
           keyboard: false,
           touchZoom: false,
         }).setView([lat, lon], 12);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-        }).addTo(map);
+        background(L).addTo(map);
         const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e8b04a";
         L.circleMarker([lat, lon], { radius: 8, color: "#fff", weight: 2, fillColor: accent, fillOpacity: 1 }).addTo(map);
         remove = () => map.remove();

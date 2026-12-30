@@ -30,7 +30,7 @@ from ..db import Database, queries
 from ..db.models import Album, AlbumMatch, DatePrecision, Favorite, Folder, Photo, PhotoTag, Tag, TagCategory
 from ..images import load_image, orientation_for
 from ..video import PositionKept, is_video, media_type, poster, without_position
-from . import folder_meta, search, thumbs, writer
+from . import clusters, folder_meta, search, thumbs, writer
 from .exiftool import ExifTool, run_once
 from .job import ScanJob
 from .scanner import photo_search_text
@@ -102,6 +102,22 @@ def _view_filters(place: bool, imprecise: bool, favorites: bool) -> list:
     if favorites:
         cond.append(exists().where(Favorite.photo_id == Photo.id))
     return cond
+
+
+def _in_box(box: clusters.Box):
+    lon = (
+        Photo.lon.between(box.west, box.east)
+        if box.west <= box.east
+        else or_(Photo.lon >= box.west, Photo.lon <= box.east)
+    )
+    return and_(Photo.lat.between(box.south, box.north), lon)
+
+
+def _box(text: str) -> clusters.Box:
+    try:
+        return clusters.Box.parse(text)
+    except ValueError:
+        raise HTTPException(422, "zone invalide : sud,ouest,nord,est attendus") from None
 
 
 def _page(s: Session, q: Select, cursor: str | None, limit: int, sort: str = "date") -> dict:
@@ -481,6 +497,39 @@ def create_router(
             "undated_month": {"count": rows.get(0, 0), "cover": covers.get(0, [])},
         }
 
+    @w.get("/map")
+    def photo_map(
+        request: Request,
+        zoom: int = Query(ge=0, le=22),
+        bbox: str = Query(description="zone affichée : sud,ouest,nord,est"),
+        year: int | None = None,
+    ):
+        """Photos de la zone affichée, regroupées selon le zoom (`clusters`), et années qui ont des photos localisées.
+
+        Absente des partages : la position des zones dirait où sont les photos quand le lieu exact est masqué."""
+        area = clusters.around(_box(bbox), zoom)
+        with db.session() as s:
+            v = vis(request, s)
+            dated = v if year is None else [Photo.year == year, *v]
+            years = s.execute(
+                select(Photo.year, func.count())
+                .where(Photo.lat.is_not(None), Photo.year.is_not(None), *v)
+                .group_by(Photo.year)
+                .order_by(Photo.year)
+            ).all()
+            total, located = s.execute(select(func.count(), func.count(Photo.lat)).where(*dated)).one()
+            points = s.execute(
+                select(Photo.lat, Photo.lon, func.count(), func.min(Photo.uid))
+                .where(_in_box(area), *dated)
+                .group_by(Photo.lat, Photo.lon)
+            ).all()
+        return {
+            "located": located,
+            "unlocated": total - located,
+            "years": [{"year": y, "count": n} for y, n in years],
+            "clusters": clusters.cluster(points, zoom),
+        }
+
     @r.get("/photos")
     def photos(
         request: Request,
@@ -495,6 +544,7 @@ def create_router(
         imprecise: bool = False,
         sort: Literal["date", "name"] = "date",
         direct: bool = Query(False, description="avec `folder` : ce dossier seulement, sans ses sous-dossiers"),
+        bbox: str | None = Query(None, description="zone de la carte : sud,ouest,nord,est"),
         cursor: str | None = None,
         limit: int = Query(200, ge=1, le=500),
     ):
@@ -502,6 +552,10 @@ def create_router(
         with db.session() as s0:
             v0 = vis(request, s0)
         q = select(Photo).where(*_view_filters(place, imprecise, favorites), *v0)
+        if bbox is not None:
+            if shared:  # chercher par zone révélerait une position masquée
+                raise HTTPException(422, "pas de recherche par zone dans un partage")
+            q = q.where(_in_box(_box(bbox)))
         if undated:
             q = q.where(Photo.year.is_(None))
         if year is not None:

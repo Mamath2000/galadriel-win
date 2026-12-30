@@ -48,6 +48,30 @@ export interface PhotoPage {
   next: string | null;
 }
 
+/** Zone de la carte : ses photos sont toutes entre ces bords. `west` > `east` : à travers le méridien 180. */
+export interface Box {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface MapCluster extends Box {
+  lat: number;
+  lon: number;
+  count: number;
+  uid: string; // la photo montrée
+}
+
+export interface MapData {
+  located: number; // photos localisées de l'année choisie, dans le monde entier
+  unlocated: number;
+  years: { year: number; count: number }[];
+  clusters: MapCluster[];
+}
+
+const boxParam = (b: Box) => [b.south, b.west, b.north, b.east].join(",");
+
 export interface SearchResult extends PhotoPage {
   query: { year: number | null; month: number | null; decade: number | null; words: string[] };
   suggestions?: {
@@ -254,6 +278,7 @@ export interface PhotoFilter {
   favorites?: boolean;
   sort?: "date" | "name";
   direct?: boolean; // avec `folder` : ce dossier seulement, sans ses sous-dossiers
+  box?: Box; // zone de la carte ; refusé dans un partage
 }
 
 function filterParams(f: PhotoFilter, q: URLSearchParams) {
@@ -268,6 +293,7 @@ function filterParams(f: PhotoFilter, q: URLSearchParams) {
   if (f.favorites) q.set("favorites", "true");
   if (f.sort === "name") q.set("sort", "name");
   if (f.direct) q.set("direct", "true");
+  if (f.box) q.set("bbox", boxParam(f.box));
   return q;
 }
 
@@ -318,6 +344,10 @@ export function sharedClient(id: string) {
 
 export const library = {
   ...readClient("/api/library"),
+  map: (zoom: number, box: Box, year?: number, signal?: AbortSignal) => {
+    const q = filterParams({ box, year }, new URLSearchParams({ zoom: String(zoom) }));
+    return call<MapData>(`/api/library/map?${q}`, { signal });
+  },
   tags: () => call<TagInfo[]>("/api/library/tags"),
   albums: (sort: "name" | "count" | "recent" = "name") => call<AlbumInfo[]>(`/api/library/albums?sort=${sort}`),
   album: (id: number) => call<AlbumInfo>(`/api/library/albums/${id}`),

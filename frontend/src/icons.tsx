@@ -3,6 +3,7 @@ const PATHS = {
   explorer: <><rect x="3" y="4" width="7" height="7" rx="1.5" /><rect x="14" y="4" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   timeline: <path d="M4 12h16M7 8v8M12 5v14M17 9v6" />,
   folders: <path d="M3 6.5A1.5 1.5 0 014.5 5H9l2 2.5h8.5A1.5 1.5 0 0121 9v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18z" />,
+  map: <><path d="M12 21s6.5-6.2 6.5-11a6.5 6.5 0 00-13 0c0 4.8 6.5 11 6.5 11z" /><circle cx="12" cy="10" r="2.3" /></>,
   people: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 6.5M18 14.5a6.5 6.5 0 013.5 5.5" /></>,
   atelier: <path d="M6 2v16h16M2 6h16v16" />,
   undated: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 2.5v5M16 2.5v5" /></>,
