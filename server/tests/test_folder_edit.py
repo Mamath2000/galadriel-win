@@ -108,6 +108,33 @@ def test_everything_is_saved_then_undone_at_once(w):
     ]
 
 
+def test_deleted_photos_go_to_the_trash_and_come_back(w):
+    """Corbeille, en même temps qu'une photo modifiée, un rangement et un ordre ; « Annuler » remet tout."""
+    w.named()
+    before, tree = w.view(PLAGE)["photos"], w.files()
+    p1, p2, l1 = w.uids(PLAGE, "p1.jpg", "p2.jpg", "l1.jpg")
+    rest = [u for u in w.uids(PLAGE) if u not in (p1, p2, l1)]
+    saved = w.save(
+        PLAGE,
+        delete=[p1, p2],
+        photos=[{"uid": l1, "place": "Royan"}, {"uid": rest[0], "off": True}],
+        new=[{"key": "new-1", "name": "Dune"}],
+        moves=[{"folder": "new-1", "uids": [l1]}],
+        orders=[{"folder": w.id(PLAGE), "uids": rest[::-1]}],
+    )
+    assert (saved["photos"], saved["deleted"], saved["failed"]) == (2, 2, [])
+    assert w.names(PLAGE) == [f"Plage - {i:03d}.jpg" for i in range(1, len(rest) + 1)]  # sans trou
+    assert w.names(f"{PLAGE}/Dune") == ["l1.jpg"]
+    trash = [p.name for p in (w.lib / ".galadriel" / "corbeille").rglob("p?.jpg")]
+    assert sorted(trash) == ["p1.jpg", "p2.jpg"]
+    w.undo(saved)
+    assert w.files() == tree
+    drop = ("size",)
+    assert [{k: v for k, v in p.items() if k not in drop} for p in w.view(PLAGE)["photos"]] == [
+        {k: v for k, v in p.items() if k not in drop} for p in before
+    ]
+
+
 def test_nothing_is_written_when_a_check_fails(w):
     n, tree = w.ops(), w.files()
     p1, p2 = w.uids(PLAGE, "p1.jpg", "p2.jpg")
@@ -120,6 +147,9 @@ def test_nothing_is_written_when_a_check_fails(w):
         {"photos": [ok], "moves": [{"folder": w.id(PLAGE), "uids": [p2]}]},  # déjà là
         {"photos": [ok], "orders": [{"folder": w.id(PLAGE), "uids": [p1, p2]}]},  # il en manque
         {"photos": [ok], "forget": ["0" * 16]},
+        {"photos": [ok], "delete": ["0" * 16]},
+        {"photos": [ok], "delete": [p1]},  # supprimée et modifiée
+        {"delete": [p1], "orders": [{"folder": w.id(PLAGE), "uids": w.uids(PLAGE)}]},  # supprimée et rangée
     ):
         w.save(PLAGE, 422, **body)
         r = w.client.post(f"{URL}/preview", json={"folder": w.id(PLAGE), **body})

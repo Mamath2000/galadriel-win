@@ -10,6 +10,8 @@
 .fe-bar { flex: none; position: sticky; top: 0; z-index: 4; padding: 10px 20px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .fe-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
 .fe-right { margin-left: auto; }
+.fe .mini.danger { border-color: #7a3b2e; color: #f0a58a; }
+.fe .mini.danger:hover:not(:disabled) { border-color: #f0a58a; }
 .fe .mini:disabled { border-color: var(--line-3); color: inherit; }
 .fe .icon-btn { background: var(--surface); }
 .fe-empty { padding: 28px 20px; margin: 0; color: var(--muted); font-size: 14px; }

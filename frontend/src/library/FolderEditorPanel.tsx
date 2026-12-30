@@ -205,6 +205,7 @@ export function EditorPanel(p: {
   onChange: (f: (d: Desk) => Plan, form?: boolean) => void;
   onDetect: (off: boolean) => void;
   onPut: (key: Key | "new") => void;
+  onRemove: () => void;
   onPicking: (on: boolean) => void;
 }) {
   const { desk, uids } = p;
@@ -275,6 +276,9 @@ export function EditorPanel(p: {
             Rétablir
           </button>
         )}
+        <button className="mini danger" disabled={p.busy} title={`${n > 1 ? "Ces photos iront" : "Cette photo ira"} à la corbeille à l'enregistrement, avec RAW et XMP`} onClick={p.onRemove}>
+          Supprimer
+        </button>
       </div>
 
       <Field mark="date" title="Date" kind={date.kind} text={date.kind === "none" ? "aucune" : date.value ? showDate(date.value) : differ("Différentes", dates, showDate, "sans date")}>

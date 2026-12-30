@@ -1,7 +1,8 @@
 """Écran « Modifier le dossier » (homelab#533), moteur local seulement : `/api/library/folder-edit*`.
 
 L'écran prépare tout sans rien écrire, puis envoie l'ensemble en une fois. Contrôles d'abord, puis étapes : dossiers
-créés, détection des personnes, métadonnées, déplacements, ordre. La détection passe avant les déplacements : elle peut
+créés, détection des personnes, métadonnées, suppressions (corbeille), déplacements,
+ordre. La détection passe avant les déplacements : elle peut
 retirer des noms des fichiers, et un fichier réécrit après son déplacement ne pourrait plus revenir en arrière.
 Une étape en échec défait les précédentes. « Annuler » les défait toutes, dans l'ordre inverse.
 """
@@ -84,6 +85,7 @@ class Save(BaseModel):
     orders: list[Placement] = Field([], max_length=500)
     detection: list[FolderDetection] = Field([], max_length=500)
     forget: list[str] = Field([], max_length=20_000, description="photos coupées dont les noms sont retirés")
+    delete: list[str] = Field([], max_length=20_000, description="photos à mettre à la corbeille")
 
 
 class Question(BaseModel):
@@ -211,6 +213,10 @@ class FolderEdit:
         # photos citées
         cited = {p.uid for p in b.photos} | set(b.forget)
         cited |= {u for x in (*b.moves, *b.orders) for u in x.uids}
+        gone = set(b.delete)
+        if gone & cited:
+            raise OpError("une photo à supprimer est aussi modifiée ou rangée : rouvrir l'écran")
+        cited |= gone
         rows: dict[str, Photo] = {}
         wanted = list(cited)
         for i in range(0, len(wanted), 500):
@@ -259,7 +265,7 @@ class FolderEdit:
                 problems.append("la racine de la bibliothèque ne se réordonne pas")
                 continue
             here = {p.id for p in plan.direct_photos(out.rels[o.folder])} if isinstance(o.folder, int) else set()
-            here = (here - moved) | {pid for pid in moved if where[pid] == o.folder}
+            here = (here - moved - {out.ids[u] for u in gone}) | {pid for pid in moved if where[pid] == o.folder}
             if len(o.uids) != len(set(o.uids)) or {out.ids[u] for u in o.uids} != here:
                 raise OpError("le contenu d'un dossier a changé entre-temps : rouvrir l'écran")
         out.problems = list(dict.fromkeys(problems))
@@ -292,7 +298,7 @@ class FolderEdit:
             raise OpError(f"{e} ; retour en arrière incomplet, voir l'historique : {left}") from None
         touched = {pid for _, ids in ok.changes for pid in ids} | {ok.ids[u] for m in b.moves for u in m.uids}
         touched |= {ok.ids[p.uid] for p in b.photos if p.off is not None}
-        return {"steps": steps, "photos": len(touched), "failed": failed}
+        return {"steps": steps, "photos": len(touched), "deleted": len(set(b.delete)), "failed": failed}
 
     def _create(self, b: Save, ok: _Checked, user: str | None, steps: list[str]) -> dict[int | str, int]:
         """Crée les sous-dossiers ; rend le numéro de chaque dossier, nouveaux compris."""
@@ -332,7 +338,8 @@ class FolderEdit:
             failed += result.failed
 
     def _place(self, b: Save, ok: _Checked, keys: dict, user: str | None, steps: list[str]) -> None:
-        """Déplacements puis ordre. Un déplacement change l'identifiant public d'une photo : relu à chaque étape."""
+        """Suppressions, déplacements puis ordre : les photos qui restent sont numérotées sans trou.
+        Un déplacement change l'identifiant public d'une photo : relu à chaque étape."""
 
         def now(uids: list[str]) -> list[str]:
             ids = [ok.ids[u] for u in uids]
@@ -343,6 +350,9 @@ class FolderEdit:
                     found.update({pid: uid for pid, uid in s.execute(q)})
             return [found[pid] for pid in ids]
 
+        if b.delete:
+            op = self.ops.run(OpRequest("delete_photos", uids=now(list(dict.fromkeys(b.delete)))), user)
+            steps.append(f"op:{op['id']}")
         for m in b.moves:
             op = self.ops.run(OpRequest("move_photos", into=keys[m.folder], uids=now(m.uids)), user)
             steps.append(f"op:{op['id']}")

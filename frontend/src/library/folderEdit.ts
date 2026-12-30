@@ -48,13 +48,15 @@ export interface Plan {
   created: { key: string; name: string }[];
   folderOff: Record<Key, boolean>;
   forget: Set<string>; // photos coupées dont on retire les noms
+  gone: Set<string>; // photos à mettre à la corbeille : rien d'autre n'est préparé pour elles
 }
 
-export const emptyPlan = (): Plan => ({ drafts: {}, moves: {}, orders: {}, created: [], folderOff: {}, forget: new Set() });
+export const emptyPlan = (): Plan => ({ drafts: {}, moves: {}, orders: {}, created: [], folderOff: {}, forget: new Set(), gone: new Set() });
 
 export interface SaveResult {
   steps: string[];
   photos: number;
+  deleted: number; // mises à la corbeille
   failed: { uid: string; error: string }[];
 }
 
@@ -200,6 +202,7 @@ export class Desk {
       if (to === key) n++;
       if (this.all.get(uid)!.folder_id === key) n--;
     }
+    for (const uid of this.plan.gone) if (this.all.get(uid)!.folder_id === key) n--;
     return n;
   }
 
@@ -210,7 +213,7 @@ export class Desk {
   }
 
   private usual(key: Key): string[] {
-    const here = (this.views[key]?.photos ?? []).map((p) => p.uid).filter((u) => !(u in this.plan.moves));
+    const here = (this.views[key]?.photos ?? []).map((p) => p.uid).filter((u) => !(u in this.plan.moves) && !this.plan.gone.has(u));
     const arrivals = Object.keys(this.plan.moves).filter((u) => this.plan.moves[u] === key);
     return [...here, ...arrivals];
   }
@@ -241,7 +244,7 @@ export class Desk {
       gps: d.gps !== undefined ? d.gps : gpsOf(photo),
       tags: [...photo.tags.filter((t) => !hasTag(d.remove ?? [], t)), ...(d.add ?? [])],
       todo: !off && !photo.video && (photo.detection.status === "new" || photo.detection.off),
-      changed: uid in this.plan.drafts || uid in this.plan.moves || (this.plan.forget.has(uid) && off),
+      changed: uid in this.plan.drafts || uid in this.plan.moves || (this.plan.forget.has(uid) && off) || this.plan.gone.has(uid),
     };
   }
 
@@ -253,7 +256,7 @@ export class Desk {
   get dirty(): boolean {
     const p = this.plan;
     return (
-      Object.keys(p.drafts).length + Object.keys(p.moves).length + p.created.length + Object.keys(p.folderOff).length + p.forget.size > 0 ||
+      Object.keys(p.drafts).length + Object.keys(p.moves).length + p.created.length + Object.keys(p.folderOff).length + p.forget.size + p.gone.size > 0 ||
       this.reordered.length > 0
     );
   }
@@ -325,18 +328,36 @@ export class Desk {
       const rest = this.list(to).filter((u) => !uids.includes(u));
       const i = before ? rest.indexOf(before) : -1;
       orders[to] = i < 0 ? [...rest, ...chosen] : [...rest.slice(0, i), ...chosen, ...rest.slice(i)];
-    } else if (orders[to]) {
-      // Sans place choisie : une photo du dossier revient après celle qu'elle suivait, une autre va à la fin.
-      const files = (this.views[to]?.photos ?? []).map((p) => p.uid);
-      const back = files.filter((u) => chosen.includes(u));
-      const order = [...orders[to], ...chosen.filter((u) => !back.includes(u))];
-      for (const u of back) {
-        const previous = files.slice(0, files.indexOf(u)).reverse().find((x) => order.includes(x));
-        order.splice(previous ? order.indexOf(previous) + 1 : 0, 0, u);
-      }
-      orders[to] = order;
-    }
+    } else if (orders[to]) orders[to] = this.joining(orders[to], to, chosen);
     return this.with({ moves, orders });
+  }
+
+  /** Un ordre choisi où entrent des photos sans place choisie : une photo du dossier revient après celle qu'elle suivait,
+   * une autre va à la fin. */
+  private joining(order: string[], key: Key, uids: string[]): string[] {
+    const files = (this.views[key]?.photos ?? []).map((p) => p.uid);
+    const back = files.filter((u) => uids.includes(u));
+    const out = [...order, ...uids.filter((u) => !back.includes(u))];
+    for (const u of back) {
+      const previous = files.slice(0, files.indexOf(u)).reverse().find((x) => out.includes(x));
+      out.splice(previous ? out.indexOf(previous) + 1 : 0, 0, u);
+    }
+    return out;
+  }
+
+  /** Photos à mettre à la corbeille ; ce qui était préparé pour elles est abandonné. */
+  remove(uids: string[]): Plan {
+    const out = new Set(uids);
+    const others = <T,>(of: Record<string, T>) => Object.fromEntries(Object.entries(of).filter(([u]) => !out.has(u)));
+    const orders: Plan["orders"] = {};
+    for (const [k, o] of Object.entries(this.plan.orders)) orders[k] = o.filter((u) => !out.has(u));
+    return this.with({
+      drafts: others(this.plan.drafts),
+      moves: others(this.plan.moves),
+      orders,
+      forget: new Set([...this.plan.forget].filter((u) => !out.has(u))),
+      gone: new Set([...this.plan.gone, ...uids]),
+    });
   }
 
   sortByDate(key: Key): Plan {
@@ -405,6 +426,7 @@ export class Desk {
 
   /** Ce qui change sur une photo : intitulé, avant, après. */
   describe(uid: string): { what: string; before: string; after: string }[] {
+    if (this.plan.gone.has(uid)) return [{ what: "Suppression", before: this.name(this.all.get(uid)!.folder_id) || "Bibliothèque", after: "corbeille" }];
     const s = this.show(uid);
     const { photo } = s;
     const out: { what: string; before: string; after: string }[] = [];
@@ -428,6 +450,14 @@ export class Desk {
 
   /** Abandonne ce qui est préparé pour une photo. */
   revert(uid: string): Plan {
+    if (this.plan.gone.has(uid)) {
+      const key = this.all.get(uid)!.folder_id;
+      const order = this.plan.orders[key];
+      return this.with({
+        gone: new Set([...this.plan.gone].filter((u) => u !== uid)),
+        orders: order ? { ...this.plan.orders, [key]: this.joining(order, key, [uid]) } : this.plan.orders,
+      });
+    }
     const { [uid]: _gone, ...drafts } = this.plan.drafts;
     const plan = uid in this.plan.moves ? this.move([uid], this.all.get(uid)!.folder_id) : this.plan;
     return { ...plan, drafts, forget: new Set([...this.plan.forget].filter((u) => u !== uid)) };
@@ -443,7 +473,8 @@ export class Desk {
       moves: targets.map((folder) => ({ folder, uids: this.keep(folder) })),
       orders: this.reordered.map((folder) => ({ folder, uids: this.plan.orders[folder] })),
       detection: Object.entries(this.plan.folderOff).map(([k, off]) => ({ folder: k.startsWith("new-") ? k : Number(k), off })),
-      forget: [...this.plan.forget].filter((u) => !this.all.has(u) || this.show(u).off),
+      forget: [...this.plan.forget].filter((u) => !this.plan.gone.has(u) && (!this.all.has(u) || this.show(u).off)),
+      delete: [...this.plan.gone],
     };
   }
 

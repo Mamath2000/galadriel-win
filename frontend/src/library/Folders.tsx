@@ -133,7 +133,9 @@ export function Folders({ id, version, onChanged }: { id?: number; version: numb
   const saved = (r: SaveResult) => {
     setEditing(null);
     setSelected(new Set());
-    const what = r.photos ? `${photos(r.photos)} modifiée${r.photos > 1 ? "s" : ""}` : "Dossier modifié";
+    const what =
+      [r.photos ? `${photos(r.photos)} modifiée${r.photos > 1 ? "s" : ""}` : "", r.deleted ? `${photos(r.deleted)} à la corbeille` : ""].filter(Boolean).join(", ") ||
+      "Dossier modifié";
     const bad = r.failed.length ? ` ${photos(r.failed.length)} en échec : ${r.failed[0].error}.` : "";
     setToast({ text: `${what}.${bad}`, undo: r.steps.length ? () => folderEdit.undo(r.steps) : undefined });
     setRefresh((n) => n + 1);

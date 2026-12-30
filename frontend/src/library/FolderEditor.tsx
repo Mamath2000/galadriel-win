@@ -275,6 +275,17 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     select([...selected].filter((u) => !uids.includes(u)));
   };
 
+  /** Prépare la suppression ; en grand, on passe à la photo suivante (la précédente après la dernière), sans rien accepter. */
+  const remove = () => {
+    if (big) {
+      const i = shown.findIndex((s) => s.photo.uid === big);
+      setBig((shown[i + 1] ?? shown[i - 1])?.photo.uid ?? null);
+    }
+    change((d) => d.remove(uids));
+    anchor.current = null;
+    select([...selected].filter((u) => !uids.includes(u)));
+  };
+
   // --- détection : on demande d'abord ce que deviennent les personnes déjà identifiées ---
 
   const detect = async (on: { uids: string[] } | { folder: Key }, off: boolean) => {
@@ -412,7 +423,9 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
   const cut = !!desk?.folderIsOff(open);
   const apart = shown.filter((s) => s.off !== cut).length;
   const folderLines = desk ? foldersChanged(desk) : [];
-  const summary = [changed.length ? plural(changed.length, "photo modifiée", "photos modifiées") : "", folderLines.length ? plural(folderLines.length, "réglage de dossier", "réglages de dossier") : ""]
+  const gone = desk?.plan.gone.size ?? 0;
+  const edited = changed.length - gone;
+  const summary = [edited ? plural(edited, "photo modifiée", "photos modifiées") : "", gone ? plural(gone, "photo à supprimer", "photos à supprimer") : "", folderLines.length ? plural(folderLines.length, "réglage de dossier", "réglages de dossier") : ""]
     .filter(Boolean)
     .join(", ");
 
@@ -622,6 +635,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   onChange={change}
                   onDetect={(off) => void detect({ uids }, off)}
                   onPut={(key) => put(uids, key)}
+                  onRemove={remove}
                   onPicking={setPicking}
                 />
               ) : (

@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **GalWin, « Modifier le dossier », supprimer des photos** : le bouton « Supprimer », en haut du panneau de droite, vaut pour les photos sélectionnées ou pour la photo en grand. Elles quittent l'écran tout de suite et vont à la corbeille à « Enregistrer », avec leur RAW et leur XMP. Avant, « Voir le détail » permet de les rétablir ; après, « Annuler » ou la corbeille les remettent en place. (homelab#533)
+
 ## 1.1.14 - 2026-12-30
 
 ### Ajouté
