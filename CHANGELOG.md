@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.1.12 - 2026-12-30
+
 ### Ajouté
 
 - **Documentation** : captures d'écran du site, de GalWin et de la console, faites avec une famille et des photos inventées ; `make captures` les refait. (homelab#383)
