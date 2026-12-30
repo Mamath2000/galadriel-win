@@ -333,7 +333,7 @@ function Loose(p: { excluded: boolean; groups: Group[]; faces: Face[]; info: Ove
         <section className="ppl-loose">
           <div className="ppl-bar">
             <span className="ppl-bar-text">
-              {chosen.length ? `${nFaces(chosen.length)} choisi${chosen.length > 1 ? "s" : ""}` : "Cliquez les visages à traiter ensemble."}
+              {chosen.length ? `${nFaces(chosen.length)} choisi${chosen.length > 1 ? "s" : ""}` : "Cliquez un visage, ou Ctrl + clic pour en traiter plusieurs ensemble."}
             </span>
             <button className="btn" onClick={() => setPicked(all ? new Set() : new Set(p.faces.map((f) => f.id)))}>
               {all ? "Ne rien choisir" : "Tout choisir"}

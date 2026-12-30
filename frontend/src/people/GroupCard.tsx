@@ -188,7 +188,7 @@ function Cut(p: { group: Group; person?: Person; side: Set<number>; busy: boolea
   );
 }
 
-/** Grille de visages, à choisir d'un clic. `actions` : boutons sous chaque visage. */
+/** Grille de visages : un clic en choisit un seul, Ctrl + clic en ajoute ou en retire un. `actions` : boutons sous chaque visage. */
 export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<number>) => void; actions?: (f: Face) => React.ReactNode; big?: boolean }) {
   const [all, setAll] = useState(false);
   const limit = p.big ? FIRST * 5 : FIRST;
@@ -204,9 +204,11 @@ export function Faces(p: { faces: Face[]; picked: Set<number>; onPick: (s: Set<n
             aria-pressed={on}
             aria-label={`Visage ${i + 1}${f.year ? `, ${f.year}` : ""}`}
             title={f.year ? String(f.year) : undefined}
-            onClick={() => {
-              const next = new Set(p.picked);
-              if (!next.delete(f.id)) next.add(f.id);
+            onClick={(e) => {
+              const add = e.ctrlKey || e.metaKey;
+              const next = new Set(add ? p.picked : []);
+              // sans Ctrl, recliquer le seul visage choisi le désélectionne
+              if (add ? !next.delete(f.id) : !(on && p.picked.size === 1)) next.add(f.id);
               p.onPick(next);
             }}
           >
