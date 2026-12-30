@@ -38,7 +38,10 @@
 .fe-cell.after::after { right: 0; }
 .fe-pick { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 .fe-pick:focus-visible { outline-offset: -2px; }
-.fe-check { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 6px; border: 2px solid rgba(255, 255, 255, .8); background: rgba(10, 11, 13, .5); font-size: 13px; font-weight: 700; pointer-events: none; }
+.fe-check { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; border: 2px solid rgba(255, 255, 255, .8); background: rgba(10, 11, 13, .5); font-size: 13px; font-weight: 700; cursor: pointer; }
+/* zone de clic plus large que la case */
+.fe-check::before { content: ""; position: absolute; inset: -8px; }
+.fe-check:hover { border-color: var(--accent); }
 .fe-cell.on .fe-check { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 .fe-zoom { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: rgba(10, 11, 13, .72); cursor: pointer; }
 .fe-zoom:hover { background: var(--accent); color: var(--accent-ink); }

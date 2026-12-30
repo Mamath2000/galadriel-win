@@ -116,7 +116,7 @@ def captures(ids: dict[str, str]) -> dict[str, tuple[str, str, list[Step]]]:
         "modifier-dossier": (
             "galwin",
             f"#/dossier/{ids['folder']}",
-            [click("button", "^Modifier le dossier"), press(".fe-pick", 0, 2)],
+            [click("button", "^Modifier le dossier"), press(".fe-check", 0, 2)],
         ),
         "a-dater": ("galwin", "#/a-dater", [press(".ud-group")]),
         "historique": ("galwin", "#/historique", []),

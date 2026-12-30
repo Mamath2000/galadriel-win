@@ -8,6 +8,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **Documentation** : captures d'écran du site, de GalWin et de la console, faites avec une famille et des photos inventées ; `make captures` les refait. (homelab#383)
 
+### Modifié
+
+- **GalWin, « Modifier le dossier », sélection** : un clic sur une photo la choisit seule, à la place de la précédente. Cocher la case d'une deuxième photo passe en sélection multiple : chaque clic ajoute ou retire alors une photo. Un clic dans le vide, autour des photos, désélectionne tout, et le bouton « Désélectionner » est maintenant en haut à gauche, avant les filtres. (homelab#533)
+
 ### Corrigé
 
 - **État** : « Dernière photo indexée » affichait l'heure avec le décalage du fuseau en trop (une heure en hiver, deux en été).

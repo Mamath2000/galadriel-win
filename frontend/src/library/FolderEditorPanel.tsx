@@ -204,7 +204,6 @@ export function EditorPanel(p: {
   onDetect: (off: boolean) => void;
   onPut: (key: Key | "new") => void;
   onPicking: (on: boolean) => void;
-  onClear: () => void;
 }) {
   const { desk, uids } = p;
   const all = uids.map((u) => desk.show(u));
@@ -270,7 +269,6 @@ export function EditorPanel(p: {
             Rétablir
           </button>
         )}
-        {!p.single && <button className="mini" onClick={p.onClear}>Désélectionner</button>}
       </div>
 
       <Field mark="date" title="Date" kind={date.kind} text={date.kind === "none" ? "aucune" : date.value ? showDate(date.value) : differ("Différentes", dates, showDate, "sans date")}>

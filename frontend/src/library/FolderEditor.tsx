@@ -174,8 +174,15 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
     }
   };
 
-  const toggle = (uid: string, shift: boolean) => {
-    const next = new Set(selected);
+  const clear = () => {
+    anchor.current = null;
+    if (selected.size) select([]);
+  };
+  /** Un clic remplace la photo choisie. `add` (case à cocher) l'ajoute ; dès deux photos, tout clic ajoute ou retire. */
+  const pick = (uid: string, shift: boolean, add = false) => {
+    const many = add || selected.size > 1;
+    if (!many && !shift && selected.has(uid)) return; // déjà seule choisie : la saisie en cours dans le panneau reste
+    const next = new Set(many || shift ? selected : []);
     const from = shift && anchor.current ? shown.findIndex((s) => s.photo.uid === anchor.current) : -1;
     if (from >= 0) {
       const to = shown.findIndex((s) => s.photo.uid === uid);
@@ -412,7 +419,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
 
         {desk && (
           <div className="fe-body">
-            <div className="fe-main">
+            {/* Un clic dans le vide, autour des photos, vide la sélection. */}
+            <div className="fe-main" onClick={(e) => { if (!big && (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("fe-grid"))) clear(); }}>
               <div className="fe-bar">
                 <nav className="fe-folders" aria-label="Dossier et sous-dossiers">
                   {desk.folders.map((f) => (
@@ -461,6 +469,7 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                       </span>
                     </div>
                     <div className="fe-line">
+                      <button className="mini" disabled={!selected.size} onClick={clear}>Désélectionner</button>
                       <span className="at-meta">Sélectionner</span>
                       {QUICK.map((q) => {
                         const hit = shown.filter(q.test);
@@ -521,9 +530,9 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         const on = selected.has(uid);
                         const mark = over?.at === i ? " before" : over?.at === shown.length && i === shown.length - 1 ? " after" : "";
                         return (
-                          <tr key={uid} className={`${on ? "on" : ""}${mark}`} {...cell(uid, i)} onClick={(e) => toggle(uid, e.shiftKey)}>
-                            <td className="c-box">
-                              <input type="checkbox" checked={on} readOnly aria-label={`Sélectionner ${name}`} onClick={(e) => { e.stopPropagation(); toggle(uid, e.shiftKey); }} />
+                          <tr key={uid} className={`${on ? "on" : ""}${mark}`} {...cell(uid, i)} onClick={(e) => pick(uid, e.shiftKey)}>
+                            <td className="c-box" onClick={(e) => { e.stopPropagation(); pick(uid, e.shiftKey, true); }}>
+                              <input type="checkbox" checked={on} readOnly aria-label={`Ajouter ${name} à la sélection`} />
                             </td>
                             <td className="c-img">
                               <button aria-label={`Voir ${name} en grand`} title="Voir en grand" onClick={(e) => { e.stopPropagation(); setBig(uid); setFormRev((n) => n + 1); }}>
@@ -554,8 +563,8 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                         <div className="fe-img">
                           <img src={library.thumb(uid)} alt="" loading="lazy" decoding="async" draggable={false} />
                           {s.photo.video && <VideoMark />}
-                          <button className="fe-pick" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => toggle(uid, e.shiftKey)} onDoubleClick={() => { setBig(uid); setFormRev((n) => n + 1); }} />
-                          <span className="fe-check" aria-hidden="true">{on ? "✓" : ""}</span>
+                          <button className="fe-pick" aria-pressed={on} aria-label={`Sélectionner ${name}`} onClick={(e) => pick(uid, e.shiftKey)} onDoubleClick={() => { setBig(uid); setFormRev((n) => n + 1); }} />
+                          <button className="fe-check" aria-pressed={on} aria-label={`Ajouter ${name} à la sélection`} title={on ? "Retirer de la sélection" : "Ajouter à la sélection"} onClick={(e) => pick(uid, e.shiftKey, true)}>{on ? "✓" : ""}</button>
                           <button className="fe-zoom" aria-label={`Voir ${name} en grand`} title="Voir en grand" onClick={() => { setBig(uid); setFormRev((n) => n + 1); }}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
@@ -594,14 +603,13 @@ export function FolderEditor(p: { folder: number; onSaved: (r: SaveResult) => vo
                   onDetect={(off) => void detect({ uids }, off)}
                   onPut={(key) => put(uids, key)}
                   onPicking={setPicking}
-                  onClear={() => select([])}
                 />
               ) : (
                 <div className="fe-hint">
                   <h2>Aucune photo sélectionnée</h2>
                   <p>
-                    Cliquez sur des photos pour les dater, les localiser, les taguer ou régler la détection des personnes. Majuscule + clic prend toute une
-                    suite. Glissez-les entre deux photos pour changer l'ordre, ou sur un sous-dossier pour les ranger.
+                    Cliquez sur une photo pour la dater, la localiser, la taguer ou régler la détection des personnes. Pour en choisir plusieurs, cochez la case
+                    des suivantes ; Majuscule + clic prend toute une suite. Glissez-les entre deux photos pour changer l'ordre, ou sur un sous-dossier pour les ranger.
                   </p>
                   <button className="btn" disabled={!shown.length} onClick={() => select(shown.map((s) => s.photo.uid))}>
                     Sélectionner tout le dossier
