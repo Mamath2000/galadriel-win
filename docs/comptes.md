@@ -32,6 +32,8 @@ partie des photos, on fait un [partage](#partages).
 
 ### Utilisateurs de l'instance
 
+![Paramètres, Utilisateurs](./img/utilisateurs.webp)
+
 **Paramètres › Utilisateurs** (propriétaire) : liste des comptes avec leur rôle, leur dernière connexion et leur état ; le
 bouton **Ajouter un utilisateur** invite par e-mail. L'identifiant de connexion est proposé d'après l'adresse. Sans e-mail, un mot de passe temporaire est
 affiché une seule fois.
@@ -70,6 +72,10 @@ Ce qui concerne la photothèque est dans ses **Paramètres**, pour le propriéta
 Le journal ne montre jamais le contenu d'un e-mail.
 
 ## Partages
+
+![Les partages en cours](./img/partages.webp)
+
+![Modifier un partage](./img/partage.webp)
 
 Un **partage** ouvre des dossiers (sous-dossiers compris) et / ou des tags **en lecture seule** à des comptes nommés
 de l'instance et, en option, à qui connaît un **lien secret** (Partages, dans le menu, ou « Partager ce dossier » dans un
@@ -147,6 +153,8 @@ docker compose exec console python -m app.console create-manager mathieu
 
 ### Écran des instances
 
+![Console : les instances](./img/console-instances.webp)
+
 | Action | Effet |
 |---|---|
 | **Nouvelle instance** | Nom, identifiant (proposé d'après le nom, **figé** ensuite : c'est le nom du dossier), propriétaire. Crée l'arborescence, la base et le compte propriétaire, puis l'invite par e-mail s'il a une adresse et que l'envoi est réglé ; sinon affiche son mot de passe temporaire une seule fois. Un refus ne laisse rien derrière lui |
@@ -179,6 +187,8 @@ Une instance créée ici est servie aussitôt par Galadriel : son propriétaire 
 | `GET /api/journal` | Les 200 derniers événements |
 
 ### Écran des e-mails
+
+![Console : le compte d'envoi et les derniers e-mails](./img/console-emails.webp)
 
 Montre les réglages de l'envoi, en lecture seule (ils sont dans [l'environnement de la
 console](configuration.md#e-mails)), ce qui y manque, la panne en cours s'il y en a une, et les e-mails des 90 derniers

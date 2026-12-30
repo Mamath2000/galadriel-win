@@ -1,7 +1,7 @@
 # Makefile pour Galadriel — `make` ou `make help` liste les commandes
 .PHONY: help install install-server check-server check-front lint-server dev dev-syncthing dev-syncthing-stop start stop logs demo lint fmt test build check audit clean version \
         docker-build docker-prune hardened-pin docker-release docker-release-minor docker-release-major docker-promote docker-direct publish \
-        db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench geonames-import \
+        db-upgrade db-check db-revision db-reset db-export db-import db-rebuild scan bench captures geonames-import \
         account-reset manager-reset
 .DEFAULT_GOAL := help
 
@@ -140,6 +140,11 @@ bench: ## Temps de réponse de l'API sur une bibliothèque fictive (index seul) 
 ATELIER_PHOTOS ?= 4000
 bench-atelier: ## Temps de réponse de l'API de l'atelier sur un atelier fictif (index en mémoire) : make bench-atelier [ATELIER_PHOTOS=4000]
 	@cd server && $(PY) ../tools/bench_atelier.py --photos $(ATELIER_PHOTOS)
+
+ONLY ?=
+captures: build ## Refait les captures d'écran de la documentation (docs/img), sans donnée réelle : make captures [ONLY="explorer carte"]
+	@$(PY) -c 'import playwright' 2>/dev/null || { echo "Playwright manquant : $(PY) -m pip install playwright && $(PY) -m playwright install chromium"; exit 1; }
+	@$(PY) tools/captures/shoot.py $(ONLY)
 
 # --- Bases de données ---------------------------------------------------------
 # Trois schémas, chacun avec son arbre de migrations : core (base commune), geo (GeoNames), instance (index d'une

@@ -163,6 +163,8 @@ jamais par un chemin fourni par le client.
 1 Lots ─► 2 Trier et grouper ─► 3 Retoucher ─► 4 Groupes (et export)
 ```
 
+![Étape 1, les lots](./img/atelier-lots.webp)
+
 **1. Lots** (`#/atelier`) : en haut, la boîte d'arrivée (nombre de nouvelles photos, fichiers en cours de réception,
 bouton **Analyser**, progression, puis compte rendu) ; dessous, les lots de l'atelier, un par mois et par dossier, avec
 leur avancement (validées, mises de côté). **Traiter le lot** reprend là où on s'est arrêté : Trier et grouper si aucune
@@ -174,6 +176,8 @@ reprend plus tard.
 (originaux, RAW et JSON) dans `archive/<lot>/<exécution>/`, sans l'exporter, après confirmation. Les photos quittent leurs groupes
 et le lot disparaît de l'atelier. L'interface ne permet pas d'annuler : les fichiers se récupèrent à la main dans
 l'archive.
+
+![Étape 2, trier et grouper](./img/atelier-trier.webp)
 
 **2. Trier et grouper** (`#/atelier/lot/<id>`, homelab#486) : le lot **groupe par groupe**. Le groupe affiché est à gauche,
 en mosaïque ; la zone **Nouveau groupe**, les autres groupes du lot et les photos **mises de côté** restent visibles à
@@ -210,9 +214,13 @@ droite.
 | Entrée | Agrandir la photo |
 | Ctrl+A, Échap | Sélectionner tout le groupe, rien |
 
+![Étape 3, retoucher](./img/atelier-retoucher.webp)
+
 **3. Retoucher** (`#/atelier/retoucher/<id>`) : on choisit d'abord le **groupe** à retoucher, puis on le traite photo par
 photo, dans son ordre (`#/atelier/retoucher/<id>/<groupe>?n=<rang>`). **Valider, suivante** rend la photo **vérifiée** :
 seules les vérifiées s'exportent.
+
+![Options d'un groupe, avant la retouche](./img/atelier-options.webp)
 
 **Options avant retouche** (homelab#487) : une boîte de dialogue s'ouvre au début de la retouche d'un groupe. Tout y est
 facultatif et vaut pour toutes ses photos.
@@ -313,6 +321,8 @@ raccourcis et la bande de vignettes ; à droite le fichier, les propriétés, le
 
 Les raccourcis sont ignorés pendant une saisie (Échap quitte le champ).
 
+![Étape 4, les groupes validés](./img/atelier-groupes.webp)
+
 **4. Groupes** (`#/atelier/groupes`, homelab#490) : les **groupes validés** de tous les lots, c'est-à-dire ceux dont toutes les
 photos sont validées ; les autres sont comptés, avec un lien pour les reprendre. Chaque carte montre le nom, la date, le
 lieu, les tags, l'EXIF conservé ou effacé, et les photos ; un point bleu marque celles qui ont leurs propres valeurs.
@@ -351,6 +361,8 @@ possible : un lieu sans coordonnées, sans GPS. Modifier le texte après un choi
 [carte](interface.md#choisir-une-position-sur-la-carte), ouverte par le bouton à côté du champ. Le GPS du
 téléphone n'est jamais repris pour un scan : c'est le lieu du scan. Les lieux GeoNames se
 téléchargent une fois, depuis ce champ (voir [Lieux GeoNames](#lieux-geonames)).
+
+![Exporter : les dossiers qui seront créés](./img/atelier-exporter.webp)
 
 **Exporter** se lance depuis Groupes : les groupes cochés, sinon tous. Une boîte de dialogue montre pour chacun le dossier, les numéros
 des fichiers et l'EXIF. Un groupe sans nom, sans année, ou qui vise le même dossier qu'un autre reste dans l'atelier : la

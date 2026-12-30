@@ -16,6 +16,8 @@ sont masqués et leurs adresses affichent un message ; ils sont dans GalWin. **P
 dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums sont désactivés** partout.
 :::
 
+![Explorer](./img/explorer.webp)
+
 | Écran | Adresse | Contenu |
 |---|---|---|
 | Explorer | `#/explorer` | Décennies puis années : 4 photos, nombre de photos, frise des 12 mois. Sur grand écran, chaque année est à sa place dans la décennie (une année manquante laisse un vide) |
@@ -37,7 +39,11 @@ dans la fenêtre de GalWin ([Publication](galwin.md#publication)). Les **albums 
 | Revoir un groupe | `#/atelier/groupe/<id>` | L'ordre de ses photos, qui donne les numéros des fichiers ; modifier ses propriétés |
 | Partagés avec moi | `#/mes-partages` | Les partages ouverts au compte, de son instance et des autres, avec leur origine (tous les rôles) : voir [Galerie de partage](#galerie-de-partage) |
 
+![Recherche : années, dossiers et tags proposés, puis les photos](./img/recherche.webp)
+
 ## État et lancement
+
+![État : ce qui attend, puis les nombres](./img/galwin-etat.webp)
 
 GalWin s'ouvre sur **État** (`#/etat`) ; le site, sur Explorer. Le logo du menu y ramène. Le même contenu est dans
 Paramètres › État, sur le site aussi. En tête, **À faire** réunit ce qui
@@ -76,6 +82,10 @@ le navigateur, comme l'état du menu.
 
 ## Galerie de partage
 
+![Galerie ouverte par un lien secret](./img/galerie.webp)
+
+![La même galerie sur un téléphone](./img/galerie-telephone.webp)
+
 Ce que voit la personne qui reçoit un [partage](comptes.md#galerie-du-destinataire). `<g>` vaut `#/galerie/<id>`
 (compte nommé) ou `#/partage/<jeton>` (lien secret).
 
@@ -96,6 +106,8 @@ déposent une copie dans sa boîte d'arrivée, comme un lot à ranger depuis l'A
 
 ## Dossiers
 
+![Dossiers : l'arborescence, les tags et les photos](./img/dossiers.webp)
+
 - **Arborescence** dans le [panneau](#menu), repliable (les dossiers dépliés sont mémorisés dans le navigateur) ; le dossier courant
   et ses parents sont dépliés. Chaque dossier affiche son nombre de photos, sous-dossiers compris.
 - **Ordre des dossiers**, dans l'arborescence comme dans les cartes : du plus récent au plus ancien d'après la date en tête
@@ -115,6 +127,8 @@ Un tag a un nom et une catégorie (thème, personne, lieu) ; un tag existant pro
 **Les tags sont écrits dans les fichiers** : voir [Écriture dans les fichiers](bibliotheque.md#écriture-dans-les-fichiers).
 
 ## Carte
+
+![Carte : les photos regroupées par zone](./img/carte.webp)
 
 Sur le site et dans GalWin (homelab#405). La carte du monde montre les photos qui ont des coordonnées GPS, regroupées par zone :
 une miniature et le nombre de photos.
@@ -167,6 +181,8 @@ L'aperçu (nombre de photos, 8 photos, années, nombre de dossiers) suit la sais
 sauvegardé par l'export JSON : le créer, le modifier ou le supprimer ne touche à aucun fichier ni à aucun tag.
 
 ## Visionneuse
+
+![Visionneuse dans GalWin, avec les personnes reconnues](./img/visionneuse.webp)
 
 Un clic sur une photo (chronologie, dossier, recherche, tag, « date à préciser ») l'ouvre en grand, par-dessus l'écran.
 L'adresse prend `?photo=<uid>` : le retour arrière ferme la visionneuse, le lien peut être partagé (il parcourt alors
@@ -224,6 +240,8 @@ Durée, légendes, mouvement et boucle sont mémorisés dans le navigateur.
   arrivée, aucune ne revient avant que toutes soient passées.
 
 ## Chronologie
+
+![Chronologie d'une année, avec la frise des mois](./img/chronologie.webp)
 
 Les photos d'une année, **par mois puis par dossier** (l'événement : « 1977 - Noël · du 24 au 26 décembre · 18 photos »).
 

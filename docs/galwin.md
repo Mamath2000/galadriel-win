@@ -36,6 +36,8 @@ téléphone ──Syncthing──► serveur : arrivée ──transfert──►
 
 ## Installation
 
+![Premier lancement : choix des dossiers](./img/galwin-installation.webp)
+
 Au **premier lancement** (pas de `config.json`), la fenêtre s'ouvre sur un écran d'installation : rien n'est pris par
 défaut. Le moteur local tourne alors **sans instance** ; elle n'est créée qu'une fois les dossiers choisis.
 
@@ -76,6 +78,8 @@ une fois relié, ce qui ne peut pas marcher en ce moment reste visible, désacti
 | Archive (`both`, `remote`) | reste sur le PC | envoyée au retour du serveur |
 
 ## Changer les dossiers
+
+![Paramètres, Dossiers](./img/galwin-dossiers.webp)
 
 *Paramètres › Dossiers* montre les quatre dossiers et le mode d'archive, et les change sans relancer GalWin
 (homelab#517). **GalWin ne déplace et ne supprime aucune photo** : on copie d'abord, il vérifie, puis change de dossier.
@@ -176,6 +180,8 @@ importer** : le serveur n'a plus d'atelier (homelab#509). À la lecture des lots
 
 ## Délier et relier
 
+![Paramètres, Serveur : un PC relié](./img/galwin-serveur.webp)
+
 *Paramètres › Serveur* › **Délier ce PC** (homelab#518) coupe la liaison sans relancer GalWin et **sans supprimer une
 photo**, ni sur le PC ni sur le serveur ; les partages du serveur restent ouverts.
 
@@ -225,6 +231,8 @@ Vérifié par `client/galwin/relink_selftest.py` (les décisions, en quelques se
 `--only vide` (vrai serveur, vrais Syncthing : même serveur, joignable ou non au moment de délier, et serveur vide).
 
 ## Publication
+
+![Publier : ce qui partira vers le serveur](./img/galwin-publier.webp)
 
 La bibliothèque du PC est partagée avec le serveur par un second dossier Syncthing, `galadriel.<id>.library`, déclaré
 par la console à l'appairage : **envoi seul** sur le PC, **réception seule** sur le serveur (corbeille de 30 jours), et

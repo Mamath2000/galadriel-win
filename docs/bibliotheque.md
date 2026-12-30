@@ -228,6 +228,8 @@ n'utilise, disparaît de l'index. Pas d'écriture pendant un scan, ni de scan pe
 
 ## Dater et localiser par lot
 
+![À dater : les photos sans date d'un dossier](./img/a-dater.webp)
+
 Écran **À dater** (`#/a-dater`) : les photos sans date ni dans les métadonnées ni dans le chemin, **regroupées par
 dossier d'origine** (les plus nombreuses d'abord, 4 photos de couverture). On choisit un dossier, puis on date une
 **sélection** ou **tout le dossier** (photos sans date de ce dossier). Pour les photos d'un dossier précis, passer par
@@ -253,6 +255,8 @@ certaines), il y a une écriture, donc une entrée d'historique, par jeu ; « An
 | `POST /api/library/edit` | `uids` ou `folder` (+ `direct`), `date` et / ou `place`, `keep_dates`, `keep_places` ; renvoie `op_ids` |
 
 ## Modifier le dossier
+
+![Modifier le dossier : deux photos sélectionnées](./img/modifier-dossier.webp)
 
 Dans GalWin, écran Dossiers, le bouton **Modifier le dossier** ouvre un écran où l'on prépare tout avant de l'écrire
 (homelab#533). Rien ne change dans les fichiers avant « Enregistrer ».
@@ -328,6 +332,8 @@ jamais pendant un scan, une écriture de métadonnées ou l'exécution du plan d
 
 ## Historique, annulation et corbeille
 
+![Historique : ce que chaque opération a changé](./img/historique.webp)
+
 **Bibliothèque › Historique** (et **Historique du dossier**, **Modifications de cette photo** dans la
 visionneuse) montre les opérations sur les fichiers et les modifications de date, de lieu, de description et de tags, la
 plus récente d'abord, jour par jour. Chaque carte dit ce que l'opération a changé, donc ce que l'annuler rétablirait :
@@ -351,6 +357,8 @@ opérations, 500 avec **Voir plus loin**.
   favoris, tant que la corbeille n'a pas été vidée.
 
 ### Corbeille
+
+![Corbeille](./img/corbeille.webp)
 
 **Bibliothèque › Corbeille**, dans GalWin, montre avec leurs miniatures :
 

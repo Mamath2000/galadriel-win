@@ -49,6 +49,7 @@ Le journal de `make dev` ne montre que les écritures et les demandes refusées 
 | `make db-export` / `make db-import IN=…` / `make db-rebuild` | Voir [Base de données](base-de-donnees.md#sauvegarde-et-reconstruction) |
 | `make scan [THUMBS=0]` | Indexe la bibliothèque, voir [Bibliothèque et scan](bibliotheque.md) |
 | `make geonames-import [COUNTRIES=FR] [REFRESH=1]` | Importe les lieux GeoNames (coordonnées GPS des lieux), voir [Lieux GeoNames](atelier.md#lieux-geonames) |
+| `make captures [ONLY="explorer carte"]` | Refait les captures de la documentation, voir [Captures d'écran](#captures-décran) |
 | `make bench [PHOTOS=50000]` | Temps de réponse de l'API sur une bibliothèque fictive, voir [Temps de réponse](bibliotheque.md#temps-de-réponse) |
 
 ## Structure
@@ -68,12 +69,34 @@ Le journal de `make dev` ne montre que les écritures et les demandes refusées 
 | `server/app/library/` | Scanner : parcours, règle de date (`dates.py`), exiftool en `-stay_open`, miniatures, tâche de fond de l'API, `python -m app.library scan` |
 | `server/app/atelier/` | Fichiers de l'atelier : JSON par photo, `plan.json`, groupes (`groups.py`), ouverture (`inbox.py`), exécution du plan (`execute.py`), routes `/api/atelier` (`api.py`) |
 | `tools/bench_library.py` | Banc d'essai de l'API (`make bench`) |
+| `tools/captures/` | Captures d'écran : photos fictives (`scenes.py`), Galadriel de démonstration (`demo.py`), prises de vue (`shoot.py`) |
 | `server/tests/` | Tests pytest (les tests d'export sont ignorés sans exiftool) ; `test_isolation.py` : étanchéité de toutes les routes entre deux instances |
 | `frontend/src/App.tsx`, `router.ts`, `theme.css` | Socle de l'interface : barre du haut, navigation (routage par `#/…`), thème sombre |
 | `frontend/src/Menu.tsx`, `SidePanel.tsx`, `menu.css` | [Menu de gauche](interface.md#menu), et panneau réglable des écrans Dossiers, Chronologie et Personnes |
 | `frontend/console.html`, `src/console/` | Interface de la console, construite à part (`vite build --mode console`), palette dans `console.css` |
 | `frontend/src/library/` | Consultation : Explorer (décennies, années, mois), chronologie (`Timeline.tsx`), recherche, pages dossier et tag, grille de photos à défilement continu, client de l'API |
 | `frontend/src/atelier/` | Atelier : écrans Lots, Trier, Retoucher, Groupes et ordre d'un groupe, outil de recadrage (`CropTool.tsx`), client de l'API |
+
+## Captures d'écran
+
+`make captures` refait les images de `docs/img/`, sans aucune donnée réelle : les photos sont dessinées, la famille est inventée.
+Le moteur de GalWin, le site et la console sont les vrais, lancés le temps des captures dans un dossier temporaire et sur
+des ports libres. Seuls sont simulés la fenêtre de GalWin (le pont avec le PC) et la reconnaissance des visages et des doublons.
+
+```bash
+server/.venv/bin/python -m pip install playwright            # une fois
+server/.venv/bin/python -m playwright install chromium       # une fois
+make captures                                                # toutes, en une minute environ
+make captures ONLY="explorer carte"                          # certaines seulement
+```
+
+Sous Windows, avec le Chrome ou le Edge déjà installé, après la construction du front :
+`.venv\Scripts\python tools\captures\shoot.py --browser chrome`.
+
+- Ajouter un écran : une ligne dans `captures()` (`shoot.py`), et sa mise en scène dans `demo.py` au besoin.
+- La commande échoue si une page a une erreur, ou si un chemin ou un nom de la machine est à l'écran.
+- La carte demande Internet (fond OpenStreetMap).
+- Les dates changent à chaque fois, donc toutes les images aussi : ne refaire que celles des écrans modifiés.
 
 ## Release
 

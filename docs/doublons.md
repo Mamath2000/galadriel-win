@@ -31,6 +31,8 @@ Les photos de l'atelier ne sont pas comparées entre elles.
 
 ## Dans la bibliothèque
 
+![Doublons : les photos qui se ressemblent, deux par deux](./img/doublons.webp)
+
 **Bibliothèque › Doublons** (`#/doublons`) montre les photos qui se ressemblent, deux par deux, les plus ressemblantes d'abord : dossier, date,
 dimensions, poids, tags et favori. « Même image » : seules les métadonnées diffèrent. Un clic ouvre la photo en grand.
 

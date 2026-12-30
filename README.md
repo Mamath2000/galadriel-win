@@ -7,6 +7,10 @@ Galadriel **redresse et recadre**, **efface l'EXIF de la numérisation**, **inje
 puis **range par groupe dans des répertoires** que PhotoPrism ou Nextcloud indexent. Les photos prises avec le téléphone
 passent par le même atelier, en gardant leur EXIF.
 
+![Explorer : la bibliothèque par décennie et par année](docs/img/explorer.webp)
+
+![Retoucher : le cadre posé sur un tirage photographié de travers](docs/img/atelier-retoucher.webp)
+
 ## Dépôt
 
 | Dossier | Contenu |

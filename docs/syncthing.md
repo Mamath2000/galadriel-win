@@ -50,6 +50,8 @@ le [PC GalWin](#le-pc-galwin).
    de toutes les instances. Elle recommence toute seule au démarrage et toutes les heures : une modification faite à la
    main dans l'interface de Syncthing sur un dossier « Galadriel · … » est défaite.
 
+![Console : la connexion à Syncthing](./img/console-syncthing.webp)
+
 Les fichiers reçus appartiennent à `PUID:PGID` du `.env`, le même que Galadriel : sans
 cela, l'ouverture d'un lot ne pourrait pas les déplacer.
 

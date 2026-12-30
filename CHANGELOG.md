@@ -4,6 +4,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Documentation** : captures d'écran du site, de GalWin et de la console, faites avec une famille et des photos inventées ; `make captures` les refait. (homelab#383)
+
+### Corrigé
+
+- **État** : « Dernière photo indexée » affichait l'heure avec le décalage du fuseau en trop (une heure en hiver, deux en été).
+
 ## 1.1.11 - 2026-12-30
 
 ### Ajouté

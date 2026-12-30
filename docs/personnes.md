@@ -19,6 +19,10 @@ serveur n'a ni l'écran ni les routes (`/api/people*`, moteur local seulement).
 
 ## Utilisation
 
+![Groupes de visages sans nom, à rattacher](./img/personnes-a-rattacher.webp)
+
+![Une personne : un groupe confirmé, un autre à confirmer](./img/personnes.webp)
+
 1. **Dossiers**, menu du dossier, « Identifier les personnes » (sous-dossiers compris), ou la même action sur des photos
    sélectionnées. Jamais lancé tout seul sur la bibliothèque (l'[atelier](#dans-latelier), si). Une photo déjà analysée ne l'est pas une seconde fois.
 2. L'écran **Personnes** (`#/personnes`) montre l'avancement, puis :

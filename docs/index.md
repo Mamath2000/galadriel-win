@@ -28,6 +28,10 @@ PhotoPrism ou Nextcloud indexent. Les photos prises avec le téléphone passent 
 
 ## Fonctionnement
 
+![Explorer : la bibliothèque par décennie et par année](./img/explorer.webp)
+
+![Retoucher : le cadre posé sur un tirage photographié de travers](./img/atelier-retoucher.webp)
+
 ```
 Téléphone ──Syncthing──► boîte d'arrivée ──► Galadriel (bords, recadrage, EXIF) ──► export/<groupe>/*.jpg
                                                                                       └─► PhotoPrism / Nextcloud
