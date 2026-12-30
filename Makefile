@@ -56,15 +56,18 @@ install-server: ## Installe le back seul (venv Python server/.venv) et vérifie 
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e 'server[dev]'
 
+# Journal de make dev : écritures et erreurs seulement ; TRACE=1 : toutes les demandes
+DEV_LOG = $(if $(TRACE),,--log-config devlog.json)
+
 # Chaque site : son API (rechargement automatique) et son Vite. Le dossier des secrets ne va qu'à la console, comme en production.
 DEV_GALADRIEL = ($(RUN_ENV) \
-		(cd server && exec $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG)) & \
+		(cd server && exec $(PY) -m uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port $(PORT) --log-level $(LOG) $(DEV_LOG)) & \
 		(cd frontend && exec npm run dev -- --host 0.0.0.0 --port $(WEB_PORT) --strictPort) & wait)
 DEV_CONSOLE = ($(DATA_ENV) export GALADRIEL_CONSOLE_SECRETS=$(DATA)/secrets GALADRIEL_PUBLIC_URL=$(PUBLIC_URL) GALADRIEL_API=http://127.0.0.1:$(CONSOLE_PORT); \
-		(cd server && exec $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG)) & \
+		(cd server && exec $(PY) -m uvicorn app.console.app:create_app --factory --reload --host 0.0.0.0 --port $(CONSOLE_PORT) --log-level $(LOG) $(DEV_LOG)) & \
 		(cd frontend && exec npm run dev:console -- --host 0.0.0.0 --port $(CONSOLE_WEB_PORT) --strictPort) & wait)
 
-dev: ## Lance les deux sites, Galadriel et la console (API + Vite, rechargement auto) ; Ctrl-C arrête tout
+dev: ## Lance les deux sites, Galadriel et la console (API + Vite, rechargement auto) ; Ctrl-C arrête tout [TRACE=1 : toutes les demandes]
 	@[ -x $(PY) ] || { echo "Dépendances absentes : make install"; exit 1; }
 	@printf '\n  Console (gestionnaire, instances) : http://localhost:%s\n  Galadriel (photos)                : http://localhost:%s\n  Données                           : %s\n\n' \
 		"$(CONSOLE_WEB_PORT)" "$(WEB_PORT)" "$(DATA)"

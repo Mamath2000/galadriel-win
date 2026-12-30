@@ -23,6 +23,8 @@ Les données sont sous `data/` (`DATA` dans `.env.local` pour une autre racine),
 
 L'API écoute sur le port 8000 et l'interface sur le 5173 (voir [Configuration](configuration.md#ports)).
 
+Le journal de `make dev` ne montre que les écritures et les demandes refusées ou en erreur ; `make dev TRACE=1` les montre toutes.
+
 ## Commandes
 
 `make help` liste tout.
